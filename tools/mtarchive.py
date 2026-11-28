@@ -46,13 +46,27 @@ def inflate_archive(name, assets=ASSETS):
     return b"".join(parts)
 
 
+def _cluster_name(blob, o, end):
+    """Same result as searching the cluster for `assets/<printable>#ClusterName`, without copying the cluster or
+    letting the regex rescan long texture data: find each '#ClusterName', take the printable run before it, and the
+    first 'assets/' in that run."""
+    i = blob.find(b"#ClusterName", o, end)
+    while i != -1:
+        j = i
+        while j > o and 0x20 <= blob[j - 1] <= 0x7e:
+            j -= 1
+        a = blob.find(b"assets/", j, i)
+        if a != -1 and a + 7 < i:
+            return blob[a:i].decode()
+        i = blob.find(b"#ClusterName", i + 1, end)
+    return "?"
+
+
 def clusters(blob):
     offs = [m.start() for m in re.finditer(re.escape(MAGIC), blob)]
     for k, o in enumerate(offs):
         end = offs[k + 1] if k + 1 < len(offs) else len(blob)
-        c = blob[o:end]
-        m = re.search(rb"(assets/[\x20-\x7e]+?)#ClusterName", c)
-        yield o, end - o, (m.group(1).decode() if m else "?")
+        yield o, end - o, _cluster_name(blob, o, end)
 
 
 def archive_names(assets=ASSETS):

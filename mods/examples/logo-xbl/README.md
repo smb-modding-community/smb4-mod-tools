@@ -7,4 +7,4 @@ Puts the XBL league logo (`logos/xbl.png`) into the game's logo editor in place 
 3. Undo: turn it off and *Apply changes*, or *Restore originals*.
 
 Any team that already uses Pixel Shades shows the XBL logo while the mod is on.
-Make your own: `python -I tools\smb4logo.py new "My logos" my_logo.png` or the *New logo mod...* button.
+Make your own: `python -I tools\smb4logo.py new "My logos" my_logo.png` or the SMB4 Logo Tool app.

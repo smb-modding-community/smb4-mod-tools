@@ -52,22 +52,26 @@ Where to look: bats and players show on the main menu, parks when you start a ga
 logo editor. Sounds play where they normally would; menu sounds and music are picked at random, so you
 may need a few tries to hear a new one.
 
-## Your own logos (New logo mod...)
+## Your own logos (SMB4 Logo Tool)
 
-Put your own PNG logos into the game's logo editor, no typing needed:
+The **SMB4 Logo Tool** (`SMB4LogoTool.exe`, a separate download next to the mod manager) turns your PNG logos into a
+mod, no typing needed:
 
-1. Click **New logo mod...**, give it a name and click **Add logo PNG...** (one or several, up to 13).
-2. For each logo, choose which **Mascot, Prop or Shape it replaces** (the game can't take extra ones, so your logo
-   takes that one's place). The suggested Props are rarely used; any team already using the one you pick shows your
-   logo instead while the mod is on.
-3. Leave **"Tint with the team colour"** off to keep your logo's own colours (turn it on for a one-colour logo that
+1. Open it and click **Add logo PNGs...** (as many as you like; the game file has 439 pieces to replace).
+2. For each logo, **Choose...** the Mascot, Prop or Shape it replaces from pictures of the game's own pieces (the game
+   can't take extra ones, so your logo takes that one's place). Rarely used Props are suggested; any team already
+   using the one you pick shows your logo instead while the mod is on.
+3. **Name in the game:** type the name the game should show for it (for example your league's name).
+4. Leave **"Tint with the team colour"** off to keep your logo's own colours (turn it on for a one-colour logo that
    should follow the team colours).
-4. Click **Create mod**: it appears in the list, turned on. Close the game, click **Apply changes**.
-5. In the game: Customization > a league > a team's **Edit Team Logos** > **Create Layer** > **Image**, then pick the
-   component you chose (Props tab for the suggested ones). Save the logo as usual.
+5. Give the mod a name and click **Save mod**. With **"Add it to the SMB4 Mod Manager"** ticked it appears in the mod
+   manager's list, turned on; close the game and click **Apply changes** there. A `.zip` is saved next to it in
+   `%USERPROFILE%\SMB4 Mods` to share with others.
+6. In the game: Customization > a league > a team's **Edit Team Logos** > **Create Layer** > **Image**, then pick the
+   piece you chose. Save the logo as usual.
 
 Transparent PNGs work best; the logo is trimmed, fitted into a square and centred. Logos you saved stay pointed at
-that component: with the mod off they show the original Prop again.
+that piece: with the mod off they show the original piece again.
 
 ## 5. Restore before playing online
 

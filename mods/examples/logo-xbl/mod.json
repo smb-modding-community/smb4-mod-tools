@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "format": 1,
   "author": "SMB4 mod tools",
-  "description": "Example logo mod: the XBL league logo replaces the 'Pixel Shades' prop in the logo editor (Create Layer > Image > Props), in its own colours. Make your own with smb4logo.py or the mod manager's 'New logo mod...' window.",
+  "description": "Example logo mod: the XBL league logo replaces the 'Pixel Shades' prop in the logo editor (Create Layer > Image > Props), in its own colours. Make your own with the SMB4 Logo Tool.",
   "ops": [
     {"op": "logo_component", "component": "Pixel Shades", "png": "logos/xbl.png"}
   ]

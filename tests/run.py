@@ -834,18 +834,22 @@ def modmgr_logo_component_op():
         fake = os.path.join(tmp, 'assets'); os.makedirs(fake)
         for rel in [idx] + parse_index(open(os.path.join(A, idx), 'rb').read()):
             shutil.copyfile(os.path.join(A, rel), os.path.join(fake, rel))
-        before = {f: open(os.path.join(fake, f), 'rb').read() for f in os.listdir(fake)}
+        shutil.copytree(os.path.join(A, 'localization'), os.path.join(fake, 'localization'))
+        snap = lambda: {os.path.relpath(os.path.join(r, f), fake): open(os.path.join(r, f), 'rb').read()
+                        for r, _, fs in os.walk(fake) for f in fs}
+        before = snap()
         art = np.zeros((300, 200, 4), np.uint8); art[:150] = (255, 0, 0, 255); art[150:] = (0, 0, 255, 255)
         png = os.path.join(tmp, 'logo.png'); Image.fromarray(art, 'RGBA').save(png)   # red on top, blue below
         # the CLI's package: Toilet (2 layers, own colours) + suggested first free (Pixel Shades, team tint)
         import smb4logo
         pkg = os.path.join(tmp, 'pkg')
-        assert smb4logo.main(['--assets', fake, 'new', 'Test logos', png + '=toilet', png, '--out', pkg,
+        assert smb4logo.main(['--assets', fake, 'new', 'Test logos', png + '=toilet=Test Crest', png, '--out', pkg,
                               '--tint', 'none']) == 0
         m = load_mod(pkg)
         assert [(o['op'], o['component']) for o in m['ops']] == [('logo_component', 'Toilet'),
                                                                  ('logo_component', 'Pixel Shades')], m['ops']
         assert not modcheck.check(pkg).errors
+        assert m['ops'][0]['label'] == 'Test Crest' and 'label' not in m['ops'][1]
         m['ops'][1]['tint'] = 'team'
         json.dump({k: v for k, v in m.items() if not k.startswith('_')}, open(os.path.join(pkg, 'mod.json'), 'w'))
         # bad names / duplicates are refused before anything is written
@@ -879,8 +883,15 @@ def modmgr_logo_component_op():
         assert t['pixels'] == phyretex.from_image(t, fit_logo(png, t['width'], t['height']))
         beer = c0['Beer']['entries'][0]['texture']                                       # untouched component
         assert blob[w[beer][0]:sum(w[beer])] == blob0[w0[beer][0]:sum(w0[beer])]
+        from smb4 import localization as Lz
+        for lang in ('en-US', 'ja-JP'):                       # label = the piece's text in every game language
+            raw = open(os.path.join(fake, 'localization', f'localization.{lang}.mt'), 'rb').read()
+            txt, _ = Lz.strings(W.decode(Lz.inflate(raw)))
+            assert txt['LogoEditor/LogoComponent/Prop/Toilet'] == 'Test Crest', lang
+            txt0, _ = Lz.strings(W.decode(Lz.inflate(before[os.path.join('localization', f'localization.{lang}.mt')])))
+            assert {k: v for k, v in txt.items() if not k.endswith('/Prop/Toilet')} ==                 {k: v for k, v in txt0.items() if not k.endswith('/Prop/Toilet')}, lang
         mm.restore()
-        assert {f: open(os.path.join(fake, f), 'rb').read() for f in os.listdir(fake)} == before
+        assert snap() == before
         # the op refuses creator logos (not in the picker) at build time
         json.dump({'id': 'bad', 'name': 'b', 'version': '0', 'ops': [
             {'op': 'logo_component', 'component': 'Fuzzy', 'png': 'logos/01.png'}]}, open(os.path.join(pkg, 'mod.json'), 'w'))
@@ -889,7 +900,7 @@ def modmgr_logo_component_op():
             mm.apply(); raise AssertionError('creator component accepted')
         except ModError as e:
             assert 'logo_slot' in str(e)
-        assert {f: open(os.path.join(fake, f), 'rb').read() for f in os.listdir(fake)} == before
+        assert snap() == before
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

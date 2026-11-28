@@ -19,8 +19,9 @@ texture + sound, a park fence, the XBL league logo) are in [`mods/examples/`](mo
 |---|---|
 | `tools/smb4assets.py` | catalog of your install (88,000+ items), search, export originals + ready `mod.json` lines |
 | `tools/smb4mm.py` | the mod manager: `check` (is it shareable?), `add`, `enable`, `apply`, `restore`, `status`, `saves` |
-| `tools/smb4mm_gui.py` | the same mod manager in a window, for players (`--restore`: put the originals back, no window); *New logo mod...* makes a logo mod from your PNGs |
-| `tools/smb4logo.py` | logo import tool: `list` the logo editor's pieces, `preview` a PNG, `new` = a logo mod from your PNGs |
+| `tools/smb4mm_gui.py` | the same mod manager in a window, for players (`--restore`: put the originals back, no window) |
+| `tools/smb4logo_app.py` | the **SMB4 Logo Tool** (also `SMB4LogoTool.exe`): your PNGs as pickable pieces in the logo editor, picked from pictures, renamed |
+| `tools/smb4logo.py` | the same from the command line: `list` the logo editor's pieces, `preview` a PNG, `new` = a logo mod from your PNGs |
 | `tools/smb4/` | the format library: PhyreEngine clusters (reader + writer), `.mt` archives, textures, parks, sound banks, text |
 
 What a mod can change today: [docs/workflow/mod_manager.md](docs/workflow/mod_manager.md) (every mod step) and

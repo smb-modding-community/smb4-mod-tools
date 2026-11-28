@@ -68,6 +68,8 @@ OPS = {"texture": ("archive", "asset"), "loose": ("path",), "wwise": ("bank", "m
        "cluster": ("archive", "asset", "file"), "strings": ("path", "set"), "logo": ("name", "layers"),
        "fence": ("stadium",), "logo_slot": ("slot", "png"), "stream": ("media",), "logo_component": ("component", "png")}
 LOGO_ARCHIVE = "FrontEndShared"
+LOGO_LABEL = "LogoEditor/LogoComponent/*/"   # + component name: resolved to its Mascot/Prop/Shape text key
+LOGO_LABEL_ALIAS = {"Baloon": "Balloon"}      # component names whose text key is spelled differently
 
 
 def logo_slot_asset(slot):
@@ -189,6 +191,8 @@ def load_mod(folder):
                 raise ModError(f"op {i} (logo_component): 'tint' must be \"none\" (own colours) or \"team\"")
             if not (isinstance(op.get("pad", 0.04), (int, float)) and 0 <= op.get("pad", 0.04) < 0.4):
                 raise ModError(f"op {i} (logo_component): 'pad' must be a fraction from 0 to 0.4")
+            if "label" in op and not (isinstance(op["label"], str) and 0 < len(op["label"].strip()) <= 40):
+                raise ModError(f"op {i} (logo_component): 'label' (the name shown in the game) must be 1-40 characters")
     m["_dir"] = folder
     return m
 
@@ -416,11 +420,21 @@ class Manager:
             if m.get("game_build") and m["game_build"] != build:
                 self.say(f"note: {mid} was made for build {m['game_build']}, game is {build} (ops are by name; usually fine)")
             for op in m["ops"]:
-                k = op_key(op)
-                if k in targets:
-                    conflicts.append((k, targets[k][0], mid))
-                targets[k] = (mid, op, m["_dir"])
+                for o in [op] + self._label_ops(op):
+                    k = op_key(o)
+                    if k in targets:
+                        conflicts.append((k, targets[k][0], mid))
+                    targets[k] = (mid, o, m["_dir"])
         return targets, conflicts
+
+    def _label_ops(self, op):
+        """logo_component "label": a strings op per game language that renames the component in the logo editor."""
+        if op["op"] != "logo_component" or not op.get("label"):
+            return []
+        loc = os.path.join(self.assets, "localization")
+        langs = sorted(f for f in os.listdir(loc) if f.startswith("localization.") and f.endswith(".mt"))             if os.path.isdir(loc) else []
+        return [{"op": "strings", "path": f"localization/{f}",
+                 "set": {LOGO_LABEL + op["component"].strip(): op["label"].strip()}} for f in langs]
 
     # ---------- originals ----------
     def original(self, rel):
@@ -495,6 +509,8 @@ class Manager:
                         if key in mapping and mapping[key][1] != v:
                             self.say(f"conflict: {mapping[key][0]} and {mid} both set {key} - {mid} wins")
                         mapping[key] = (mid, v)
+                if any(k.startswith(LOGO_LABEL) for k in mapping):
+                    mapping = self._resolve_labels(g[1], mapping)
                 try:
                     files[g[1]] = localization.edit_mt(self.original(g[1]), {k: v for k, (_, v) in mapping.items()})
                 except (KeyError, ValueError) as e:
@@ -720,6 +736,24 @@ class Manager:
         files[idx_rel] = r.index
         for n, raw in r.added.items():
             added[n] = raw
+
+    def _resolve_labels(self, rel, mapping):
+        """LOGO_LABEL + name -> the real text key (LogoEditor/LogoComponent/<Mascot|Prop|Shape>/<name>)."""
+        from . import localization, clusterwrite
+        have, _ = localization.strings(clusterwrite.decode(localization.inflate(self.original(rel))))
+        low = {k.lower(): k for k in have}
+        out = {}
+        for k, v in mapping.items():
+            if k.startswith(LOGO_LABEL):
+                name = k[len(LOGO_LABEL):]
+                name = LOGO_LABEL_ALIAS.get(name, name)
+                hit = [low[c] for c in (f"logoeditor/logocomponent/{t}/{name.lower()}" for t in ("mascot", "prop", "shape"))
+                       if c in low]
+                if len(hit) != 1:
+                    raise ModError(f"{v[0]}: can't rename '{name}': no text for it in {rel}")
+                k = hit[0]
+            out[k] = v
+        return out
 
     def _component_edits(self, comp_ops, blob, where):
         """logo_component: the component's first layer = the fitted PNG, other layers transparent, and (tint "none")

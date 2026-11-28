@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from smb4 import modmgr  # noqa: E402
 from smb4.modmgr import Manager, ModError  # noqa: E402
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 TITLE = f"SMB4 Mod Manager {VERSION}"
 
 
@@ -66,6 +66,22 @@ class App:
         self.refresh()
         root.after(100, self._pump)
         root.protocol("WM_DELETE_WINDOW", self.on_close)
+        self._stamp = self._lib_stamp()
+        root.bind("<FocusIn>", lambda e: self._maybe_refresh() if e.widget is root else None)
+
+    def _lib_stamp(self):
+        """Changes when another program (e.g. the SMB4 Logo Tool) adds or turns on a mod."""
+        st = os.path.join(self.home, "state.json")
+        try:
+            return os.path.getmtime(st), len(os.listdir(os.path.join(self.home, "mods")))
+        except OSError:
+            return None
+
+    def _maybe_refresh(self):
+        s = self._lib_stamp()
+        if s != self._stamp and not self.busy:
+            self._stamp = s
+            self.refresh()
 
     # ---------- setup ----------
     def _load_game_dir(self):
@@ -122,8 +138,7 @@ class App:
         self.buttons = []
         for text, cmd in (("Turn on / off", self.toggle), ("Move up", lambda: self.move(-1)),
                           ("Move down", lambda: self.move(1)), (None, None), ("Add mod (.zip)...", self.add_zip),
-                          ("Add mod folder...", self.add_folder), ("Remove mod", self.remove), (None, None),
-                          ("New logo mod...", self.new_logo)):
+                          ("Add mod folder...", self.add_folder), ("Remove mod", self.remove)):
             if text is None:
                 ttk.Separator(side).pack(fill="x", pady=6)
                 continue
@@ -264,15 +279,6 @@ class App:
         mid = self.selected()
         if mid and messagebox.askyesno(TITLE, f"Remove '{mid}' from the list? (Turn it off and apply first.)"):
             self.guarded(lambda: self.manager().remove(mid))
-
-    def new_logo(self):
-        try:
-            self.manager()
-        except ModError as e:
-            messagebox.showerror(TITLE, str(e))
-            return
-        from smb4logo_gui import LogoWindow
-        LogoWindow(self)
 
     def pick_game(self):
         p = filedialog.askdirectory(title="Pick the 'Super Mega Baseball 4' folder")

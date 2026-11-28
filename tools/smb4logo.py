@@ -5,20 +5,24 @@ normal smb4mm mod: turn it on in the mod manager and Apply, then in the game ope
 Create Layer > Image and pick that component. Turn the mod off (or Restore originals) to undo.
 
 Usage (run with `python -I`):
-  smb4logo.py list [mascot|prop|shape]          components you can replace (name, layers); * = suggested
+  smb4logo.py list [mascot|prop|shape]          pieces you can replace: component name, then the name the game
+                                                shows (if different); * = suggested
   smb4logo.py preview <png> [<out.png>]         how the logo will be trimmed and fitted (default <png>_preview.png)
-  smb4logo.py new <name> <png>[=<component>] ... [options]
-        Each PNG goes into the named component, or the next free suggested Prop if none is given.
+  smb4logo.py new <name> <png>[=<component>[=<new name>]] ... [options]
+        Each PNG goes into the named component, or the next free suggested Prop if none is given; <new name> is
+        what the game then calls that piece (optional). As many logos as you like.
+        Easier: the SMB4 Logo Tool app (tools/smb4logo_app.py) picks pieces from pictures.
         --out <folder>     where to write the mod (default: %USERPROFILE%\\SMB4 Mods\\<id>)
         --id <id>          mod id (default: from the name)
         --tint team        multiply the logos by the team colour (default: none = your own colours)
         --pad <0..0.4>     margin around the logo (default 0.04)
         --author <text>    optional
+        --zip              also write <folder>.zip (to share; players add it in the mod manager)
         --add              also add it to the mod manager library and turn it on (then run smb4mm apply)
 Options for smb4mm (before the command): --home <dir>, --assets <dir>.
 
 Example:
-  python -I tools\\smb4logo.py new "Club logos" crest.png=Toilet badge.png --add
+  python -I tools\\smb4logo.py new "Club logos" "crest.png=Toilet=Our Crest" badge.png --add
   python -I tools\\smb4mm.py apply
 """
 import os
@@ -62,11 +66,11 @@ def main(argv):
     cmd, a = a[0], a[1:]
     if cmd == "list":
         kinds = set(a) or {"mascot", "prop", "shape"}
-        comps = logotool.picker_components(assets=kw.get("assets"))
         sugg = {s.lower() for s in logotool.SUGGESTED}
-        for kind, name, layers in comps:
-            if kind in kinds:
-                print(f"{kind:7} {'*' if name.lower() in sugg else ' '} {name}  ({layers} layer{'s' * (layers > 1)})")
+        for p in logotool.catalog(kw.get("assets"), thumb=8):
+            if p["type"] in kinds:
+                shown = f"  (shown as '{p['label']}')" if p["label"] != p["name"].strip() else ""
+                print(f"{p['type']:7} {'*' if p['name'].lower() in sugg else ' '} {p['name']}{shown}")
         return 0
     if cmd == "preview":
         if not a:
@@ -82,13 +86,15 @@ def main(argv):
         pad = float(_opt(a, "--pad", "0.04"))
         author = _opt(a, "--author", "")
         add = _flag(a, "--add")
+        want_zip = _flag(a, "--zip")
         if len(a) < 2:
             raise SystemExit("new <name> <png>[=<component>] ...")
         name, specs = a[0], a[1:]
         logos = []
         for s in specs:
-            png, _, comp = s.partition("=")
-            logos.append({"png": png, "component": comp, "tint": tint})
+            png, _, rest = s.partition("=")
+            comp, _, label = rest.partition("=")
+            logos.append({"png": png, "component": comp, "tint": tint, "label": label or None})
         if not 0 <= pad < 0.4:
             raise SystemExit("--pad must be from 0 to 0.4")
         mod_id = mod_id or logotool.slug(name)
@@ -97,11 +103,14 @@ def main(argv):
             names = [n for _, n, _ in logotool.picker_components(assets=kw.get("assets"))]
             logos = logotool.assign(logos, names)
             logotool.make_package(out, mod_id, name, logos, author=author, pad=pad)
+            z = logotool.zip_package(out) if want_zip else None
         except ValueError as e:
             raise SystemExit(f"error: {e}") from None
         for lg in logos:
-            print(f"  {os.path.basename(lg['png'])} -> {lg['component']} ({'team colour' if lg['tint'] == 'team' else 'own colours'})")
-        print(f"wrote mod '{mod_id}' to {out} (preview.png shows the fitted logos)")
+            print(f"  {os.path.basename(lg['png'])} -> {lg['component']}"
+                  + (f" shown as '{lg['label']}'" if lg.get("label") else "")
+                  + f" ({'team colour' if lg['tint'] == 'team' else 'own colours'})")
+        print(f"wrote mod '{mod_id}' to {out} (preview.png shows the fitted logos)" + (f" and {z}" if z else ""))
         if add:
             try:
                 mm = Manager(**kw)

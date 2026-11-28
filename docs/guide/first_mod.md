@@ -25,7 +25,7 @@ Once you've done it once, every other mod (bats, sounds, logos) follows the same
 - **`mod.json`**: a small text file in your mod's folder. It lists the changes your mod makes.
 - **Step (`op`)**: one change inside `mod.json`, such as "move a fence" or "rename a park". Each has a type:
   `fence`, `strings` (menu text), `texture` (an image), `wwise` / `stream` (a sound), `logo_component` (your logo in the logo editor;
-  easiest with `tools/smb4logo.py` or the mod manager's *New logo mod...*), `logo_slot` (a creator logo).
+  easiest with the SMB4 Logo Tool app `tools/smb4logo_app.py` or `tools/smb4logo.py`), `logo_slot` (a creator logo).
 - **Terminal**: the PowerShell window where you type commands. Type (or paste) a command, then press **Enter**.
 
 ---

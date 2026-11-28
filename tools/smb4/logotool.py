@@ -4,14 +4,14 @@ The game's logo editor only offers a fixed list of Mascots, Props and Shapes (ad
 docs/limits.md), so each of your logos REPLACES one existing component's art (op "logo_component", proven in game
 2026-11-28). Pick a component you don't use: every team that uses it shows your logo instead.
 
-Shared by the command line (tools/smb4logo.py) and the mod manager window (tools/smb4mm_gui.py).
+Shared by the command line (tools/smb4logo.py) and the SMB4 Logo Tool app (tools/smb4logo_app.py).
 """
 import json
 import os
 import re
 import shutil
 
-MAX_LOGOS = 13
+TINTS = {"TeamColor1": (236, 236, 236), "TeamColor3": (84, 136, 214)}   # picker-like preview colours
 # Props that are easy to spare (small add-ons: faces, eyes, mouths, single items). Used, in order, for logos given
 # without a component. Every name is checked against the game's own list before use.
 SUGGESTED = ["Pixel Shades", "Toilet", "Birthday Cake", "Chair", "Harp", "House", "Rose", "Sock", "Beer",
@@ -43,8 +43,6 @@ def assign(logos, available):
     Returns new dicts with the game's exact spelling."""
     if not logos:
         raise ValueError("no logos given")
-    if len(logos) > MAX_LOGOS:
-        raise ValueError(f"at most {MAX_LOGOS} logos per mod")
     exact = {a.lower(): a for a in available}
     taken, out = set(), []
     for lg in logos:
@@ -69,6 +67,8 @@ def assign(logos, available):
             raise ValueError("tint must be 'none' (your colours) or 'team' (multiplied by the team colour)")
         if not os.path.isfile(lg["png"]):
             raise ValueError(f"file not found: {lg['png']}")
+        if lg.get("label") is not None and not 0 < len(lg["label"].strip()) <= 40:
+            raise ValueError(f"the new name for {lg['component']} must be 1-40 characters")
     return out
 
 
@@ -104,8 +104,11 @@ def make_package(out_dir, mod_id, name, logos, version="1.0.0", author="", descr
             op["tint"] = lg["tint"]
         if pad != 0.04:
             op["pad"] = pad
+        if lg.get("label") and lg["label"].strip() != lg["component"]:
+            op["label"] = lg["label"].strip()
         ops.append(op)
-        lines.append(f"{os.path.basename(lg['png'])} -> {lg['component']}")
+        lines.append(f"{os.path.basename(lg['png'])} -> {lg['component']}"
+                     + (f" (shown as '{op['label']}')" if "label" in op else ""))
     m = {"id": mod_id, "name": name, "version": version, "format": 1,
          "description": description or ("Your logos in the logo editor (Create Layer > Image), replacing: "
                                          + "; ".join(lines) + ". Teams already using those components show "
@@ -116,11 +119,72 @@ def make_package(out_dir, mod_id, name, logos, version="1.0.0", author="", descr
     with open(os.path.join(out_dir, "mod.json"), "w", encoding="utf-8") as f:
         json.dump(m, f, indent=2)
         f.write("\n")
-    sheet = Image.new("RGBA", (160 * len(logos), 160), (255, 255, 255, 255))
+    cols = min(len(logos), 8)
+    sheet = Image.new("RGBA", (160 * cols, 160 * ((len(logos) + cols - 1) // cols)), (255, 255, 255, 255))
     for k, lg in enumerate(logos):
-        sheet.paste(preview(lg["png"], 150, pad), (160 * k + 5, 5))
+        sheet.paste(preview(lg["png"], 150, pad), (160 * (k % cols) + 5, 160 * (k // cols) + 5))
     sheet.save(os.path.join(out_dir, "preview.png"))
     return m
+
+
+def zip_package(out_dir, zip_path=None):
+    """The package as a .zip (what players add with 'Add mod (.zip)...'). Returns its path."""
+    import zipfile
+    zip_path = zip_path or out_dir.rstrip("\\/") + ".zip"
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
+        for root, _, files in os.walk(out_dir):
+            for f in files:
+                full = os.path.join(root, f)
+                z.write(full, os.path.relpath(full, out_dir).replace("\\", "/"))
+    return zip_path
+
+
+def catalog(assets=None, thumb=72, on_progress=None):
+    """Every Mascot/Prop/Shape of the player's own install: [{type, name, layers, label, image}], image = a small
+    picker-like picture (layers tinted like the game's picker, upright) built from the game's textures on this PC
+    (never stored in a mod). label = the name the game shows (en-US text) or the component name."""
+    import mtarchive
+    import phyretex
+    from PIL import Image
+    from . import clusterwrite as W
+    from . import localization as Lz
+    from . import logoagx as L
+    from .modmgr import LOGO_LABEL_ALIAS
+    blob = mtarchive.inflate_archive(L.ARCHIVE, assets) if assets else mtarchive.inflate_archive(L.ARCHIVE)
+    where = {nm: (o, n) for o, n, nm in mtarchive.clusters(blob)}
+    d = W.decode(blob[where[L.AGX][0]:sum(where[L.AGX])])
+    labels = {}
+    try:
+        import smb4paths
+        loc = os.path.join(assets or os.path.join(smb4paths.find_game()[0], "D3D12", "assets"),
+                           "localization", "localization.en-US.mt")
+        have, _ = Lz.strings(W.decode(Lz.inflate(open(loc, "rb").read())))
+        labels = {k.lower(): v for k, v in have.items() if k.startswith("LogoEditor/LogoComponent/")}
+    except (OSError, ValueError, KeyError):
+        pass
+    comps = [c for c in L.components(d) if c["type"] in L.PICKER_TYPES]
+    out = []
+    for i, c in enumerate(comps):
+        kind = L.PICKER_TYPES[c["type"]]
+        img = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+        for e in c["entries"]:                      # L01 fill, L02 second colour, L03 outline on top
+            o, n = where[e["texture"]]
+            layer = phyretex.to_image(phyretex.parse(blob[o:o + n])).convert("RGBA")
+            if e["has_team"] and e["team_tint"] in TINTS:
+                r, g, b = TINTS[e["team_tint"]]
+                px = layer.split()
+                layer = Image.merge("RGBA", (px[0].point(lambda v, r=r: v * r // 255), px[1].point(lambda v, g=g: v * g // 255),
+                                             px[2].point(lambda v, b=b: v * b // 255), px[3]))
+            if layer.size != img.size:
+                layer = layer.resize(img.size)
+            img.alpha_composite(layer)
+        img = img.transpose(Image.FLIP_TOP_BOTTOM).resize((thumb, thumb), Image.LANCZOS)
+        name = LOGO_LABEL_ALIAS.get(c["name"], c["name"])
+        label = labels.get(f"logoeditor/logocomponent/{kind}/{name}".lower(), c["name"].strip())
+        out.append(dict(type=kind, name=c["name"], layers=len(c["entries"]), label=label, image=img))
+        if on_progress and i % 20 == 0:
+            on_progress(i, len(comps))
+    return out
 
 
 def default_mods_dir():

@@ -45,3 +45,7 @@ Decoded 2026-11-26 (B3 offline). Code: `tools/smb4/logoagx.py`; smb4mm op `logo`
   picker thumbnail and as a new layer; other layers made transparent hide the old art. With the team tint kept,
   the layer is multiplied by team colour 1. The picker thumbnails are drawn from the layer textures (no separate
   icon art). smb4mm op `logo_component`.
+- ✅ (2026-11-28) **Names:** the picker's hover label and the layer list name come from the text key
+  `LogoEditor/LogoComponent/<Mascot|Prop|Shape>/<component name>` in `localization.<lang>.mt` (exceptions: 'Baloon'
+  uses key 'Balloon'; 'Radio ' has no key). Changing that text renamed a Prop, a Mascot and a Shape in game, on
+  exactly the replaced cells. `logo_component` `label` does it.

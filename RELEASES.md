@@ -1,5 +1,16 @@
 # Release notes
 
+## 1.3.0 (2026-11-28): SMB4 Logo Tool as its own app
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **SMB4 Logo Tool** (`SMB4LogoTool.exe`, separate download): add your PNG logos, choose which Mascot, Prop or Shape
+  each one replaces **from pictures of the game's own pieces**, and give it the **name the game should show**. Save
+  makes a mod (folder + `.zip` to share) and can add it to the mod manager, turned on. As many logos per mod as you
+  like. Command line: `tools/smb4logo.py new "My logos" "logo.png=Pixel Shades=My Name" --zip --add`.
+- New `label` option for the `logo_component` mod step (renames the piece in every game language).
+- **Mod manager 1.3.0:** the logo window moved out into the Logo Tool; the mod list updates when the Logo Tool
+  adds a mod.
+
 ## 1.2.0 (2026-11-28): your own logos in the logo editor
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 
