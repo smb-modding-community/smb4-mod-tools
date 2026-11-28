@@ -14,6 +14,8 @@ Usage (run with `python -I`):
         Easier: the SMB4 Logo Tool app (tools/smb4logo_app.py) picks pieces from pictures.
         --out <folder>     where to write the mod (default: %USERPROFILE%\\SMB4 Mods\\<id>)
         --id <id>          mod id (default: from the name)
+        --game-colours     colour the logos in the game like the built-in pieces: the logo's two main colours
+                           become the piece's Colour 1 / Colour 2, the rest is kept as is (pick a 3-layer piece)
         --tint team        multiply the logos by the team colour (default: none = your own colours)
         --pad <0..0.4>     margin around the logo (default 0.04)
         --author <text>    optional
@@ -87,6 +89,7 @@ def main(argv):
         author = _opt(a, "--author", "")
         add = _flag(a, "--add")
         want_zip = _flag(a, "--zip")
+        game_colours = _flag(a, "--game-colours")
         if len(a) < 2:
             raise SystemExit("new <name> <png>[=<component>] ...")
         name, specs = a[0], a[1:]
@@ -100,8 +103,16 @@ def main(argv):
         mod_id = mod_id or logotool.slug(name)
         out = out or os.path.join(logotool.default_mods_dir(), mod_id)
         try:
-            names = [n for _, n, _ in logotool.picker_components(assets=kw.get("assets"))]
+            if game_colours:
+                cat = {p["name"].lower(): p for p in logotool.catalog(kw.get("assets"), thumb=8)}
+                names = [p["name"] for p in cat.values()]
+            else:
+                names = [n for _, n, _ in logotool.picker_components(assets=kw.get("assets"))]
             logos = logotool.assign(logos, names)
+            if game_colours:
+                for lg in logos:
+                    lg["roles"] = cat[lg["component"].lower()]["roles"]
+                    lg["areas"] = logotool.default_areas(logotool.palette(lg["png"], pad=pad)[0])
             logotool.make_package(out, mod_id, name, logos, author=author, pad=pad)
             z = logotool.zip_package(out) if want_zip else None
         except ValueError as e:
@@ -109,7 +120,7 @@ def main(argv):
         for lg in logos:
             print(f"  {os.path.basename(lg['png'])} -> {lg['component']}"
                   + (f" shown as '{lg['label']}'" if lg.get("label") else "")
-                  + f" ({'team colour' if lg['tint'] == 'team' else 'own colours'})")
+                  + f" ({'game colours' if lg.get('areas') else 'team colour' if lg['tint'] == 'team' else 'own colours'})")
         print(f"wrote mod '{mod_id}' to {out} (preview.png shows the fitted logos)" + (f" and {z}" if z else ""))
         if add:
             try:

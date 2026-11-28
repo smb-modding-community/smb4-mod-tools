@@ -62,8 +62,11 @@ mod, no typing needed:
    can't take extra ones, so your logo takes that one's place). Rarely used Props are suggested; any team already
    using the one you pick shows your logo instead while the mod is on.
 3. **Name in the game:** type the name the game should show for it (for example your league's name).
-4. Leave **"Tint with the team colour"** off to keep your logo's own colours (turn it on for a one-colour logo that
-   should follow the team colours).
+4. **Colours:** *keep my logo's colours* shows it exactly as drawn. *Colour it in the game, like the built-in
+   pieces* lets the logo editor recolour it: for each of your logo's colours choose **Colour 1**, **Colour 2** or
+   **Keep as is** (the preview shows it with example colours). In the game you then pick Colour 1 and Colour 2 for
+   that layer like for any piece (team colours or any colour). For two colours choose a piece with 3 layers (the
+   picker says "2 colours + kept outline" when you hover it).
 5. Give the mod a name and click **Save mod**. With **"Add it to the SMB4 Mod Manager"** ticked it appears in the mod
    manager's list, turned on; close the game and click **Apply changes** there. A `.zip` is saved next to it in
    `%USERPROFILE%\SMB4 Mods` to share with others.

@@ -64,7 +64,8 @@ def check(folder, manager=None):
             if k in op:
                 used.add(op[k].replace("\\", "/"))
         used.update(f.replace("\\", "/") for f in edits.files_of(op.get("edit", [])))
-        used.update(l["png"].replace("\\", "/") for l in op.get("layers", []) if "png" in l)
+        used.update(l["png"].replace("\\", "/") for l in op.get("layers", []) if isinstance(l, dict) and "png" in l)
+        used.update(l.replace("\\", "/") for l in op.get("layers", []) if isinstance(l, str))   # logo_component
     for rel, p in _files(folder):
         ext = os.path.splitext(rel)[1].lower()
         head = open(p, "rb").read(64)

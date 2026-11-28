@@ -1,5 +1,15 @@
 # Release notes
 
+## 1.4.0 (2026-11-28): custom logos coloured like the built-in pieces
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **Logo Tool: "colour it in the game, like the built-in pieces".** For each of your logo's colours choose
+  Colour 1, Colour 2 or Keep as is (preview included). In the game's logo editor the logo then gets the same two
+  colour chips as any built-in piece: team colours or any colour from the palette; kept parts stay as drawn. Pick a
+  piece with 3 layers for two colours (the piece picker shows each piece's colours). Command line: `--game-colours`.
+- New `layers` form of the `logo_component` mod step (one picture per piece layer); such mods are `"format": 2`, so
+  older mod managers say they need a newer version. **Update the mod manager to 1.4.0** to install them.
+
 ## 1.3.0 (2026-11-28): SMB4 Logo Tool as its own app
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 

@@ -20,10 +20,15 @@ sys.path.append(site.getusersitepackages())
 from smb4 import logotool, modmgr  # noqa: E402
 from smb4.modmgr import Manager, ModError  # noqa: E402
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 TITLE = f"SMB4 Logo Tool {VERSION}"
 KIND = {"prop": "Prop", "mascot": "Mascot", "shape": "Shape"}
 TABS = ("prop", "mascot", "shape")
+
+
+def roles_text(roles):
+    n = sum(r != "keep" for r in roles)
+    return ("2 colours" if n >= 2 else "1 colour") + (" + kept outline" if "keep" in roles else "")
 
 
 def mm_home():
@@ -91,7 +96,8 @@ class PiecePicker:
                             tags=(f"p{i}",))
             cv.tag_bind(f"p{i}", "<Button-1>", lambda e, p=p: self._pick(p))
             cv.tag_bind(f"p{i}", "<Enter>", lambda e, p=p: self.hover.set(
-                f"{KIND[p['type']]}: {p['label']}" + ("   (already used in this mod)" if p["name"].lower() in self.taken else "")))
+                f"{KIND[p['type']]}: {p['label']}   (game colours: {roles_text(p['roles'])})"
+                + ("   - already used in this mod" if p["name"].lower() in self.taken else "")))
         rows = (len(pieces) + self.COLS - 1) // self.COLS
         cv.configure(scrollregion=(0, 0, self.COLS * C, rows * C + 8))
         cv.bind("<Enter>", lambda e: cv.bind_all("<MouseWheel>", lambda ev: cv.yview_scroll(-ev.delta // 120, "units")))
@@ -241,7 +247,7 @@ class App:
         f = ttk.Frame(self.list, padding=4)
         f.pack(fill="x", anchor="w")
         row = {"png": png, "piece": piece, "frame": f, "thumb": thumb, "label": tk.StringVar(value=piece["label"]),
-               "auto_label": piece["label"], "team": tk.BooleanVar(value=False)}
+               "auto_label": piece["label"]}
         tk.Label(f, image=thumb).pack(side="left")
         mid = ttk.Frame(f)
         mid.pack(side="left", padx=10, fill="x", expand=True)
@@ -258,11 +264,76 @@ class App:
         line2.pack(anchor="w", pady=2)
         ttk.Label(line2, text="Name in the game:").pack(side="left")
         ttk.Entry(line2, textvariable=row["label"], width=28).pack(side="left", padx=4)
-        ttk.Checkbutton(mid, text="Tint with the team colour (leave off to keep your own colours)",
-                        variable=row["team"]).pack(anchor="w")
-        ttk.Button(f, text="Remove", command=lambda: self._remove(row)).pack(side="right")
+        row["mode"] = tk.StringVar(value="own")
+        modes = ttk.Frame(mid)
+        modes.pack(anchor="w", pady=2)
+        ttk.Label(modes, text="Colours:").pack(side="left")
+        for val, txt in (("own", "keep my logo's colours"), ("game", "colour it in the game, like the built-in pieces")):
+            ttk.Radiobutton(modes, text=txt, value=val, variable=row["mode"],
+                            command=lambda: self._mode_changed(row)).pack(side="left", padx=4)
+        row["game"] = ttk.Frame(mid)          # filled when "game" is chosen
+        ttk.Button(f, text="Remove", command=lambda: self._remove(row)).pack(side="right", anchor="n")
         self.rows.append(row)
         self._show_piece(row)
+
+    # ---------- game colours ----------
+    AREA_TXT = {"colour1": "Colour 1", "colour2": "Colour 2", "keep": "Keep as is"}
+
+    def _mode_changed(self, row):
+        g = row["game"]
+        if row["mode"].get() != "game":
+            g.pack_forget()
+            return
+        if "cols" not in row:
+            try:
+                row["cols"], _ = logotool.palette(row["png"])
+            except Exception as e:  # noqa: BLE001
+                messagebox.showerror(TITLE, f"Can't read the colours of {os.path.basename(row['png'])}: {e}")
+                row["mode"].set("own")
+                return
+            row["areas"] = [tk.StringVar(value=self.AREA_TXT[a]) for a in logotool.default_areas(row["cols"])]
+            top = ttk.Frame(g)
+            top.pack(anchor="w")
+            row["gprev"] = tk.Label(top, bg="#9a9a9a")
+            row["gprev"].pack(side="left", padx=(0, 8))
+            sw = ttk.Frame(top)
+            sw.pack(side="left", anchor="n")
+            ttk.Label(sw, text="Which of your logo's colours does the game recolour?").grid(row=0, column=0, columnspan=4, sticky="w")
+            for i, (c, var) in enumerate(zip(row["cols"], row["areas"])):
+                r_, c_ = 1 + i // 2, (i % 2) * 2
+                cell = ttk.Frame(sw)
+                cell.grid(row=r_, column=c_, sticky="w", padx=(0, 12), pady=1)
+                tk.Label(cell, bg="#%02x%02x%02x" % c["rgb"], width=3, relief="solid", bd=1).pack(side="left")
+                cb = ttk.Combobox(cell, textvariable=var, values=list(self.AREA_TXT.values()), state="readonly", width=11)
+                cb.pack(side="left", padx=4)
+                cb.bind("<<ComboboxSelected>>", lambda e: self._game_preview(row))
+            row["gnote"] = ttk.Label(g, foreground="#555", wraplength=520)
+            row["gnote"].pack(anchor="w", pady=(2, 0))
+        g.pack(anchor="w", pady=(2, 4))
+        self._game_preview(row)
+
+    def _areas(self, row):
+        back = {v: k for k, v in self.AREA_TXT.items()}
+        return [back[v.get()] for v in row["areas"]]
+
+    def _game_preview(self, row):
+        from PIL import ImageTk
+        if row["mode"].get() != "game" or "cols" not in row:
+            return
+        roles = row["piece"]["roles"]
+        layers = logotool.split_layers(row["png"], self._areas(row), roles)
+        c1, c2 = logotool.PREVIEW_COLOURS
+        row["gimg"] = ImageTk.PhotoImage(logotool.render_game_colours(layers, roles, c1, c2, 96))
+        row["gprev"].configure(image=row["gimg"])
+        have = [r for r in ("colour1", "colour2", "keep") if r in roles]
+        note = ("Preview with example colours (Colour 1 green, Colour 2 gold); in the game you pick them like for any "
+                "piece. This piece has " + ", ".join(self.AREA_TXT[r] if r != "keep" else "a kept layer" for r in have) + ".")
+        used = set(self._areas(row))
+        if "colour2" in used and "colour2" not in roles:
+            note += " It has no Colour 2: those parts use Colour 1 (choose a piece with 3 layers for two colours)."
+        if "keep" in used and "keep" not in roles:
+            note += " It has no kept layer: 'Keep as is' parts use Colour 1."
+        row["gnote"].configure(text=note)
 
     def _show_piece(self, row):
         p = row["piece"]
@@ -275,6 +346,7 @@ class App:
                 row["label"].set(p["label"])
             row["piece"], row["auto_label"] = p, p["label"]
             self._show_piece(row)
+            self._game_preview(row)
         PiecePicker(self, row["piece"], self._taken(but=row), picked)
 
     def _remove(self, row):
@@ -294,8 +366,11 @@ class App:
         logos = []
         for r in self.rows:
             label = r["label"].get().strip()
-            logos.append({"png": r["png"], "component": r["piece"]["name"], "tint": "team" if r["team"].get() else "none",
-                          "label": None if label in ("", r["piece"]["label"]) else label})
+            lg = {"png": r["png"], "component": r["piece"]["name"], "tint": "none",
+                  "label": None if label in ("", r["piece"]["label"]) else label}
+            if r["mode"].get() == "game":
+                lg["areas"], lg["roles"] = self._areas(r), r["piece"]["roles"]
+            logos.append(lg)
         try:
             logos = logotool.assign(logos, [p["name"] for p in self.pieces])
             if os.path.exists(os.path.join(out, "mod.json")):

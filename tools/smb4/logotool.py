@@ -97,19 +97,29 @@ def make_package(out_dir, mod_id, name, logos, version="1.0.0", author="", descr
     os.makedirs(os.path.join(out_dir, "logos"), exist_ok=True)
     ops, lines = [], []
     for k, lg in enumerate(logos, 1):
-        rel = f"logos/{k:02d}.png"
-        Image.open(lg["png"]).convert("RGBA").save(os.path.join(out_dir, *rel.split("/")))   # PNG, no metadata
-        op = {"op": "logo_component", "component": lg["component"], "png": rel}
-        if lg.get("tint", "none") != "none":
-            op["tint"] = lg["tint"]
-        if pad != 0.04:
-            op["pad"] = pad
+        if lg.get("areas"):                  # game colours: one picture per piece layer
+            layers = split_layers(lg["png"], lg["areas"], lg["roles"], pad)
+            rels = []
+            for layer, role in zip(layers, lg["roles"]):
+                rel = f"logos/{k:02d}_{role}.png"
+                layer.save(os.path.join(out_dir, *rel.split("/")))
+                rels.append(rel)
+            op = {"op": "logo_component", "component": lg["component"], "layers": rels}
+            lg["_layers"] = layers
+        else:
+            rel = f"logos/{k:02d}.png"
+            Image.open(lg["png"]).convert("RGBA").save(os.path.join(out_dir, *rel.split("/")))   # PNG, no metadata
+            op = {"op": "logo_component", "component": lg["component"], "png": rel}
+            if lg.get("tint", "none") != "none":
+                op["tint"] = lg["tint"]
+            if pad != 0.04:
+                op["pad"] = pad
         if lg.get("label") and lg["label"].strip() != lg["component"]:
             op["label"] = lg["label"].strip()
         ops.append(op)
         lines.append(f"{os.path.basename(lg['png'])} -> {lg['component']}"
                      + (f" (shown as '{op['label']}')" if "label" in op else ""))
-    m = {"id": mod_id, "name": name, "version": version, "format": 1,
+    m = {"id": mod_id, "name": name, "version": version, "format": 2 if any("layers" in o for o in ops) else 1,
          "description": description or ("Your logos in the logo editor (Create Layer > Image), replacing: "
                                          + "; ".join(lines) + ". Teams already using those components show "
                                          "your logo instead."),
@@ -122,7 +132,9 @@ def make_package(out_dir, mod_id, name, logos, version="1.0.0", author="", descr
     cols = min(len(logos), 8)
     sheet = Image.new("RGBA", (160 * cols, 160 * ((len(logos) + cols - 1) // cols)), (255, 255, 255, 255))
     for k, lg in enumerate(logos):
-        sheet.paste(preview(lg["png"], 150, pad), (160 * (k % cols) + 5, 160 * (k // cols) + 5))
+        pic = (render_game_colours(lg["_layers"], lg["roles"], PREVIEW_COLOURS[0], PREVIEW_COLOURS[1], 150)
+               if lg.get("_layers") else preview(lg["png"], 150, pad))
+        sheet.paste(pic, (160 * (k % cols) + 5, 160 * (k // cols) + 5))
     sheet.save(os.path.join(out_dir, "preview.png"))
     return m
 
@@ -181,7 +193,8 @@ def catalog(assets=None, thumb=72, on_progress=None):
         img = img.transpose(Image.FLIP_TOP_BOTTOM).resize((thumb, thumb), Image.LANCZOS)
         name = LOGO_LABEL_ALIAS.get(c["name"], c["name"])
         label = labels.get(f"logoeditor/logocomponent/{kind}/{name}".lower(), c["name"].strip())
-        out.append(dict(type=kind, name=c["name"], layers=len(c["entries"]), label=label, image=img))
+        out.append(dict(type=kind, name=c["name"], layers=len(c["entries"]), label=label, image=img,
+                        roles=piece_layers([e["team_tint"] if e["has_team"] else None for e in c["entries"]])))
         if on_progress and i % 20 == 0:
             on_progress(i, len(comps))
     return out
@@ -195,3 +208,134 @@ def default_mods_dir():
 def remove_package(out_dir):
     if os.path.isfile(os.path.join(out_dir, "mod.json")):
         shutil.rmtree(out_dir)
+
+
+# --- game colours: split a logo into the piece's own layers (like the built-in pieces) -----------------------------
+# The game colours a piece's layer 1 and layer 2 (team colour or any colour the player picks in the logo editor; save:
+# t_team_logo_attributes colorKey 74 / 75) and draws its untinted layer (the outline) as it is. A logo in "game
+# colours" is split the same way: each of its colours goes to Colour 1, Colour 2 or Keep (fixed, drawn as is).
+AREAS = ("colour1", "colour2", "keep")
+PREVIEW_COLOURS = ((30, 120, 60), (240, 170, 20))    # example colours for previews (green / gold)
+
+
+def piece_layers(tints):
+    """Layer roles of a piece from its entries' default tints ('TeamColor1' / 'TeamColor3' / None), in layer order:
+    e.g. ['colour1', 'colour2', 'keep']. The first tinted layer is Colour 1, the second Colour 2."""
+    roles, tinted = [], 0
+    for t in tints:
+        if t:
+            tinted += 1
+            roles.append("colour1" if tinted == 1 else "colour2")
+        else:
+            roles.append("keep")
+    return roles
+
+
+def palette(png, k=8, pad=0.04, merge=48, min_share=0.004):
+    """The logo's main colours: [{rgb, share}] (largest first) and a per-pixel index map on the fitted 512x512
+    upright canvas (-1 = transparent). Simple k-means on the opaque pixels, near colours merged, tiny ones folded in."""
+    import numpy as np
+    from .modmgr import fit_logo
+    from PIL import Image
+    img = np.asarray(fit_logo(png, 512, 512, pad).transpose(Image.FLIP_TOP_BOTTOM).convert("RGBA")).astype(np.float32)
+    rgb, a = img[..., :3], img[..., 3]
+    opaque = a >= 128
+    px = rgb[opaque]
+    if not len(px):
+        raise ValueError(f"{os.path.basename(png)} has no visible pixels")
+    rng = np.random.default_rng(0)
+    sample = px[rng.choice(len(px), min(len(px), 20000), replace=False)]
+    cent = [sample[0]]
+    for _ in range(1, k):                                  # farthest-point start: picks distinct colours
+        dist = np.min([((sample - c) ** 2).sum(1) for c in cent], axis=0)
+        if dist.max() < 1:
+            break
+        cent.append(sample[int(dist.argmax())])
+    cent = np.array(cent)
+    for _ in range(20):
+        lab = ((sample[:, None] - cent[None]) ** 2).sum(2).argmin(1)
+        cent = np.array([sample[lab == i].mean(0) if (lab == i).any() else cent[i] for i in range(len(cent))])
+    # merge near colours, drop tiny ones
+    lab = ((sample[:, None] - cent[None]) ** 2).sum(2).argmin(1)
+    share = np.bincount(lab, minlength=len(cent)) / len(sample)
+    order = list(np.argsort(-share))
+    keep = []
+    for i in order:
+        if share[i] < min_share:
+            continue
+        if any(np.sqrt(((cent[i] - cent[j]) ** 2).sum()) < merge for j in keep):
+            continue
+        keep.append(i)
+    cent = cent[keep]
+    full = np.full(a.shape, -1, np.int16)
+    full[opaque] = ((px[:, None] - cent[None]) ** 2).sum(2).argmin(1)
+    edge = (a > 0) & ~opaque                               # soft edges: nearest colour too (alpha keeps them soft)
+    if edge.any():
+        full[edge] = ((rgb[edge][:, None] - cent[None]) ** 2).sum(2).argmin(1)
+    counts = np.bincount(full[full >= 0], minlength=len(cent))
+    cols = [{"rgb": tuple(int(v) for v in cent[i]), "share": float(counts[i] / max(1, counts.sum()))}
+            for i in range(len(cent))]
+    return cols, full
+
+
+def default_areas(cols):
+    """The two biggest real colours (not white/grey/black) become Colour 1 and Colour 2, like a team's colours;
+    whites, greys and blacks are kept as they are. A logo with no real colours: its biggest light colour is
+    Colour 1."""
+    out = ["keep"] * len(cols)
+    coloured = [i for i, c in enumerate(cols) if max(c["rgb"]) - min(c["rgb"]) > 60]
+    for i, area in zip(coloured, ("colour1", "colour2")):
+        out[i] = area
+    if not coloured:
+        light = [i for i, c in enumerate(cols) if max(c["rgb"]) >= 60]
+        if light:
+            out[light[0]] = "colour1"
+    return out
+
+
+def split_layers(png, areas, roles, pad=0.04):
+    """RGBA 512x512 upright images, one per piece layer (roles from piece_layers): Colour 1/2 layers get a white mask
+    of their colours (shading kept, so the game's colour multiplies it like a built-in piece), the kept layer gets
+    the kept colours as they are. Areas a piece has no layer for: Colour 2 joins Colour 1; kept parts with no kept
+    layer join Colour 1 too (so nothing disappears)."""
+    import numpy as np
+    from PIL import Image
+    from .modmgr import fit_logo
+    cols, idx = palette(png, pad=pad)
+    if len(areas) != len(cols):
+        raise ValueError("one area per colour needed")
+    have = set(roles)
+    area = [a if a in have else ("colour1" if a == "colour2" or "keep" not in have else a) for a in areas]
+    area = [a if a in have else "colour1" for a in area]
+    img = np.asarray(fit_logo(png, 512, 512, pad).transpose(Image.FLIP_TOP_BOTTOM).convert("RGBA")).astype(np.float32)
+    lum = img[..., :3] @ np.array([0.299, 0.587, 0.114], np.float32)
+    out = []
+    for role in roles:
+        layer = np.zeros(img.shape, np.float32)
+        for i, c in enumerate(cols):
+            if area[i] != role:
+                continue
+            m = idx == i
+            if role == "keep":
+                layer[m] = img[m]
+            else:
+                ref = max(1.0, float(np.dot(c["rgb"], [0.299, 0.587, 0.114])))
+                shade = np.clip(lum[m] / ref, 0, 1) * 255
+                layer[m, 0] = layer[m, 1] = layer[m, 2] = shade
+                layer[m, 3] = img[m, 3]
+        out.append(Image.fromarray(layer.round().astype(np.uint8), "RGBA"))
+    return out
+
+
+def render_game_colours(layers, roles, colour1, colour2, size=256):
+    """Preview of split layers as the game would draw them with two chosen colours."""
+    from PIL import Image
+    canvas = Image.new("RGBA", layers[0].size, (0, 0, 0, 0))
+    for layer, role in zip(layers, roles):
+        if role != "keep":
+            c = colour1 if role == "colour1" else colour2
+            r, g, b, a = layer.split()
+            layer = Image.merge("RGBA", (r.point(lambda v, k=c[0]: v * k // 255), g.point(lambda v, k=c[1]: v * k // 255),
+                                         b.point(lambda v, k=c[2]: v * k // 255), a))
+        canvas.alpha_composite(layer)
+    return canvas.resize((size, size), Image.LANCZOS)

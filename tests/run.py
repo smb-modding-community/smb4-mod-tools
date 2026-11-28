@@ -905,6 +905,61 @@ def modmgr_logo_component_op():
         shutil.rmtree(tmp, ignore_errors=True)
 
 @test
+def modmgr_logo_component_game_colours():
+    # "colour it in the game": the logo is split into the piece's own layers (Colour 1 mask, Colour 2 mask, kept
+    # layer) and the game's tints stay, so the logo editor colours it like a built-in piece (save colorKey 74/75).
+    import json, shutil, tempfile, mtarchive, phyretex
+    import site; sys.path.append(site.getusersitepackages())
+    import numpy as np
+    from PIL import Image
+    from smb4.modmgr import Manager, parse_index, load_mod
+    from smb4 import logoagx as L, clusterwrite as W, logotool, modcheck
+    need_game()
+    A = os.path.join(smb4.GAME, 'D3D12', 'assets')
+    idx = 'FrontEndShared.mt.index'
+    tmp = tempfile.mkdtemp(prefix='smb4mm_logogc_')
+    try:
+        fake = os.path.join(tmp, 'assets'); os.makedirs(fake)
+        for rel in [idx] + parse_index(open(os.path.join(A, idx), 'rb').read()):
+            shutil.copyfile(os.path.join(A, rel), os.path.join(fake, rel))
+        before = {f: open(os.path.join(fake, f), 'rb').read() for f in os.listdir(fake)}
+        art = np.zeros((300, 300, 4), np.uint8)
+        art[:100] = (220, 30, 30, 255); art[100:200] = (30, 60, 220, 255); art[200:] = (10, 10, 10, 255)
+        png = os.path.join(tmp, 'logo.png'); Image.fromarray(art, 'RGBA').save(png)   # red / blue / black bands
+        cols, _ = logotool.palette(png)
+        areas = logotool.default_areas(cols)
+        got = {tuple(c['rgb']): a for c, a in zip(cols, areas)}
+        assert sorted(got.values()) == ['colour1', 'colour2', 'keep'], got          # red, blue -> colours; black kept
+        import smb4logo
+        pkg = os.path.join(tmp, 'pkg')
+        assert smb4logo.main(['--assets', fake, 'new', 'GC', png + '=Birthday Cake', '--game-colours', '--out', pkg]) == 0
+        m = load_mod(pkg)
+        op, = m['ops']
+        assert op['layers'] == ['logos/01_colour1.png', 'logos/01_colour2.png', 'logos/01_keep.png'], op
+        assert m['format'] == 2                     # older smb4mm (format 1) says 'needs a newer smb4mm'
+        assert not modcheck.check(pkg).errors
+        blob0 = mtarchive.inflate_archive('FrontEndShared', fake)
+        w0 = {nm: (o, n) for o, n, nm in mtarchive.clusters(blob0)}
+        c0 = {c['name']: c for c in L.components(W.decode(blob0[w0[L.AGX][0]:sum(w0[L.AGX])]))}
+        mm = Manager(home=os.path.join(tmp, 'home'), assets=fake, check_running=False, on_log=lambda s: None)
+        mm.add(pkg); mm.enable('gc'); mm.apply()
+        blob = mtarchive.inflate_archive('FrontEndShared', fake)
+        w = {nm: (o, n) for o, n, nm in mtarchive.clusters(blob)}
+        assert blob[w[L.AGX][0]:sum(w[L.AGX])] == blob0[w0[L.AGX][0]:sum(w0[L.AGX])]   # tints untouched: agx as is
+        for e, rel in zip(c0['Birthday Cake']['entries'], op['layers']):
+            t = phyretex.parse(blob[w[e['texture']][0]:sum(w[e['texture']])])
+            want = Image.open(os.path.join(pkg, rel)).convert('RGBA').resize((t['width'], t['height']), Image.LANCZOS)
+            assert t['pixels'] == phyretex.from_image(t, want.transpose(Image.FLIP_TOP_BOTTOM)), rel
+        c1 = np.asarray(Image.open(os.path.join(pkg, op['layers'][0])).convert('RGBA'))
+        keep = np.asarray(Image.open(os.path.join(pkg, op['layers'][2])).convert('RGBA'))
+        ys = np.nonzero(c1[..., 3] > 200)[0]; yk = np.nonzero(keep[..., 3] > 200)[0]
+        assert c1[ys[0] + 5, 256, :3].min() > 230 and len(ys) and len(yk) and yk.min() > ys.max()   # white mask on top, black kept below
+        mm.restore()
+        assert {f: open(os.path.join(fake, f), 'rb').read() for f in os.listdir(fake)} == before
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
 def asset_catalog_and_export():
     # F4: smb4assets scan (partial, fast) lists each moddable thing with its op; export writes the originals + ops
     # that load as a valid mod.json; smb4mm check refuses the exported originals (reference only, never ship them).

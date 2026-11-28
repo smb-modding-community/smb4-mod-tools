@@ -114,6 +114,14 @@ centred, flipped as for `logo_slot`), its other layers (team colour 3, outline) 
 `tint` `"none"` (default) the first layer's default team tint is switched off in `TeamLogoComponents.agx` (cluster
 writer rewrite), so the editor shows the art in its own colours. `"team"` keeps the tint (art multiplied by team
 colour 1: for one-colour logos). Adding components crashes the game (`../limits.md`), replacing doesn't.
+- **Game colours** instead of `png`: `"layers": ["logos/01_colour1.png", "logos/01_colour2.png", "logos/01_keep.png"]`, one
+  upright square picture per piece layer (resized and flipped by smb4mm; `null` = empty layer). The piece's tints
+  stay as the game made them, so the logo editor colours layer 1 and layer 2 like any built-in piece (Colour 1 /
+  Colour 2: team colour or any colour; save `t_team_logo_attributes` colorKey 74 / 75) and draws the untinted
+  layer (the outline) as it is. Colour layers are white/grey masks (shading kept); the kept layer is in colour.
+  The Logo Tool / `smb4logo.py --game-colours` split a PNG this way (`logotool.palette/default_areas/split_layers`).
+  Layer roles: 125 Mascots + 26 Props + 0 Shapes have Colour 1 + Colour 2 + kept outline; 17 Mascots + 37 Props have
+  Colour 1 + outline; 224 Shapes have Colour 1 only; 8 Shapes Colour 1 + Colour 2.
 - `label` (optional, 1-40 characters): the name the game shows for the piece. smb4mm adds a `strings` change per
   game language (`localization.*.mt`) for its text key `LogoEditor/LogoComponent/<Mascot|Prop|Shape>/<name>`
   (found in the player's own file; 'Baloon' uses key 'Balloon'; a piece without a key is refused).

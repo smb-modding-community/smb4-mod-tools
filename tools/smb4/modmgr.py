@@ -62,11 +62,11 @@ def default_save_backups():
     2026-11-27: AppData (a Store Python's writes there are virtualized, invisible to other apps) and Documents
     (Windows Defender Controlled Folder Access blocks unknown apps; it surfaces as WinError 2)."""
     return os.path.join(os.path.expanduser("~"), "SMB4 Mod Manager", "save-backups")
-FORMAT = 1   # mod.json "format": bump only for changes an older smb4mm would get wrong
+FORMAT = 2   # mod.json "format": bump only for changes an older smb4mm would get wrong (2: logo_component "layers")
 SOURCE = {"texture": ("png", "edit"), "loose": ("png", "edit"), "wwise": ("wav", "edit"), "stream": ("wav", "edit")}   # exactly one of these
 OPS = {"texture": ("archive", "asset"), "loose": ("path",), "wwise": ("bank", "media"),
        "cluster": ("archive", "asset", "file"), "strings": ("path", "set"), "logo": ("name", "layers"),
-       "fence": ("stadium",), "logo_slot": ("slot", "png"), "stream": ("media",), "logo_component": ("component", "png")}
+       "fence": ("stadium",), "logo_slot": ("slot", "png"), "stream": ("media",), "logo_component": ("component",)}
 LOGO_ARCHIVE = "FrontEndShared"
 LOGO_LABEL = "LogoEditor/LogoComponent/*/"   # + component name: resolved to its Mascot/Prop/Shape text key
 LOGO_LABEL_ALIAS = {"Baloon": "Balloon"}      # component names whose text key is spelled differently
@@ -187,6 +187,16 @@ def load_mod(folder):
         if op["op"] == "logo_component":
             if not (isinstance(op["component"], str) and op["component"].strip()):
                 raise ModError(f"op {i} (logo_component): 'component' must be the name of a Mascot, Prop or Shape")
+            if ("png" in op) == ("layers" in op):
+                raise ModError(f"op {i} (logo_component): needs exactly one of 'png' (one picture, own colours) or "
+                               f"'layers' (one picture per piece layer, coloured by the game)")
+            if "layers" in op:
+                if not (isinstance(op["layers"], list) and 1 <= len(op["layers"]) <= 3 and
+                        all(x is None or isinstance(x, str) for x in op["layers"])):
+                    raise ModError(f"op {i} (logo_component): 'layers' must list 1-3 PNG files (null = empty layer)")
+                for x in op["layers"]:
+                    if x and not os.path.isfile(os.path.join(folder, safe_rel(x))):
+                        raise ModError(f"op {i}: file not in mod: {x}")
             if op.get("tint", "none") not in ("none", "team"):
                 raise ModError(f"op {i} (logo_component): 'tint' must be \"none\" (own colours) or \"team\"")
             if not (isinstance(op.get("pad", 0.04), (int, float)) and 0 <= op.get("pad", 0.04) < 0.4):
@@ -767,20 +777,30 @@ class Manager:
             raise ModError(f"{comp_ops[0][0]}: logo_component: {ex}") from None
         out, retint = {}, False
         for (mid, op, d), (_, c) in zip(comp_ops, plan):
+            layers = op.get("layers")
+            if layers and len(layers) > len(c["entries"]):
+                raise ModError(f"{mid}: '{c['name']}' has {len(c['entries'])} layer(s), the mod gives {len(layers)}")
             for j, e in enumerate(c["entries"]):
                 (o, n), = where[e["texture"]]
                 t = phyretex.parse(bytes(blob[o:o + n]))
-                if j == 0:
+                if layers:                       # game colours: ready-made layer images (upright), the game's tints
+                    if j < len(layers) and layers[j]:
+                        src = Image.open(os.path.join(d, layers[j])).convert("RGBA").resize(
+                            (t["width"], t["height"]), Image.LANCZOS).transpose(Image.FLIP_TOP_BOTTOM)
+                    else:
+                        src = Image.new("RGBA", (t["width"], t["height"]), (0, 0, 0, 0))
+                elif j == 0:
                     src = fit_logo(os.path.join(d, op["png"]), t["width"], t["height"], op.get("pad", 0.04))
                 else:
                     src = Image.new("RGBA", (t["width"], t["height"]), (0, 0, 0, 0))
                 px = self._pixels(t, src, mid)
                 out[o + n - len(px)] = (len(px), px)
-            if op.get("tint", "none") != "team":
+            if not layers and op.get("tint", "none") != "team":
                 logoagx.set_entry_tint(dd, c["entries"][0]["index"], op.get("tint", "none"))
                 retint = True
-            self.say(f"{mid}: logo editor {logoagx.PICKER_TYPES[c['type']]} '{c['name']}' -> {op['png']} "
-                     f"({len(c['entries'])} layer(s), tint {op.get('tint', 'none')})")
+            what = f"{len(layers)} colour layer(s), game colours" if layers else f"{op['png']}, tint {op.get('tint', 'none')}"
+            self.say(f"{mid}: logo editor {logoagx.PICKER_TYPES[c['type']]} '{c['name']}' -> {what} "
+                     f"({len(c['entries'])} layer(s))")
         if retint:
             out[ao] = (an, clusterwrite.write(dd))
         return out

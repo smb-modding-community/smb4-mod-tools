@@ -49,3 +49,7 @@ Decoded 2026-11-26 (B3 offline). Code: `tools/smb4/logoagx.py`; smb4mm op `logo`
   `LogoEditor/LogoComponent/<Mascot|Prop|Shape>/<component name>` in `localization.<lang>.mt` (exceptions: 'Baloon'
   uses key 'Balloon'; 'Radio ' has no key). Changing that text renamed a Prop, a Mascot and a Shape in game, on
   exactly the replaced cells. `logo_component` `label` does it.
+- **Colours (save, 2026-11-28):** each image layer row in `t_team_logos` (logoElementType 0 = image, 1 = text,
+  2 = outline) has `t_team_logo_attributes` colorKey **74** (colour of the piece's 1st tinted layer) and **75** (2nd),
+  optionType 1 = team colour index (0-4; 77-79 other presets ❓), optionType 3 = explicit ARGB. Untinted layers
+  (outlines) take no colour. `logo_component` with `layers` keeps the tints, so a custom logo gets both colours.
