@@ -1,0 +1,13 @@
+{
+ "id": "short-porch",
+ "name": "Apple Field short porch (example)",
+ "version": "1.0.0",
+ "format": 1,
+ "author": "SMB4 modding tools example",
+ "description": "Pulls Apple Field's right-field fence in to 314 ft (left and center unchanged) and renames the park to match. No files at all: every change is built from the player's own park and text.",
+ "ops": [
+  {"op": "fence", "stadium": "Stadium01", "distances_ft": {"left": 338, "center": 417, "right": 314}},
+  {"op": "strings", "path": "localization/localization.en-US.mt",
+   "set": {"StadiumNames/Stadium01": "Apple Field (Short Porch)"}}
+ ]
+}

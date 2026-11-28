@@ -1,0 +1,65 @@
+# Characters.mac: the character rulebook (rules decoded 2026-11-25)
+
+**Where:** `assets/characters/baseball/Characters.mac`, a cluster inside the **FrontEndShared** archive (44 MB inflated).
+Lab copy: `lab/structure/Characters.mac.phyre` (regenerate: `mtarchive.py extract FrontEndShared Characters.mac <out>`).
+Test: `tests/run.py characters_mac`.
+
+## What it is 🔬
+The data that turns a player's options (save keys) into meshes, textures and colours. The exe doesn't hard-code
+"physique Skinny → Player_Male_Skinny_*"; this file does, as conditions over named options.
+
+## Classes (from the namespace) 🔬 2026-11-25
+| Class | Count | Members |
+|---|---|---|
+| `CharacterPartMesh` | 4,480 (37 B packed) | `mName, mGroupName, mFilePath` (IString), `mLODGPUAssetIds, mLODCPUAssetIds` (PArray<PString>), `mMaxLod`, `mCondition` (ConditionExpression), `mParameterBuffer`, `mParameterDefinitions`, `mMaterialSet` |
+| `CharacterMaterialArgument` (base) | — | `mMeshName` (IString), `mParameter` (PUInt32), `mCondition` |
+| `Int32…Argument` | 15,363 | + `mValue` |
+| `Texture2D…Argument` | 6,953 | + `mFilePath`, `mAssetID` |
+| `Float…Argument` | 6,591 | + `mValue` |
+| `ColorID… / ColorRgba…Argument` | 2,908 each | + `mColorName` |
+| `Texture2DCharacterRuntimeMaterialArgument` | ? | + `mName` |
+| **`Option`** | **1,177** | `mID` (OptionID), `mCondition`, `mImplications` (OptionSet) |
+| `OptionID` (inline) | — | `mCategoryName` (IString), `mCategoryID`, `mOptionName` (IString), `mOptionID` |
+| `OptionSet` (inline) | — | `mItems` (PSharray<Option *>) |
+| `ColorOption` | 227 | `mPredefinedChoices` (ColorMap), `mDefaultPredefinedChoice`, `mRelatedColorChoices`, `mAllowablePickTypes`, `mName`, `mID`, `mRangeMin`, `mRangeMax` |
+| `ConditionExpression` (inline) | — | `mOperations` (PSharray<ConditionExpressionNode>) |
+| `ConditionExpressionNode` | 223,873 (9 B packed) | `code` (u32), `size` (u32), `option` (Option *, pointer: fixup) |
+
+Also 4,480 PMaterial / PMaterialSet, 26,010 PSamplerState, 33,187 PString (3.5 MB of strings: mesh paths, asset ids).
+4,335 distinct `*.DAE` names are referenced.
+
+## Options = save keys 🔬 (2026-11-25)
+`Option` packed 28 B: byte 0 name placeholder, **u32 @1 `mCategoryID` = save optionKey**, byte 5 name placeholder,
+**u32 @6 `mOptionID` = stored value**. 1,177 options in 119 categories. Names: Option list arrays, category+option
+concatenated in object order. Full table: [../data/option_keys.md](../data/option_keys.md).
+
+## Condition encoding ❓ (first look)
+Histogram (all 223,873 nodes): (6,1) 125,410 · (3,n) 83k with n = 3..17 · (4,n) 7k · (5,4) 7,175 · (7,1) 1,356.
+So **6 = option leaf, 7 = other leaf, 3 = AND, 4 = OR (n-ary, size = subtree node count), 5 = NOT** (size 4 = itself + a 3-node subtree).
+Nodes are stored flat, in **prefix order**, `(code u32, size u32, option-pointer byte)`. The first nodes read
+`(3,3) (6,1) (6,1) (3,3) (6,1) (6,1) …`, which suggests **code 3 = a binary operator spanning `size` nodes
+(itself + 2 leaves)** and **code 6 = a leaf "player has option X"**, with X given by the pointer fixup. Other codes still
+need listing (histogram of `code`), for example NOT / OR / TRUE.
+
+## How to finish the decode (plan)
+1. ✅ DONE. Histogram `code`/`size` over all 223,873 nodes; work out the grammar (which codes are operators, arity = size).
+2. ✅ DONE (see the Options section). Read the **1,177 Option names** (category name/id + option name/id). The strings sit in the PString / IString
+   arrays. This alone gives the human-readable list of every editor choice and its numeric ids, so it should line up
+   with the save keys (`mCategoryID` ↔ optionKey? `mOptionID` ↔ value?). **Check against the 23 confirmed keys.**
+3. ✅ DONE (2026-11-25, `smb4.fixups`). Resolve the `option` pointers: decode this file's pointer-fixup table (same family as the physics file; see
+   [cluster.md](cluster.md#fixup-tables--unsolved)). Each node → Option index.
+4. ✅ DONE. Pointer fixup from the owner (part mesh source 21, material argument source 6) into the node list:
+   target = first node, array_index = node count (= root size for all 36,834; they tile all 223,873 nodes). Owners with
+   no such pointer have no condition (only 2 part meshes: the umpire shoes, which carry an Option pointer at source 29 ❓).
+   Assign each `mCondition` (part mesh and material argument) its node range. Each ConditionExpression is a
+   PSharray (count + pointer into the node array, also via fixups).
+5. ✅ DONE as a generator (output is game-derived, so it stays out of git):
+   `python -I tools/smb4/charmac.py lab/structure/Characters.mac.phyre lab/work/character_rules.csv` → 39,203 rows
+   (4,480 part meshes + all material arguments). Examples: `Head_Female_01.DAE` ← `Gender=Female AND HeadShape=Shape01`;
+   `…_Hair_01_NoHat.DAE` ← `… AND HairStyle=Style01 AND (HeadGear=None OR IsMapBakedown=True)`; helmet Left/Right meshes
+   follow `BattingHand` and `CurrentBattingHand`. `IsMapBakedown=True` acts as "show everything" (most likely the texture-bake pass) ❓.
+   Code 7 leaves only test HeadGear, FieldingPosition and PlayerState (runtime state, not editor choices) 🔬.
+   Output a rule table, `docs/data/character_rules.md` plus a CSV: part mesh / material argument → condition in words
+   (for example `Physique=Skinny AND Pants=Knee Cut → Player_Male_Skinny_Pants_KneeCut.DAE`).
+6. Modding uses after decoding: re-point a part mesh path (same-length string, in place); swap which option shows
+   which mesh; later (with the cluster writer) add rules.

@@ -1,0 +1,15 @@
+{
+ "id": "bat-stripes",
+ "name": "Bat stripes (example)",
+ "version": "1.0.0",
+ "format": 1,
+ "author": "SMB4 modding tools example",
+ "description": "Dark bands painted on the wooden bat, and a crisper hit sound. Built at install time from the player's own bat texture and hit sound; the mod ships only a stripe mask.",
+ "ops": [
+  {"op": "texture", "archive": "StaticAssetsStadiumShared",
+   "asset": "assets/characters/baseball/Props/maps/Bat_Wood_ALB.png",
+   "edit": [{"levels": {"gain": 0.35}, "mask": "masks/stripes.png"}]},
+  {"op": "wwise", "bank": "audio/wwise/sb_sfx_foley.bnk", "media": 75067524,
+   "edit": [{"highpass": 600}, {"gain_db": 2}]}
+ ]
+}

@@ -1,0 +1,815 @@
+"""smb4mm core: an op-based mod manager for Super Mega Baseball 4.
+
+A mod is a folder (or zip) holding `mod.json` plus its OWN assets (PNG, WAV). It never ships game files.
+At apply time the manager backs up the user's own originals, composes every enabled mod at once from those
+originals, verifies the result and installs it. Uninstalling = recompose without that mod; `restore` puts every
+original back. Format of mod.json and design: docs/workflow/mod_manager.md.
+
+Ops (paths are relative to D3D12/assets, forward slashes):
+  {"op": "texture", "archive": "StaticAssetsStadiumShared", "asset": "assets/.../Bat_Wood_ALB.png", "png": "tex/a.png"}
+  {"op": "loose",   "path": "characters/baseball/Props/maps/X.png.mt.stream", "png": "tex/x.png"}
+  {"op": "wwise",   "bank": "audio/wwise/sb_sfx_foley.bnk", "media": 75067524, "wav": "audio/75067524.wav"}
+  {"op": "cluster", "archive": "StadiumNN", "asset": "assets/...", "file": "x.phyre"}   # same size only
+  {"op": "strings", "path": "localization/localization.en-US.mt", "set": {"StadiumNames/Stadium05": "New name"}}
+      # UI text, any length (cluster writer); "set": {} re-packs the file unchanged through our writer
+  {"op": "logo", "name": "My Logo", "type": "prop", "layers": [{"png": "tex/logo.png"}, {"texture": "assets/..."}]}
+      # new logo-editor component in FrontEndShared (TeamLogoComponents.agx via the cluster writer); a png layer
+      # becomes a new texture cluster appended to the archive; optional "team_tint": "TeamColor1" per layer
+
+State lives in SMB4MM_HOME (default %LOCALAPPDATA%\\smb4mm): mods\\<id>\\, originals\\<rel>, state.json.
+Per touched file the state records the original's sha1 and the sha1 we wrote. On every apply/restore:
+  game file == written  -> our install, the backup is still the original
+  game file == original -> untouched
+  anything else         -> the game (Steam update / verify) replaced it: that is the new original
+This is what makes re-applying after a game update automatic.
+"""
+import base64
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import zipfile
+import zlib
+
+TOOLS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if TOOLS not in sys.path:
+    sys.path.insert(0, TOOLS)
+import mtarchive  # noqa: E402
+import phyretex  # noqa: E402
+import wwpatch  # noqa: E402
+from . import mtedit  # noqa: E402  (size-changing archive rebuild: logo op)
+
+APPID = "1487210"
+EXE = "supermegabaseball.exe"
+
+
+import smb4paths  # noqa: E402
+from smb4paths import find_game  # noqa: E402  (shared detection; smb4mm_gui calls modmgr.find_game)
+
+
+GAME, MANIFEST = find_game()
+GAME = GAME or r"C:\Program Files (x86)\Steam\steamapps\common\Super Mega Baseball 4"
+MANIFEST = MANIFEST or r"C:\Program Files (x86)\Steam\steamapps\appmanifest_1487210.acf"
+ORIGINAL_ROOT = {"d3d12", "game.cfg", "steam_api64.dll", EXE}   # the game folder's own entries (build 17068112)
+SAVE_BASE = smb4paths.SAVE_BASE           # %LOCALAPPDATA%\Metalhead\Super Mega Baseball 4 (all accounts + Config.ini)
+KEEP_SAVE_BACKUPS = 20
+
+
+def default_save_backups():
+    """%USERPROFILE%\\SMB4 Mod Manager\\save-backups: easy for the player to find, and none of the traps hit on
+    2026-11-27: AppData (a Store Python's writes there are virtualized, invisible to other apps) and Documents
+    (Windows Defender Controlled Folder Access blocks unknown apps; it surfaces as WinError 2)."""
+    return os.path.join(os.path.expanduser("~"), "SMB4 Mod Manager", "save-backups")
+FORMAT = 1   # mod.json "format": bump only for changes an older smb4mm would get wrong
+SOURCE = {"texture": ("png", "edit"), "loose": ("png", "edit"), "wwise": ("wav", "edit"), "stream": ("wav", "edit")}   # exactly one of these
+OPS = {"texture": ("archive", "asset"), "loose": ("path",), "wwise": ("bank", "media"),
+       "cluster": ("archive", "asset", "file"), "strings": ("path", "set"), "logo": ("name", "layers"),
+       "fence": ("stadium",), "logo_slot": ("slot", "png"), "stream": ("media",)}
+LOGO_ARCHIVE = "FrontEndShared"
+
+
+def logo_slot_asset(slot):
+    """The 13 full-colour creator logo layers (in the logo editor's Creator section)."""
+    return f"assets/gui/baseball/logoeditor/CreatorLogos/LogoEditorLayer_CreatorLogos{int(slot):03d}_L01.png"
+
+
+class ModError(Exception):
+    pass
+
+
+def sha1(b):
+    return hashlib.sha1(b).hexdigest()
+
+
+def sha1_file(p):
+    if not os.path.exists(p):
+        return None
+    h = hashlib.sha1()
+    with open(p, "rb") as f:
+        for blk in iter(lambda: f.read(1 << 20), b""):
+            h.update(blk)
+    return h.hexdigest()
+
+
+def chunk_name(archive, data):
+    return f"{archive}.{base64.b32encode(hashlib.md5(data).digest()).decode().lower().rstrip('=')[:26]}.mt"
+
+
+def deflate_chunk(data, last):
+    c = zlib.compressobj(1, zlib.DEFLATED, -15)
+    return c.compress(data) + c.flush(zlib.Z_FINISH if last else zlib.Z_FULL_FLUSH)
+
+
+def parse_index(b):
+    out, i = [], 0
+    while i < len(b):
+        n = b[i]
+        out.append(b[i + 1 : i + 1 + n].decode().replace("\\", "/").split("/")[-1])
+        i += 1 + n
+    return out
+
+
+def safe_rel(p):
+    p = p.replace("\\", "/")
+    if p.startswith("/") or ":" in p or any(s in ("..", "") for s in p.split("/")):
+        raise ModError(f"bad path in mod: {p!r}")
+    return p
+
+
+def load_mod(folder):
+    try:
+        with open(os.path.join(folder, "mod.json"), encoding="utf-8-sig") as f:
+            m = json.load(f)
+    except FileNotFoundError:
+        raise ModError(f"{folder}: no mod.json") from None
+    except json.JSONDecodeError as e:
+        raise ModError(f"mod.json is not valid JSON: {e.msg} at line {e.lineno}, column {e.colno} "
+                       f"(look for a missing quote or comma, or an extra comma before ] or }})") from None
+    if not isinstance(m, dict):
+        raise ModError("mod.json must be one { ... } object")
+    for k in ("id", "name", "version", "ops"):
+        if k not in m:
+            raise ModError(f"mod.json: missing '{k}'")
+    if not m["id"].replace("-", "").replace("_", "").isalnum():
+        raise ModError(f"mod id must be letters, digits, - or _: {m['id']!r}")
+    fmt = m.get("format", 1)
+    if not isinstance(fmt, int) or fmt < 1:
+        raise ModError(f"mod.json: 'format' must be a whole number (this smb4mm reads format {FORMAT})")
+    if fmt > FORMAT:
+        raise ModError(f"mod.json: format {fmt} needs a newer smb4mm (this one reads format {FORMAT})")
+    for i, op in enumerate(m["ops"]):
+        need = OPS.get(op.get("op"))
+        if need is None:
+            raise ModError(f"op {i}: unknown op {op.get('op')!r} (known: {', '.join(OPS)})")
+        for k in need:
+            if k not in op:
+                raise ModError(f"op {i} ({op['op']}): missing '{k}'")
+        if op["op"] in SOURCE:
+            a, b = SOURCE[op["op"]]
+            if (a in op) == (b in op):
+                raise ModError(f"op {i} ({op['op']}): needs exactly one of '{a}' (your own file) or '{b}' "
+                               f"(steps applied to the player's original)")
+        if op["op"] == "stream" and not (isinstance(op["media"], int) and op["media"] > 0):
+            raise ModError(f"op {i} (stream): 'media' must be the streamed sound's id (the number in <id>.wem)")
+        if "edit" in op:
+            from . import edits
+            try:
+                edits.check_steps(op["edit"], "audio" if op["op"] in ("wwise", "stream") else "texture")
+            except edits.EditError as e:
+                raise ModError(f"op {i} ({op['op']}): {e}") from None
+            for f in edits.files_of(op["edit"]):
+                if not os.path.isfile(os.path.join(folder, safe_rel(f))):
+                    raise ModError(f"op {i}: file not in mod: {f}")
+        for k in ("png", "wav", "file"):
+            if k in op:
+                f = os.path.join(folder, safe_rel(op[k]))
+                if not os.path.isfile(f):
+                    raise ModError(f"op {i}: file not in mod: {op[k]}")
+        for k in ("path", "bank"):
+            if k in op:
+                safe_rel(op[k])
+        if op["op"] == "strings" and not (isinstance(op["set"], dict) and
+                                         all(isinstance(k, str) and isinstance(v, str) for k, v in op["set"].items())):
+            raise ModError(f"op {i} (strings): 'set' must map text keys to text values")
+        if op["op"] == "logo":
+            _check_logo(op, i, folder)
+        if op["op"] == "fence":
+            _check_fence(op, i)
+        if op["op"] == "logo_slot":
+            if not (isinstance(op["slot"], int) and 1 <= op["slot"] <= 13):
+                raise ModError(f"op {i} (logo_slot): 'slot' must be 1 .. 13")
+            if not (isinstance(op.get("pad", 0.04), (int, float)) and 0 <= op.get("pad", 0.04) < 0.4):
+                raise ModError(f"op {i} (logo_slot): 'pad' must be a fraction from 0 to 0.4")
+    m["_dir"] = folder
+    return m
+
+
+def _check_logo(op, i, folder):
+    from .logoagx import TYPES
+    if op.get("research_only") is not True:
+        raise ModError(f"op {i} (logo): adding logo components crashes the game when the new logo is hovered in the "
+                       "picker (the exe has a fixed list of component names; B3 in game, 2026-11-26). Research only: "
+                       "set \"research_only\": true to build it anyway")
+    if not (isinstance(op["name"], str) and op["name"].strip()):
+        raise ModError(f"op {i} (logo): 'name' must be text")
+    if op.get("type", "prop") not in TYPES:
+        raise ModError(f"op {i} (logo): 'type' must be one of {', '.join(TYPES)}")
+    if not (isinstance(op["layers"], list) and op["layers"]):
+        raise ModError(f"op {i} (logo): 'layers' must be a non-empty list")
+    for j, layer in enumerate(op["layers"]):
+        if not isinstance(layer, dict) or ("png" in layer) == ("texture" in layer):
+            raise ModError(f"op {i} (logo): layer {j} needs exactly one of 'png' or 'texture'")
+        if "png" in layer and not os.path.isfile(os.path.join(folder, safe_rel(layer["png"]))):
+            raise ModError(f"op {i}: file not in mod: {layer['png']}")
+
+
+def _check_fence(op, i):
+    import re
+    if not (isinstance(op["stadium"], str) and re.fullmatch(r"Stadium(0[1-9]|1\d|2[0-3])", op["stadium"])):
+        raise ModError(f"op {i} (fence): 'stadium' must be Stadium01 .. Stadium23")
+    if ("scale" in op) == ("distances_ft" in op):
+        raise ModError(f"op {i} (fence): needs exactly one of 'scale' or 'distances_ft'")
+    if "scale" in op and not (isinstance(op["scale"], (int, float)) and 0.5 <= op["scale"] <= 1.5):
+        raise ModError(f"op {i} (fence): 'scale' must be a number from 0.5 to 1.5")
+    if "distances_ft" in op:
+        d = op["distances_ft"]
+        if not (isinstance(d, dict) and set(d) == {"left", "center", "right"} and
+                all(isinstance(v, (int, float)) and 150 <= v <= 700 for v in d.values())):
+            raise ModError(f"op {i} (fence): 'distances_ft' must be {{\"left\", \"center\", \"right\"}} in feet (150-700)")
+    if not isinstance(op.get("allow_partial_visuals", False), bool):
+        raise ModError(f"op {i} (fence): 'allow_partial_visuals' must be true or false")
+
+
+def fit_logo(png, W, H, pad=0.04):
+    """Creator logo layer from any PNG: trim the transparent border, fit (keep aspect) inside the slot with `pad`
+    margin, centre, flip vertically (logo layers are stored upside down). Same steps as tools/logoimport.py (✅ 2026-11-24)."""
+    from PIL import Image
+    img = Image.open(png).convert("RGBA")
+    if img.getbbox():
+        img = img.crop(img.getbbox())
+    iw, ih = int(W * (1 - 2 * pad)), int(H * (1 - 2 * pad))
+    s = min(iw / img.width, ih / img.height)
+    img = img.resize((max(1, round(img.width * s)), max(1, round(img.height * s))), Image.LANCZOS)
+    canvas = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    canvas.alpha_composite(img, ((W - img.width) // 2, (H - img.height) // 2))
+    return canvas.transpose(Image.FLIP_TOP_BOTTOM)
+
+
+def op_key(op):
+    if op["op"] in ("texture", "cluster"):
+        return ("archive", op["archive"], op["asset"])
+    if op["op"] == "logo_slot":   # same key as a texture op on that slot: the later mod wins
+        return ("archive", LOGO_ARCHIVE, logo_slot_asset(op["slot"]))
+    if op["op"] == "loose":
+        return ("loose", op["path"])
+    if op["op"] == "logo":
+        from .logoagx import ARCHIVE
+        return ("archive", ARCHIVE, "logo:" + op["name"])
+    if op["op"] == "fence":
+        return ("archive", op["stadium"], "fence")
+    if op["op"] == "stream":
+        return ("stream", int(op["media"]))
+    if op["op"] == "strings":
+        return ("strings", op["path"], tuple(sorted(op["set"])))
+    return ("wwise", op["bank"], int(op["media"]))
+
+
+class Manager:
+    def __init__(self, home=None, assets=None, manifest=MANIFEST, check_running=True, on_log=print, saves=None,
+                 save_backups=None):
+        self.home = home or os.environ.get("SMB4MM_HOME") or os.path.join(os.environ["LOCALAPPDATA"], "smb4mm")
+        # save snapshots before apply/restore: on by default for the real game, off for a test copy (assets given)
+        self.saves = saves if saves is not None else (SAVE_BASE if assets is None else None)
+        self.save_backups = save_backups or os.environ.get("SMB4MM_SAVE_BACKUPS") or default_save_backups()
+        self.assets = assets or os.path.join(GAME, "D3D12", "assets")
+        self.manifest = manifest
+        self.check_running = check_running
+        os.makedirs(os.path.join(self.home, "mods"), exist_ok=True)
+        self.state_path = os.path.join(self.home, "state.json")
+        self.state = json.load(open(self.state_path)) if os.path.exists(self.state_path) else {}
+        self.state.setdefault("enabled", [])
+        self.state.setdefault("files", {})   # rel -> {"orig": sha1, "written": sha1}
+        self.state.setdefault("added", {})   # rel -> sha1 (chunk files we created)
+        self.log = []
+        self.on_log = on_log
+
+    # ---------- helpers ----------
+    def say(self, msg):
+        self.log.append(msg)
+        if self.on_log:
+            self.on_log(msg)
+
+    def save(self):
+        tmp = self.state_path + ".tmp"
+        json.dump(self.state, open(tmp, "w"), indent=1, sort_keys=True)
+        os.replace(tmp, self.state_path)
+
+    def game(self, rel):
+        return os.path.join(self.assets, *rel.split("/"))
+
+    def backup(self, rel):
+        return os.path.join(self.home, "originals", *rel.split("/"))
+
+    def build_id(self):
+        try:
+            return open(self.manifest).read().split('"buildid"')[1].split('"')[1]
+        except (OSError, IndexError):
+            return "unknown"
+
+    def ensure_closed(self):
+        if not self.check_running:
+            return
+        out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {EXE}", "/NH"], capture_output=True, text=True,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+        if EXE.lower() in out.lower():
+            raise ModError("the game is running: close Super Mega Baseball 4 first")
+
+    # ---------- save snapshots ----------
+    def backup_saves(self, label="manual"):
+        """Zip the whole save folder (every account + Config.ini) into save_backups; keep the newest
+        KEEP_SAVE_BACKUPS. Read-only on the saves. Returns the zip path, or None when there is nothing to back up."""
+        import time
+        if not self.saves or not os.path.isdir(self.saves):
+            return None
+        try:
+            os.makedirs(self.save_backups, exist_ok=True)
+        except OSError as e:
+            raise ModError(f"could not back up your saves to {self.save_backups} ({e}); nothing was changed. "
+                           f"Set SMB4MM_SAVE_BACKUPS to a folder you can write to.")
+        stamp = time.strftime("%Y%m%d_%H%M%S")
+        out = os.path.join(self.save_backups, f"saves_{stamp}_{label}.zip")
+        k = 1
+        while os.path.exists(out):
+            k += 1
+            out = os.path.join(self.save_backups, f"saves_{stamp}_{label}_{k}.zip")
+        n = 0
+        with zipfile.ZipFile(out + ".part", "w", zipfile.ZIP_DEFLATED) as z:
+            for d, _, fs in os.walk(self.saves):
+                for f in fs:
+                    p = os.path.join(d, f)
+                    z.write(p, os.path.relpath(p, self.saves))
+                    n += 1
+        os.replace(out + ".part", out)
+        for old in self.save_snapshots()[KEEP_SAVE_BACKUPS:]:
+            os.remove(old)
+        self.say(f"saves backed up: {n} files -> {out}")
+        return out
+
+    def save_snapshots(self):
+        """Newest first."""
+        if not os.path.isdir(self.save_backups):
+            return []
+        zs = [os.path.join(self.save_backups, f) for f in os.listdir(self.save_backups)
+              if f.startswith("saves_") and f.endswith(".zip")]
+        return sorted(zs, key=os.path.getmtime, reverse=True)
+
+    # ---------- library ----------
+    def mod_dir(self, mid):
+        return os.path.join(self.home, "mods", mid)
+
+    def library(self):
+        out = {}
+        for mid in sorted(os.listdir(os.path.join(self.home, "mods"))):
+            try:
+                out[mid] = load_mod(self.mod_dir(mid))
+            except ModError as e:
+                self.say(f"!! {mid}: {e}")
+        return out
+
+    def add(self, src):
+        """Install a mod package (folder or .zip) into the library. Replaces an older copy with the same id."""
+        stage = os.path.join(self.home, "_incoming")
+        shutil.rmtree(stage, ignore_errors=True)
+        if os.path.isdir(src):
+            shutil.copytree(src, stage)
+        else:
+            with zipfile.ZipFile(src) as z:
+                for n in z.namelist():
+                    safe_rel(n.rstrip("/"))
+                z.extractall(stage)
+            inner = [d for d in os.listdir(stage) if os.path.isdir(os.path.join(stage, d))]
+            if not os.path.exists(os.path.join(stage, "mod.json")) and len(inner) == 1:
+                stage = os.path.join(stage, inner[0])
+        m = load_mod(stage)
+        dst = self.mod_dir(m["id"])
+        shutil.rmtree(dst, ignore_errors=True)
+        shutil.move(stage, dst)
+        shutil.rmtree(os.path.join(self.home, "_incoming"), ignore_errors=True)
+        self.say(f"added {m['id']} {m['version']} ({len(m['ops'])} ops)")
+        return m["id"]
+
+    def remove(self, mid):
+        if mid in self.state["enabled"]:
+            raise ModError(f"{mid} is enabled: disable it and apply first")
+        shutil.rmtree(self.mod_dir(mid))
+        self.say(f"removed {mid} from the library")
+
+    def enable(self, mid):
+        load_mod(self.mod_dir(mid))
+        if mid not in self.state["enabled"]:
+            self.state["enabled"].append(mid)  # later in the list wins conflicts
+        self.save()
+
+    def disable(self, mid):
+        if mid in self.state["enabled"]:
+            self.state["enabled"].remove(mid)
+        self.save()
+
+    # ---------- planning ----------
+    def plan(self):
+        """Ops from every enabled mod, by target. Later mods win; conflicts are reported."""
+        targets, conflicts = {}, []
+        build = self.build_id()
+        for mid in self.state["enabled"]:
+            m = load_mod(self.mod_dir(mid))
+            if m.get("game_build") and m["game_build"] != build:
+                self.say(f"note: {mid} was made for build {m['game_build']}, game is {build} (ops are by name; usually fine)")
+            for op in m["ops"]:
+                k = op_key(op)
+                if k in targets:
+                    conflicts.append((k, targets[k][0], mid))
+                targets[k] = (mid, op, m["_dir"])
+        return targets, conflicts
+
+    # ---------- originals ----------
+    def original(self, rel):
+        """The original bytes of a game file, backing it up the first time. See the module docstring."""
+        cur = self.game(rel)
+        cur_sha = sha1_file(cur)
+        if cur_sha is None:
+            raise ModError(f"game file missing: {rel}")
+        rec = self.state["files"].get(rel)
+        bk = self.backup(rel)
+        if rec and cur_sha == rec["written"] and cur_sha != rec["orig"]:
+            if sha1_file(bk) != rec["orig"]:
+                raise ModError(f"backup of {rel} is damaged; run Steam 'Verify integrity of game files', then apply")
+            return open(bk, "rb").read()
+        if not rec or cur_sha != rec["orig"]:
+            if rec:
+                self.say(f"{rel}: changed by the game (update or verify): taking it as the new original")
+            os.makedirs(os.path.dirname(bk), exist_ok=True)
+            shutil.copyfile(cur, bk + ".tmp")
+            if sha1_file(bk + ".tmp") != cur_sha:
+                raise ModError(f"backup copy of {rel} failed verification")
+            os.replace(bk + ".tmp", bk)
+            self.state["files"][rel] = {"orig": cur_sha, "written": cur_sha}
+        return open(cur, "rb").read()
+
+    def original_readonly(self, rel):
+        """The original bytes of a game file without taking a backup (for checks): smb4mm's backup if our
+        install is in place, else the current file."""
+        cur = self.game(rel)
+        rec = self.state["files"].get(rel)
+        if rec and sha1_file(cur) == rec["written"] and rec["written"] != rec["orig"]:
+            return open(self.backup(rel), "rb").read()
+        return open(cur, "rb").read()
+
+    # ---------- composing ----------
+    def compose(self, targets):
+        """-> (files {rel: bytes}, added {rel: bytes}). Nothing is written to the game here."""
+        files, added = {}, {}
+        groups = {}
+        for k, (mid, op, d) in targets.items():
+            groups.setdefault(k[:2], []).append((k, mid, op, d))
+
+        retarget, wwise_groups = {}, {}
+        for g, items in sorted(groups.items()):
+            kind = g[0]
+            if kind == "wwise":
+                wwise_groups[g[1]] = items           # banks are written last: stream ops also patch them
+                continue
+            if kind == "stream":
+                (k, mid, op, d), = items
+                media = int(op["media"])
+                rel, data, banks = self._stream_audio(media, op, d, mid)
+                files[rel] = data
+                for b in banks:
+                    retarget.setdefault(b, set()).add(media)
+                continue
+            if kind == "archive":
+                self._compose_archive(g[1], items, files, added)
+            elif kind == "loose":
+                (k, mid, op, d), = items
+                orig = self.original(op["path"])
+                t = phyretex.parse(phyretex.inflate(orig))
+                new = t["header"] + self._pixels(t, self._tex_source(t, op, d, mid), mid)
+                raw = phyretex.deflate(new)
+                assert phyretex.inflate(raw) == new
+                files[op["path"]] = raw
+            elif kind == "strings":
+                from . import localization
+                mapping = {}
+                for k, mid, op, d in items:          # enabled order: a later mod's value for the same key wins
+                    for key, v in op["set"].items():
+                        if key in mapping and mapping[key][1] != v:
+                            self.say(f"conflict: {mapping[key][0]} and {mid} both set {key} - {mid} wins")
+                        mapping[key] = (mid, v)
+                try:
+                    files[g[1]] = localization.edit_mt(self.original(g[1]), {k: v for k, (_, v) in mapping.items()})
+                except (KeyError, ValueError) as e:
+                    raise ModError(f"{g[1]}: {e}") from None
+        for bank in sorted(set(wwise_groups) | set(retarget)):
+            data = self.original(bank)
+            repl = {}
+            for k, mid, op, d in wwise_groups.get(bank, []):
+                repl[int(op["media"])] = (wwpatch.pcm_wem(os.path.join(d, op["wav"])) if "wav" in op else
+                                          self._edited_sound(bank, op, d, mid))
+            try:
+                if repl:
+                    data, _ = wwpatch.patch_bytes(data, repl)
+                if bank in retarget:
+                    data, hits = wwpatch.retarget_stream(data, retarget[bank])
+                    missing = retarget[bank] - set(hits)
+                    if missing:
+                        raise ValueError(f"streamed sound(s) {sorted(missing)} not retargeted")
+            except ValueError as e:
+                raise ModError(f"{bank}: {e}") from None
+            files[bank] = data
+        return files, added
+
+    def stream_refs(self):
+        """{streamed id: [(bank rel, hirc type, stream type)]} over every bank (cached per Manager)."""
+        if getattr(self, "_stream_refs", None) is None:
+            import wwbank
+            refs = {}
+            wdir = self.game("audio/wwise")
+            for f in sorted(os.listdir(wdir)) if os.path.isdir(wdir) else []:
+                if f.endswith(".bnk"):
+                    rel = "audio/wwise/" + f
+                    for ty, so, plug, st, sid in wwpatch.stream_sources(wwbank.parse(self.original_readonly(rel))):
+                        if st in (1, 2):
+                            refs.setdefault(sid, []).append((rel, ty, st))
+            self._stream_refs = refs
+        return self._stream_refs
+
+    def _stream_audio(self, media, op, d, mid):
+        """-> (loose rel, new PCM .wem bytes, banks to retarget). Music-track sounds keep the original length."""
+        import tempfile
+        from . import edits
+        np = edits.np
+        rel = f"audio/wwise/{media}.wem"
+        refs = self.stream_refs().get(media)
+        if not refs:
+            raise ModError(f"{mid}: no bank plays a streamed sound {media} (smb4assets.py find {media})")
+        if any(st == 1 for _, _, st in refs):
+            raise ModError(f"{mid}: streamed sound {media} is prefetched (its start is stored in the bank): "
+                           f"not supported yet")
+        orig = self.original(rel)
+        try:
+            x, sr = edits.decode_wem(orig)
+            if "wav" in op:
+                y, ysr = edits.read_wav(os.path.join(d, op["wav"]))
+            else:
+                y, ysr = edits.apply_audio(x, sr, op["edit"], d), sr
+            if any(ty == 11 for _, ty, _ in refs):
+                # music tracks play their clip for the original's length: fit ours to it (pad with silence / cut)
+                y = edits._match(y, ysr, x.shape[1], sr)
+                n = len(x)
+                if len(y) != n:
+                    self.say(f"{mid}: {media}.wem is a music track: fitted to its original length "
+                             f"({n / sr:.1f} s; yours {len(y) / sr:.1f} s)")
+                y = y[:n] if len(y) >= n else np.concatenate([y, np.zeros((n - len(y), y.shape[1]), np.float32)])
+                ysr = sr
+        except edits.EditError as e:
+            raise ModError(f"{mid}: {e}") from None
+        fd, tmp = tempfile.mkstemp(suffix=".wav")
+        os.close(fd)
+        try:
+            edits.write_wav(tmp, y, ysr)
+            data = wwpatch.pcm_wem(tmp)
+        finally:
+            os.remove(tmp)
+        return rel, data, sorted({b for b, _, _ in refs})
+
+    def _tex_source(self, t, op, d, mid):
+        """The image to encode: the mod's own PNG, or the player's original run through the op's edit steps."""
+        if op["op"] == "logo_slot":
+            return fit_logo(os.path.join(d, op["png"]), t["width"], t["height"], op.get("pad", 0.04))
+        if "png" in op:
+            return os.path.join(d, op["png"])
+        from . import edits
+        try:
+            return edits.apply_texture(phyretex.to_image(t), op["edit"], d)
+        except (edits.EditError, ValueError) as e:
+            raise ModError(f"{mid}: {e}") from None
+
+    def _edited_sound(self, bank_rel, op, d, mid):
+        import tempfile
+        import wwbank
+        from . import edits
+        bank = wwbank.parse(self.original(bank_rel))
+        media = int(op["media"])
+        if media not in bank["didx"]:
+            raise ModError(f"{mid}: media {media} is not embedded in {bank_rel}")
+        try:
+            x, sr = edits.decode_wem(wwbank.media(bank, media))
+            y = edits.apply_audio(x, sr, op["edit"], d)
+        except edits.EditError as e:
+            raise ModError(f"{mid}: {e}") from None
+        fd, tmp = tempfile.mkstemp(suffix=".wav")
+        os.close(fd)
+        try:
+            edits.write_wav(tmp, y, sr)
+            return wwpatch.pcm_wem(tmp)
+        finally:
+            os.remove(tmp)
+
+    def _fence_edits(self, op, mid, archive, blob, where):
+        from . import stadium as S
+        if op["stadium"] != archive:
+            raise ModError(f"{mid}: fence op for {op['stadium']} landed in {archive}")
+        ph, du, vi = S.cluster_names(archive, list(where))
+        if not ph:
+            raise ModError(f"{mid}: {archive} has no {archive}_Physics.DAE")
+        spans = {k: where[k][0] for k in (ph, du, vi) if k}
+        get = lambda k: bytes(blob[where[k][0][0]: where[k][0][0] + where[k][0][1]]) if k else None
+        target = {"scale": op["scale"]} if "scale" in op else {"distances_ft": op["distances_ft"]}
+        try:
+            r = S.edit_park(get(ph), get(du), get(vi), target)
+        except (ValueError, KeyError) as e:
+            raise ModError(f"{mid}: {archive} fence edit failed: {e}") from None
+        cov = S.coverage(r["vis_after"])
+        if cov < S.MIN_COVER and not op.get("allow_partial_visuals"):
+            raise ModError(f"{mid}: in {archive} the visible wall would only follow over {cov:.0%} of the outfield "
+                           f"(home runs would still be right, but the wall you see would not match). Set "
+                           f"\"allow_partial_visuals\": true to install it anyway")
+        b, a = r["before"], r["after"]
+        self.say(f"{mid}: {archive} fence L/C/R {b['left']:.0f}/{b['center']:.0f}/{b['right']:.0f} ft -> "
+                 f"{a['left']:.0f}/{a['center']:.0f}/{a['right']:.0f} ft; {len(r['shapes'])} physics shapes, "
+                 f"{r['vis_vertices']} wall vertices ({cov:.0%} of the outfield)")
+        if min(a.values()) < S.MIN_SAFE_FT:
+            self.say(f"{mid}: note: under {S.MIN_SAFE_FT} ft the outfielders' compiled positions can end up behind "
+                     f"the wall (docs/limits.md)")
+        out = {}
+        for k, new in ((ph, r["phys"]), (du, r["dup"]), (vi, r["vis"])):
+            if k and new is not None:
+                o, n = spans[k]
+                if len(new) != n:
+                    raise ModError(f"{mid}: fence edit changed the size of {k}")
+                out[o] = (n, new)
+        return out
+
+    def _pixels(self, t, png, mid):
+        try:
+            px = phyretex.from_image(t, png)
+        except SystemExit as e:  # phyretex reports size/format problems this way
+            raise ModError(f"{mid}: {e}") from None
+        if len(px) != len(t["pixels"]):
+            raise ModError(f"{mid}: {png} encodes to {len(px)} bytes, texture needs {len(t['pixels'])}")
+        return px
+
+    def _compose_archive(self, archive, items, files, added):
+        idx_rel = f"{archive}.mt.index"
+        names = parse_index(self.original(idx_rel))
+        raws = []
+        for n in names:
+            p = self.game(n)
+            if not os.path.exists(p):
+                raise ModError(f"{archive}: chunk {n} missing (run Steam 'Verify integrity of game files')")
+            raws.append(open(p, "rb").read())
+        d = zlib.decompressobj(-15)
+        parts, spans, pos = [], [], 0
+        for r in raws:
+            x = d.decompress(r)
+            parts.append(x)
+            spans.append((pos, len(x)))
+            pos += len(x)
+        blob = bytearray(b"".join(parts) + d.flush())
+        for n, (p, ln) in zip(names, spans):
+            if n != chunk_name(archive, bytes(blob[p : p + ln])):
+                raise ModError(f"{archive}: chunk {n} does not match its name (damaged? verify game files)")
+        where = {}
+        for o, ln, nm in mtarchive.clusters(bytes(blob)):
+            where.setdefault(nm, []).append((o, ln))
+        edits, logo_ops, logo_dirs = {}, [], []
+        for k, mid, op, d in items:
+            if op["op"] == "logo":
+                logo_ops.append(op); logo_dirs.append(d)
+                continue
+            if op["op"] == "fence":
+                edits.update(self._fence_edits(op, mid, archive, blob, where))
+                continue
+            asset = logo_slot_asset(op["slot"]) if op["op"] == "logo_slot" else op["asset"]
+            hit = where.get(asset, [])
+            if len(hit) != 1:
+                raise ModError(f"{mid}: {asset} found {len(hit)} times in {archive}")
+            o, n = hit[0]
+            if op["op"] == "cluster":
+                new = open(os.path.join(d, op["file"]), "rb").read()
+                if len(new) != n:
+                    raise ModError(f"{mid}: {op['file']} is {len(new)} bytes, cluster is {n}")
+                edits[o] = (n, new)
+            else:
+                t = phyretex.parse(bytes(blob[o : o + n]))
+                px = self._pixels(t, self._tex_source(t, op, d, mid), mid)
+                edits[o + n - len(px)] = (len(px), px)
+        append = []
+        if logo_ops:
+            from . import logoagx
+            try:
+                # in-place edits first (a texture op may repaint a slot a logo layer uses); logo_edits reads the agx
+                patched = bytearray(blob)
+                for o, (n, new) in edits.items():
+                    patched[o : o + n] = new
+                e, append = logoagx.logo_edits(bytes(patched), logo_ops, logo_dirs)
+            except (KeyError, ValueError) as ex:
+                raise ModError(f"{archive}: logo op: {ex}") from None
+            edits.update(e)
+        try:
+            r = mtedit.rebuild(archive, names, raws, edits, append)   # verifies the whole new chunk list
+        except ValueError as ex:
+            raise ModError(f"{archive}: {ex}") from None
+        files[idx_rel] = r.index
+        for n, raw in r.added.items():
+            added[n] = raw
+
+    # ---------- install / restore ----------
+    def _write(self, rel, data):
+        p = self.game(rel)
+        with open(p + ".smb4mm.tmp", "wb") as f:
+            f.write(data)
+        os.replace(p + ".smb4mm.tmp", p)
+        if sha1_file(p) != sha1(data):
+            raise ModError(f"write verification failed: {rel}")
+
+    def apply(self, dry_run=False, out_dir=None):
+        """Make the game match the enabled mod list. dry_run/out_dir: compose and verify only."""
+        self.ensure_closed()
+        targets, conflicts = self.plan()
+        for k, a, b in conflicts:
+            self.say(f"conflict: {a} and {b} both change {k[-1]} - {b} wins (later in the list)")
+        files, added = self.compose(targets)
+        if out_dir:
+            for rel, b in {**files, **added}.items():
+                p = os.path.join(out_dir, *rel.split("/"))
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                open(p, "wb").write(b)
+            self.say(f"wrote {len(files)} files + {len(added)} new chunks to {out_dir}")
+        if dry_run or out_dir:
+            self.save()  # backups taken during compose are real and recorded
+            return files, added
+        self.backup_saves("before-apply")
+        # 1) files we installed before that are no longer wanted -> original
+        for rel in list(self.state["files"]):
+            if rel not in files:
+                self._restore_one(rel)
+        # 2) new content
+        for rel, b in {**added, **files}.items():  # chunks first, then the indexes that point at them
+            if rel in added:
+                if sha1_file(self.game(rel)) != sha1(b):
+                    self._write(rel, b)
+                self.state["added"][rel] = sha1(b)
+            else:
+                if sha1_file(self.game(rel)) != sha1(b):
+                    self._write(rel, b)
+                self.state["files"][rel]["written"] = sha1(b)
+            self.save()
+        # 3) chunks we added before that nothing points at any more
+        self._drop_added(keep=set(added))
+        self.state["build"] = self.build_id()
+        self.state["applied"] = list(self.state["enabled"])
+        self.save()
+        self.say(f"applied {len(self.state['enabled'])} mod(s): {len(files)} files changed, {len(added)} chunks added")
+        return files, added
+
+    def _restore_one(self, rel):
+        rec = self.state["files"][rel]
+        cur = sha1_file(self.game(rel))
+        if cur == rec["orig"]:
+            pass
+        elif cur == rec["written"]:
+            bk = self.backup(rel)
+            if sha1_file(bk) != rec["orig"]:
+                raise ModError(f"backup of {rel} is damaged; use Steam 'Verify integrity of game files'")
+            shutil.copyfile(bk, self.game(rel) + ".smb4mm.tmp")
+            os.replace(self.game(rel) + ".smb4mm.tmp", self.game(rel))
+            if sha1_file(self.game(rel)) != rec["orig"]:
+                raise ModError(f"restore verification failed: {rel}")
+        else:
+            self.say(f"{rel}: replaced by the game since we installed (update?) - leaving the game's version")
+        del self.state["files"][rel]
+        self.save()
+
+    def _drop_added(self, keep=()):
+        for rel, h in list(self.state["added"].items()):
+            if rel in keep:
+                continue
+            p = self.game(rel)
+            if sha1_file(p) == h:
+                os.remove(p)
+            del self.state["added"][rel]
+            self.save()
+
+    def restore(self):
+        """Put every original back and delete every chunk we added. Leaves the enabled list alone."""
+        self.ensure_closed()
+        self.backup_saves("before-restore")
+        for rel in list(self.state["files"]):
+            self._restore_one(rel)
+        self._drop_added()
+        self.state["applied"] = []
+        self.save()
+        self.say("restored: the game has no smb4mm changes")
+
+    def extras(self):
+        """Items next to the exe that the game doesn't ship (e.g. a runtime add-on's proxy version.dll and its
+        smb4addon folder). smb4mm never installs these; they count as 'modded' for online-play safety."""
+        root = os.path.dirname(os.path.dirname(os.path.normpath(self.assets)))
+        try:
+            names = os.listdir(root)
+        except OSError:
+            return []
+        return sorted(n for n in names if n.lower() not in ORIGINAL_ROOT)
+
+    def status(self):
+        rows = []
+        for rel, rec in sorted(self.state["files"].items()):
+            cur = sha1_file(self.game(rel))
+            s = "modded" if cur == rec["written"] and cur != rec["orig"] else "original" if cur == rec["orig"] else \
+                "missing" if cur is None else "CHANGED BY GAME"
+            rows.append((rel, s))
+        for rel, h in sorted(self.state["added"].items()):
+            rows.append((rel, "added" if sha1_file(self.game(rel)) == h else "MISSING"))
+        return rows

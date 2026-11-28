@@ -1,0 +1,149 @@
+# smb4mm: the mod manager (install path for every mod)
+
+`tools/smb4mm.py` (CLI) over `tools/smb4/modmgr.py` (core).
+**Status:** 🔬 offline (2026-11-26, build 17068112): the aluminum bat package composes to files byte-identical to the
+in-game-tested `BatMod.ps1` pack, and the full enable/compose/disable/update/restore cycle passes on a copy of the
+game files (`tests/run.py modmgr`). ✅ **in-game 2026-11-26:** `apply` on the real install → the 13 files equal the
+tested pack, the game loads and the main-menu player's bat shows the orange alloy texture; `restore` → all 12 files
+original again (sha1 vs the pack's `o\`), the added chunk deleted, no temp files left.
+
+## Window app: `python -I tools/smb4mm_gui.py` 🔬
+Same core, for non-technical users: mod list with on/off, load order (Move up/down), Add mod (.zip or folder),
+Remove, **Apply changes**, **Restore originals**, a log, and an offline-only banner. Finds the game through Steam
+(registry + `libraryfolders.vdf`, any library drive) or a folder the user picks (`settings.json` in the smb4mm home).
+Long jobs run in a background thread. Tested 2026-11-26 on a scratch copy of the game files: turn on → Apply →
+Restore → all 43 files byte-identical. **Exe:** `tools/build_exe.ps1` → `dist/SMB4ModManager.exe` (30 MB, one file, no Python needed). 🔬 Tested on the
+scratch copy: added the bat from a .zip via the file dialog → Apply (13/13 = tested pack) → Restore (43/43 original).
+Unsigned: Windows SmartScreen warns on first run (More info → Run anyway).
+**v1.1.0 (E1, 2026-11-28)** 🔬 tested on a scratch copy (Stadium01 + localization) with `apple-short`: red "MODS ARE
+INSTALLED" bar while any file smb4mm wrote is in place (yellow when original); closing with mods installed asks to
+restore (Yes → restore, then close: verified original); `SMB4ModManager.exe --restore` restores with no main window
+and reports "Safe to play online" (exit 0, verified original); **Restore shortcut on desktop** makes a `.lnk` to
+`--restore`. Exe has an icon (`tools/smb4/icon.py`, drawn in code) and version info (from `VERSION` in
+`smb4mm_gui.py`), bundles every `smb4` module and vgmstream (sound edit steps; `vgmstream/COPYING` inside), 40 MB.
+Player guide: `docs/guide/players.md`.
+
+## Commands (`python -I tools/smb4mm.py ...`)
+| Command | Does |
+|---|---|
+| `add <folder\|zip>` / `remove <id>` | put a package in / take it out of the library (`%LOCALAPPDATA%\smb4mm\mods\`) |
+| `enable <id>...` / `disable <id>...` | edit the enabled list; **later in the list wins** a conflict |
+| `apply` | make the game match the enabled list (refuses while `supermegabaseball.exe` runs) |
+| `build <dir>` | compose + verify into a folder, game untouched (backups are still taken) |
+| `restore` | every original back, every added chunk deleted: use before online play |
+| `status` / `list` / `check <folder>` | file states / library / validate a package |
+| `saves [label\|list]` | snapshot the save folder now / list snapshots (`apply` and `restore` do it automatically) |
+
+Options: `--home <dir>` (or env `SMB4MM_HOME`), `--assets <dir>` (tests use a copy of the game files).
+
+## Package format (`mod.json` + the mod's own PNG/WAV; never game files)
+```json
+{ "id": "aluminum-bat", "name": "Aluminum bat", "version": "3.0.0", "game_build": "17068112",
+  "author": "...", "description": "...",
+  "ops": [
+    {"op": "texture", "archive": "StaticAssetsStadiumShared", "asset": "assets/characters/baseball/Props/maps/Bat_Wood_ALB.png", "png": "textures/Bat_Wood_ALB.png"},
+    {"op": "loose", "path": "characters/baseball/Props/maps/Bat_HandleTape_01_ALB.png.mt.stream", "png": "textures/Bat_HandleTape_01_ALB.png"},
+    {"op": "wwise", "bank": "audio/wwise/sb_sfx_foley.bnk", "media": 75067524, "wav": "audio/75067524.wav"},
+    {"op": "cluster", "archive": "...", "asset": "assets/...", "file": "x.phyre"},
+    {"op": "strings", "path": "localization/localization.en-US.mt", "set": {"StadiumNames/Stadium05": "New name"}} ] }
+```
+- `texture`: PNG must match the texture's size; it is encoded to the game's format (BC4/BC5/BC7/RGBA8, mips) at apply time.
+- `loose`: same, for a standalone `.png.mt.stream` file (path relative to `D3D12/assets`).
+- `wwise`: 16-bit WAV (mono/stereo) replaces one embedded media id (`wwpatch` rules).
+- `cluster`: whole same-size cluster swap. It carries game-derived bytes: **personal use only, not for shared mods.**
+- `strings` 🔬: sets UI text by localization key, any length, through the cluster writer
+  (`smb4/localization.py`, `smb4/clusterwrite.py`); `"set": {}` re-packs the file unchanged through our writer.
+  Several mods may set strings in the same file; for the same key the later mod wins (reported). Only text in the
+  package. Test `modmgr_strings_op` (build/apply/restore on a copy). ✅ loaded in game (B1, 2026-11-26).
+- `logo` ⚠ **research only** (refused unless `"research_only": true`): added components crash the game on hover
+  (fixed list in the exe; `../limits.md`). Format: `{"op":"logo","name":"My Logo","type":"prop","layers":[{"png":"tex/x.png"}|{"texture":"assets/..."}]}`
+  adds a logo-editor component (types mascot/prop/shape/creator) to `TeamLogoComponents.agx` in FrontEndShared; a
+  png layer becomes a new texture cluster appended to the archive (`LogoEditorLayer_Mod_<name>_Lnn.png`); optional
+  `"team_tint": "TeamColor1"`. Archive rebuild with size changes: `smb4/mtedit.py`. Test `modmgr_logo_op`.
+  Test packages `mods/packages/logo-test-{a,b}` (`make_logo_test.py`).
+- `game_build` mismatch is only a note: ops name assets, not offsets.
+- `"format"` 🔬 (F2, 2026-11-27): package format version, missing = 1. smb4mm refuses a higher format than it knows
+  (`FORMAT` in `modmgr.py`); bump it only for changes an older smb4mm would get wrong.
+
+### Edit steps: build from the player's own original ✅ (F2; in game 2026-11-27: bat wood checkerboard via mask)
+`texture` / `loose` take exactly one of `"png"` (your own complete image) or `"edit"`; `wwise` takes `"wav"` or
+`"edit"`. Edit steps run at apply time on the original decoded from the player's install, so the mod ships only its own
+art and sounds. Engine `tools/smb4/edits.py`; test `modmgr_edit_steps_build_from_original` (result = steps applied to
+the original: textures within 0.3/255 after re-encoding, sound PCM exact).
+```json
+{"op": "loose", "path": "characters/baseball/Props/maps/Bat_HandleTape_01_ALB.png.mt.stream",
+ "edit": [{"hsv": {"h": 30, "s": 1.5}}, {"fill": [255, 0, 255], "mask": "masks/left.png"}, {"overlay": "art/logo.png"}]}
+{"op": "wwise", "bank": "audio/wwise/sb_sfx_foley.bnk", "media": 75067524,
+ "edit": [{"gain_db": -6}, {"lowpass": 3000}, {"mix": "audio/ping.wav", "gain_db": -3, "at": 0.01}]}
+```
+- Texture steps: `overlay` (PNG, alpha-composited), `multiply` ([r,g,b] or PNG), `hsv` ({h degrees, s, v factors}),
+  `levels` ({gain, offset}), `fill` ([r,g,b(,a)]); any step may add `"mask": "x.png"` (greyscale, white = full effect).
+  Every PNG must have the texture's size (`phyretex.py export` shows it).
+  ⚠ Some textures are near-grey and coloured by the game per player/team (bat wood: saturation 0.06, tinted by the
+  bat finish), so hue/saturation edits barely show; luminance changes (fill/levels/overlay) do.
+- Sound steps: `gain_db`, `lowpass` / `highpass` (Hz, one-pole), `mix` (WAV resampled + channel-matched, optional
+  `gain_db`, `at` seconds). Decoding the original needs vgmstream (`ext/vgmstream/bin` or `SMB4_VGMSTREAM`).
+
+### `fence`: move a park's outfield fence ✅ (F3, in game 2026-11-27, Apple Field)
+```json
+{"op": "fence", "stadium": "Stadium01", "distances_ft": {"left": 300, "center": 370, "right": 300}}
+{"op": "fence", "stadium": "Stadium05", "scale": 0.9}
+```
+Built at apply time from the player's own park (`tools/smb4/stadium.py`): home-run line, foul poles, padded walls and
+the visible wall pieces on the line move together (physics + physics duplicate + visual cluster, same sizes). Anchors:
+right line 0.5°, center 45°, left line 89.5°, linear between; distances land within 0.5 ft (auto-corrected).
+- Works on all 23 parks for physics (offline survey). The **visible wall** follows over ≥ 76% of the outfield in 20
+  parks; parks **02 (24%), 04 (53%), 07 (60%)** are refused unless `"allow_partial_visuals": true` (their walls are
+  built differently, likely taller than the 7.5 m band). Under 300 ft smb4mm notes that outfielders may stand behind
+  the wall (compiled depth, `../limits.md`). There is no park 24 (no files).
+- Not moved: the visible foul poles (not found in the park models), painted distance numbers on the wall (texture).
+- Tests `fence_edit_matches_proven_motor_yard` (visual byte-identical to the 2026-11-25 in-game edit),
+  `modmgr_fence_op` (copy of Stadium05: distances, duplicate, restore).
+
+### `logo_slot`: your logo in a creator slot 🔬 (F3, 2026-11-27)
+`{"op": "logo_slot", "slot": 1, "png": "my_logo.png", "pad": 0.04}` (slot 1-13). Any PNG: trimmed, fitted (aspect
+kept, `pad` margin), centred and flipped (logo layers are stored upside down) into
+`CreatorLogosNNN_L01` in FrontEndShared: the route proven in game on 2026-11-24 (`tools/logoimport.py`), now as an op.
+Pick it in the logo editor's creator logos. Test `modmgr_logo_slot_op`.
+
+### `stream`: replace or edit a streamed sound ✅ (F3b, in game 2026-11-28)
+`{"op": "stream", "media": 650896689, "wav": "my_sound.wav"}` or `"edit": [...]` (sound steps, run on the decoded
+original). Streamed sounds are the loose `audio/wwise/<id>.wem` files (38,932: announcer, crowd, player voices, umpire,
+Japanese, music, longer UI sounds). smb4mm writes our PCM `.wem` and points every bank source that streams that id
+(Sound or MusicTrack, found automatically across all 14 banks) at PCM; other bank bytes stay identical.
+- **Music tracks** (MusicTrack sources) play their clip for the original's length, so smb4mm fits your sound to it
+  (pads with silence or cuts) and says so.
+- **Prefetched** sounds (6; their start is stored in the bank) are refused for now.
+- **Random picks:** the title plays a random choice of tick sounds and the menu a random music track; to hear yours
+  for sure, replace all candidates (`smb4assets.py find` / the C1 add-on log shows which ids open).
+- In game: 23 title ticks → 2 kHz 0.4 s tone, 4 music tracks → 1 kHz pulses; the game-audio recording shows all 7
+  ticks that played (0.4 s each, at the exact times the add-on log shows them opening) and the UI music track's
+  0.3/0.2 s pulses. Test `modmgr_stream_op`.
+
+### `smb4mm check <folder>`: valid and shareable? 🔬 (F2, 2026-11-27)
+`tools/smb4/modcheck.py`; test `modcheck_shareability`. Exit 1 = not shareable. Errors: invalid mod.json; a file type
+outside .json/.png/.wav/.md/.txt; game data inside a file (Phyre cluster, Wwise bank, SQLite); a Windows user path or
+Steam ID in text; `cluster` / `logo` ops; **copies of the game's own content**: a PNG reproducing >= 50% of the original
+texture's detail (pixels off its background colour, so blank/flat images of your own pass), an overlay whose opaque
+pixels are mostly the game's, a WAV correlating >= 0.25 with the original sound. Warnings: unused files, e-mail
+addresses, > 32 MB files, copy checks skipped (no game / no vgmstream).
+Calibration on the aluminum bat: flags exactly its 2 grip masks (made from the game's masks) and the 18 hit sounds
+that mix in a low-passed game hit (corr 0.30-0.84; pure synth <= 0.05); its other textures and blank masks pass.
+
+## How it stays safe 🔬
+- ✅ **Save snapshots** (S1-S2, 2026-11-27): `apply` and `restore` first zip the whole save folder (all accounts +
+  `Config.ini`) to `%USERPROFILE%\SMB4 Mod Manager\save-backups\` (newest 20 kept; `SMB4MM_SAVE_BACKUPS` overrides).
+  If the snapshot fails, nothing is changed. Not AppData (a Store Python's writes are virtualized) and not Documents
+  (Defender Controlled Folder Access blocks unknown apps, seen as WinError 2). Restore = unzip into
+  `%LOCALAPPDATA%\Metalhead\Super Mega Baseball 4\` with the game closed.
+- ✅ **Add-on warning**: `status` (and the window app) warn about anything next to the exe the game does not ship,
+  e.g. a runtime add-on's `version.dll`, so "restore before online play" cannot miss it. smb4mm never installs those.
+- Per touched file, `state.json` keeps the original's sha1 and the sha1 written. Game file == written → backup is the
+  original; == original → untouched; anything else → the game replaced it (update/verify) → it becomes the new original.
+  So after a game update, `apply` re-applies everything by itself.
+- Archives: rebuilt from the **original** index + original chunks (never modified; names are content md5s); only changed
+  chunks are re-deflated and *added*; a new index points at them. Each chunk is checked against its name, and the new
+  chunk list must inflate to exactly the patched data before anything is written.
+- Everything is composed and verified in memory before the first write; writes go via temp file + rename + sha1 check.
+- Gotcha: a file changed by a *non-smb4mm* mod (old `BatMod.ps1`, `FenceMod.ps1`) when smb4mm first sees it would be
+  backed up as "original". Uninstall those first (or Steam "Verify integrity") before the first `apply`.

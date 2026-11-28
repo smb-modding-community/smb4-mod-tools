@@ -1,0 +1,33 @@
+# Notice
+
+**Not affiliated with, endorsed by or supported by Electronic Arts or Metalhead Software.** Super Mega Baseball is a
+trademark of its owners. This is an unofficial fan project.
+
+**Offline play only.** Use modded files only in offline modes. Remove every mod (`smb4mm restore`) before playing
+online or ranked. You use these tools at your own risk; back up your saves first.
+
+**EA's terms don't authorize mods for this game.** EA's User Agreement doesn't allow modifying the game unless EA
+authorizes it, and no mod policy exists for Super Mega Baseball 4. The game connects to EA's servers by itself, even
+in offline modes, so the risk of a warning, suspension or ban sits with **your EA account**. Safest: play modded
+games with the PC disconnected or Steam in offline mode, and restore the original files before reconnecting.
+Details: [docs/terms.md](docs/terms.md). This is not legal advice.
+
+**No game files are included.** The tools read and patch the copy of the game you own. Test inputs are extracted from
+your own install by `tools/setup_lab.py`. Do not redistribute game files or anything extracted from them.
+
+**What this project does not do:** it never modifies the game's executable, never touches its copy protection,
+licensing, DLC entitlements or online services.
+
+## Made with AI
+The tools, format research and docs were written with Claude Code (Anthropic's Claude models), directed and tested
+in game by JustAShooterGame.
+
+## Third-party code
+- `tools/smb4/fixups.py`: the packed-fixup decoding follows eArmada8/ed8pkg2gltf (MIT licence), itself derived from
+  uyjulian/ed8pkg2glb. https://github.com/eArmada8/ed8pkg2gltf
+- `SMB4ModManager.exe` (release download) bundles **vgmstream** (https://github.com/vgmstream/vgmstream, ISC-style
+  licence, `vgmstream/COPYING` inside the exe) and the libraries shipped with its Windows build: FFmpeg
+  (LGPL 2.1+, https://ffmpeg.org), mpg123 (LGPL 2.1, https://mpg123.de), libvorbis, CELT and Speex (BSD-style,
+  https://xiph.org). They are unmodified copies from the official vgmstream release. To use your own build instead,
+  set `SMB4_VGMSTREAM` to its `vgmstream-cli.exe`. The exe is built with PyInstaller (GPL with a bundling exception)
+  and contains Python, NumPy and Pillow (each under its own permissive licence).

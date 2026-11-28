@@ -1,0 +1,1037 @@
+"""SMB4 regression tests. Read-only: they read the installed game and lab copies, never write to the game.
+Run: python -I tests/run.py            (all)    python -I tests/run.py physics   (names containing 'physics')
+Each test states a verified fact. If one fails after a game update, the fact (and the docs) need re-checking.
+Missing inputs SKIP instead of failing: no game found, no test league ("Mega Baseball League", or SMB4_TEST_LEAGUE),
+or a lab file not extracted yet (run `python -I tools/setup_lab.py` once). Paths: tools/smb4paths.py."""
+import hashlib, os, struct, sys, time, traceback
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import smb4  # noqa: E402
+import smb4paths  # noqa: E402
+from smb4.cluster import Cluster  # noqa: E402
+TESTS = []
+def test(fn): TESTS.append(fn); return fn
+class Skip(Exception): pass
+def lab(p):
+    q = os.path.join(ROOT, p)
+    if not os.path.exists(q):
+        raise Skip(f'{p} missing (run: python -I tools/setup_lab.py)')
+    return q
+def need_game():
+    if not smb4paths.ASSETS or not os.path.isdir(smb4paths.ASSETS):
+        raise Skip('game not found (set SMB4_GAME)')
+def test_league():
+    f = smb4paths.find_test_league()
+    if not f:
+        raise Skip('test league not found (league named "Mega Baseball League", or set SMB4_TEST_LEAGUE)')
+    return f
+
+@test
+def build_id_is_known():
+    need_game()
+    bid = smb4paths.build_id(smb4paths.MANIFEST)
+    assert bid == '17068112', f'game build changed: {bid} (re-verify docs, then update this test)'
+
+@test
+def physics_reader_motor_yard():
+    import phyrephys
+    b = open(lab('lab/stadium/geo/phys05.phyre'), 'rb').read()
+    P = phyrephys.parse(b)
+    names = [m['name'] for m in P['meshes']]
+    assert len(names) == 70 and names[0] == 'P_HomePlate' and names[5] == 'P_Homerun', names[:6]
+    hr = [t for m in P['meshes'] if m['name'] == 'P_Homerun' for t in phyrephys.tris(m)]
+    import math
+    d = min(s for s, _ in phyrephys.ray_hits(hr, math.radians(45))) * phyrephys.FEET
+    assert 400 < d < 410, d   # Motor Yard dead centre ~405 ft (game chart 413/414 at the alleys)
+
+@test
+def physics_live_matches_lab_copy():
+    import phyrephys
+    need_game()
+    assert phyrephys.read_src('Stadium05') == open(lab('lab/stadium/geo/phys05.phyre'), 'rb').read(), \
+        'installed Stadium05 physics differs from the pristine lab copy (mod installed or game update?)'
+
+@test
+def cluster_parser_visual_stadium():
+    c = Cluster(open(lab('lab/stadium/fence/vis05.phyre'), 'rb').read())
+    assert c.list_of('PMesh').count == 299 and c.list_of('PMeshInstance').count == 299
+    assert [m[0] for m in c.members('PVertexStream')][:2] == ['m_type', 'm_offset']
+
+@test
+def character_part_decodes():
+    from smb4 import charmesh
+    need_game()
+    segs = charmesh.parse(charmesh.load('characters/baseball/Bodies/export/meshes/Player_Male_Average_Pants_BootCut.DAE'))
+    assert sorted(len(s['P']) for s in segs) == [121, 405, 1507, 1670]
+    zs = [p[2] for s in segs for p in s['P']]
+    assert -0.05 < min(zs) and max(zs) < 1.2   # model space: metres, z up, feet at 0
+
+@test
+def characters_mac_shape():
+    p = lab('lab/structure/Characters.mac.phyre')
+    c = Cluster(open(p, 'rb').read())
+    assert c.list_of('CharacterPartMesh').count == 4480
+    assert [m[0] for m in c.members('ConditionExpressionNode')] == ['code', 'size', 'option']
+
+@test
+def save_roundtrip_test_league():
+    import smb4sav, glob, sqlite3, tempfile
+    f = test_league()
+    raw = open(f, 'rb').read()
+    import zlib; db = zlib.decompress(raw)
+    assert db[:16] == b'SQLite format 3\x00'
+
+@test
+def characters_mac_options_are_save_keys():
+    p = lab('lab/structure/Characters.mac.phyre')
+    c = Cluster(open(p, 'rb').read()); d = c.data; O = c.list_of('Option')
+    cat = [struct.unpack_from('<I', d, O.objects + 28 * k + 1)[0] for k in range(O.count)]
+    assert O.count == 1177 and cat[0] == 0                      # Gender first
+    runs = []
+    for x in cat:
+        if not runs or runs[-1][0] != x: runs.append([x, 0])
+        runs[-1][1] += 1
+    sizes = dict((k, n) for k, n in runs)
+    assert sizes[12] == 46 and sizes[22] == 7 and sizes[20] == 101 and sizes[8] == 7 and sizes[2] == 23
+
+@test
+def characters_mac_fixups_and_rules():
+    from smb4.charmac import CharMac
+    m = CharMac(open(lab('lab/structure/Characters.mac.phyre'), 'rb').read())   # decode() checks exact table sizes
+    assert sum(map(len, m.P)) == 1124635 and sum(map(len, m.A)) == 104488
+    assert m.options[0]['category'] == 'Gender' and len(m.options) == 1177
+    conds = [v for li in range(len(m.c.lists)) for v in m.condition_of(li).values()]
+    assert all(m.nodes[a][1] == n for a, n in conds) and sum(n for _, n in conds) == len(m.nodes)
+    r = next(m.rules())
+    assert r['extra'].endswith('Head_Female_01.DAE.mt.stream') and r['condition'] == '(Gender=Female AND HeadShape=Shape01)'
+
+@test
+def fixup_encoder_roundtrip():
+    from smb4 import fixups as F
+    c = Cluster(open(lab('lab/structure/Characters.mac.phyre'), 'rb').read())
+    for t, size_off in (('pointer_array', 0x24), ('pointer', 0x1C), ('array', 0x14)):
+        a = F.decode(c, t)
+        blob = F.encode(c, t, a)
+        assert F.decode_bytes(c, t, blob) == a, t
+        print(f'    {t}: game {struct.unpack_from("<I", c.data, size_off)[0]} B, ours {len(blob)} B')
+
+@test
+def team_key2_is_home_park():
+    # Each of the test league's 20 teams has its own park: key 2 is a bijection onto 0-19; key 23 repeats.
+    import glob, zlib, sqlite3, tempfile
+    f = test_league()
+    tmp = os.path.join(tempfile.gettempdir(), 'smb4_test_league.sqlite')
+    open(tmp, 'wb').write(zlib.decompress(open(f, 'rb').read()))
+    c = sqlite3.connect(tmp)
+    def vals(k):
+        return [r[0] for r in c.execute(
+            "select a.optionValueInt from t_team_attributes a join t_team_local_ids l on l.localID=a.teamLocalID "
+            "join t_teams t on t.GUID=l.GUID where a.optionKey=? and a.colorKey is null and t.teamType=1", (k,))]
+    k2, k23 = vals(2), vals(23)
+    c.close()
+    assert sorted(k2) == list(range(20)), k2
+    assert len(set(k23)) < len(k23)
+
+@test
+def modmgr_compose_install_restore():
+    # smb4mm on a COPY of the touched game files: bat package == the in-game-tested BatMod files byte for byte;
+    # two mods compose in one archive; later mod wins a conflict; disable = recompose; a file the "game" replaced
+    # becomes the new original; restore = pristine and no leftover chunks.
+    import json, shutil, tempfile, zlib, mtarchive, phyretex
+    from smb4.modmgr import Manager, parse_index
+    import site; sys.path.append(site.getusersitepackages())
+    from PIL import Image
+    need_game()
+    if not os.path.exists(os.path.join(ROOT, 'mods/packages/aluminum-bat/textures/Bat_Wood_ALB.png')):
+        raise Skip('aluminum-bat package not present (its art starts from game files: not in the public copy)')
+    A = os.path.join(smb4.GAME, 'D3D12', 'assets')
+    pack = lab('mods/aluminum-bat-pack')
+    rows = [l.split(',') for l in open(os.path.join(pack, 'files.csv')).read().split('\n')[1:] if l]
+    tmp = tempfile.mkdtemp(prefix='smb4mm_test_')
+    try:
+        fake, home = os.path.join(tmp, 'assets'), os.path.join(tmp, 'home')
+        os.makedirs(os.path.join(fake, 'characters/baseball/Props/maps')); os.makedirs(os.path.join(fake, 'audio/wwise'))
+        idx = 'StaticAssetsStadiumShared.mt.index'
+        for rel in [idx] + parse_index(open(os.path.join(A, idx), 'rb').read()) + [r[1] for r in rows if r[2] == '0']:
+            shutil.copyfile(os.path.join(A, rel), os.path.join(fake, rel))
+        def snap(): return {os.path.relpath(os.path.join(d, f), fake): open(os.path.join(d, f), 'rb').read()
+                            for d, _, fs in os.walk(fake) for f in fs}
+        pristine = snap()
+        def ff(rel): return open(os.path.join(fake, rel), 'rb').read()
+        def cl(name):
+            blob = mtarchive.inflate_archive('StaticAssetsStadiumShared', fake)
+            return {nm: blob[o:o + n] for o, n, nm in mtarchive.clusters(blob) if name in nm}
+        # second mod: Bat_Wood_AO (same archive) + a conflicting Bat_Wood_RGH, both flat grey
+        t = phyretex.parse(list(cl('Bat_Wood_AO.png').values())[0])
+        m2 = os.path.join(tmp, 'test-two'); os.makedirs(m2)
+        Image.new('L', (t['width'], t['height']), 77).save(os.path.join(m2, 'grey.png'))
+        maps = 'assets/characters/baseball/Props/maps/'
+        json.dump({'id': 'test-two', 'name': 'test', 'version': '0', 'ops': [
+            {'op': 'texture', 'archive': 'StaticAssetsStadiumShared', 'asset': maps + 'Bat_Wood_AO.png', 'png': 'grey.png'},
+            {'op': 'texture', 'archive': 'StaticAssetsStadiumShared', 'asset': maps + 'Bat_Wood_RGH.png', 'png': 'grey.png'}]},
+            open(os.path.join(m2, 'mod.json'), 'w'))
+        mm = Manager(home=home, assets=fake, check_running=False)
+        mm.add(lab('mods/packages/aluminum-bat')); mm.add(m2)
+        # 1) bat alone == the in-game-tested BatMod output (pack/m: game-derived, only on the author's PC);
+        #    elsewhere: every file the pack lists was changed
+        mm.enable('aluminum-bat'); mm.apply()
+        bat_out = {rel: ff(rel) for _, rel, _ in rows}
+        for name, rel, added in rows:
+            ref = os.path.join(pack, 'm', name)
+            if os.path.exists(ref):
+                assert bat_out[rel] == open(ref, 'rb').read(), rel
+            elif added == '0':
+                assert bat_out[rel] != pristine[os.path.normpath(rel)], rel
+        bat_alb = cl('Bat_Wood_ALB.png')
+        # 2) + test-two: composed in one archive, test-two wins RGH
+        mm.enable('test-two'); mm.apply()
+        assert cl('Bat_Wood_ALB.png') == bat_alb
+        grey = phyretex.from_image(t, os.path.join(m2, 'grey.png'))
+        assert list(cl('Bat_Wood_AO.png').values())[0].endswith(grey)
+        assert list(cl('Bat_Wood_RGH.png').values())[0].endswith(grey)
+        assert len(mm.state['added']) >= 1
+        # 3) disable the bat: loose files + bank back to original, archive keeps only test-two
+        mm.disable('aluminum-bat'); mm.apply()
+        for _, rel, added in rows:
+            if added == '0' and rel != idx:
+                assert ff(rel) == pristine[os.path.normpath(rel)], rel
+        assert cl('Bat_Wood_ALB.png') != bat_alb
+        # 4) "game update" replaces a modded file: it becomes the new original
+        mm.enable('aluminum-bat'); mm.apply()
+        tape = 'characters/baseball/Props/maps/Bat_HandleTape_01_MSK.png.mt.stream'
+        newer = pristine[os.path.normpath('characters/baseball/Props/maps/Bat_HandleTape_02_MSK.png.mt.stream')]
+        open(os.path.join(fake, tape), 'wb').write(newer)
+        mm.apply()
+        want = phyretex.parse(phyretex.inflate(bat_out[tape]))
+        got = phyretex.parse(phyretex.inflate(ff(tape)))  # the new original's header + the mod's pixels
+        assert got['header'] == phyretex.parse(phyretex.inflate(newer))['header'] and got['pixels'] == want['pixels']
+        mm.restore()
+        assert ff(tape) == newer
+        open(os.path.join(fake, tape), 'wb').write(pristine[os.path.normpath(tape)])
+        # 5) restore = pristine, nothing left over
+        assert snap() == pristine, set(snap()) ^ set(pristine)
+        assert not mm.state['files'] and not mm.state['added']
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+def lab_clusters():
+    """Every Phyre cluster file under lab/ (lab/work excluded: scratch)."""
+    out = []
+    for r, ds, fs in os.walk(lab('lab')):
+        ds[:] = sorted(d for d in ds if not (r == lab('lab') and d == 'work'))
+        for f in sorted(fs):
+            p = os.path.join(r, f)
+            with open(p, 'rb') as h:
+                if h.read(4) == b'RYHP': out.append(p)
+    return out
+
+@test
+def cluster_writer_roundtrip_lab():
+    # decode(write(decode(x))) == decode(x) for every lab cluster (header, namespace, list headers/objects/arrays,
+    # user fixups, class ids/children, GPU data, all three fixup tables); with the game's own tables reused the output
+    # is byte-identical. Our re-encoded tables are larger (pack type 5 only), so default output is never byte-identical.
+    from smb4 import clusterwrite as W
+    ps = lab_clusters()
+    if not ps:
+        raise Skip('no clusters under lab/ (run: python -I tools/setup_lab.py)')
+    assert len(ps) >= 4, len(ps)          # setup_lab.py gives 4 (lab/work excluded); the author's lab has 58
+    for p in ps:
+        b = open(p, 'rb').read()
+        o = W.write(W.decode(b))
+        diffs = W.compare(W.decode(b), W.decode(o))
+        assert not diffs, (p, diffs)
+        assert len(o) >= len(b)
+        assert W.write(W.decode(b), reuse_tables=True) == b, p
+    print(f'    {len(ps)} clusters round-trip')
+
+@test
+def cluster_writer_longer_string():
+    # Size-changing edit on the English localization (read from the game, read-only): Motor Yard's name gets longer;
+    # the bytes are spliced in place, later array offsets shift by the delta, everything else is unchanged.
+    from smb4 import clusterwrite as W, localization as L
+    need_game()
+    raw = open(os.path.join(smb4.GAME, 'D3D12', 'assets', 'localization', 'localization.en-US.mt'), 'rb').read()
+    b = L.inflate(raw)
+    a = W.decode(b)
+    s0, obj = L.strings(a)
+    key, new = 'StadiumNames/Stadium05', 'MOTOR YARD XL WRITER TEST'
+    assert s0[key] == 'Motor Yard' and len(s0) == 7364
+    d = W.decode(b)
+    assert L.set_strings(d, {key: new}) == {key: 'in place'}
+    out = W.write(d)
+    e = W.decode(out)
+    s1, _ = L.strings(e)
+    assert s1[key] == new and {k: v for k, v in s1.items() if k != key} == {k: v for k, v in s0.items() if k != key}
+    li = L.kv_list(a)
+    f0 = W.find_array_fixup(a, li, obj[key], L.VALUE)
+    off, delta = f0['offset'], len(new) - len('Motor Yard')
+    extra = delta % 2                                   # STRING_ALIGN: string starts stay even (game blanks odd ones)
+    delta += extra
+    A0, A1 = a.lists[li].arrays, e.lists[li].arrays
+    pad = len(A1) - len(A0) - delta                     # realign(): zero padding so the next list stays aligned
+    assert 0 <= pad < 32 and A1 == A0[:off] + new.encode() + bytes(extra) + A0[off + 10:] + bytes(pad)
+    assert all(f['offset'] % 2 == 0 for f in e.fixups['array'][li])
+    pos = 0
+    for l, al in zip(e.lists, W.class_alignments(e)):
+        assert pos % al == 0, (pos, al); pos += len(l.objects) + len(l.arrays)
+    for i, (x, y) in enumerate(zip(a.lists, e.lists)):
+        assert x.objects == y.objects
+        want = list(x.header)
+        if i == li: want[2] += delta + pad; want[4] += delta + pad
+        assert y.header == want, (i, x.header, y.header)
+    for k in ('pointer', 'pointer_array'):
+        assert a.fixups[k] == e.fixups[k]
+    for i, (x, y) in enumerate(zip(a.fixups['array'], e.fixups['array'])):
+        for f, g in zip(x, y):
+            sh = delta if (i == li and f['offset'] > off) else 0
+            assert g == dict(f, offset=f['offset'] + sh), (f, g)
+    assert e.header[0x38 // 4] == a.header[0x38 // 4] + delta + pad
+    assert (a.user, a.user_data, a.class_ids, a.children, a.gpu, a.namespace) == \
+           (e.user, e.user_data, e.class_ids, e.children, e.gpu, e.namespace)
+
+@test
+def cluster_writer_agx_rename():
+    # Same on TeamLogoComponents.agx (a list with pointer arrays too): LogoComponent 'Alien' -> a longer name.
+    from smb4 import clusterwrite as W
+    b = open(lab('lab/logo/agx.phyre'), 'rb').read()
+    a, d = W.decode(b), W.decode(b)
+    names = lambda x: {f['object']: W.string_at(x, 0, f['offset']) for f in x.fixups['array'][0]}
+    n0 = names(a); obj = next(o for o, s in n0.items() if s == 'Alien')
+    W.set_string(d, 0, obj, 5, 'Alien Invader From Outer Space')
+    e = W.decode(W.write(d))
+    n1 = names(e)
+    assert n1[obj] == 'Alien Invader From Outer Space' and {**n1, obj: 'Alien'} == n0
+    for k in ('pointer', 'pointer_array'):
+        assert a.fixups[k] == e.fixups[k]
+    assert [l.objects for l in a.lists] == [l.objects for l in e.lists]
+    assert [l.arrays for l in a.lists[1:]] == [l.arrays for l in e.lists[1:]]
+
+@test
+def modmgr_strings_op():
+    # smb4mm 'strings' op on a copy of the localization file: build -> our writer's .mt with the new text; empty set
+    # = unchanged content (re-pack); restore = original bytes.
+    import json, shutil, tempfile
+    from smb4.modmgr import Manager
+    from smb4 import clusterwrite as W, localization as L
+    need_game()
+    rel = 'localization/localization.en-US.mt'
+    src = os.path.join(smb4.GAME, 'D3D12', 'assets', *rel.split('/'))
+    tmp = tempfile.mkdtemp(prefix='smb4mm_strings_')
+    try:
+        fake, home = os.path.join(tmp, 'assets'), os.path.join(tmp, 'home')
+        os.makedirs(os.path.join(fake, 'localization'))
+        shutil.copyfile(src, os.path.join(fake, rel))
+        orig = open(src, 'rb').read()
+        for pid, mapping in (('t-repack', {}), ('t-long', {'StadiumNames/Stadium05': 'MOTOR YARD XL WRITER TEST',
+                                                            'StadiumNames/Stadium01': 'Apple'})):
+            m = os.path.join(tmp, pid); os.makedirs(m)
+            json.dump({'id': pid, 'name': pid, 'version': '0', 'ops': [{'op': 'strings', 'path': rel, 'set': mapping}]},
+                      open(os.path.join(m, 'mod.json'), 'w'))
+        mm = Manager(home=home, assets=fake, check_running=False, on_log=lambda s: None)
+        mm.add(os.path.join(tmp, 't-repack')); mm.add(os.path.join(tmp, 't-long'))
+        mm.enable('t-repack'); mm.apply()
+        got = open(os.path.join(fake, rel), 'rb').read()
+        assert got != orig and not W.compare(W.decode(L.inflate(orig)), W.decode(L.inflate(got)))
+        mm.enable('t-long'); mm.apply()
+        s, _ = L.strings(W.decode(L.inflate(open(os.path.join(fake, rel), 'rb').read())))
+        s0, _ = L.strings(W.decode(L.inflate(orig)))
+        assert s['StadiumNames/Stadium05'] == 'MOTOR YARD XL WRITER TEST' and s['StadiumNames/Stadium01'] == 'Apple'
+        assert sum(s[k] != s0[k] for k in s0) == 2
+        mm.restore()
+        assert open(os.path.join(fake, rel), 'rb').read() == orig
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def odd_strings(d):
+    # PString (count-0 array) offsets must be even: the game shows odd ones blank (B1, in game). Returns the odd ones.
+    return [(li, f) for li, fl in enumerate(d.fixups['array']) for f in fl if f['count'] == 0 and f['offset'] % 2]
+
+@test
+def cluster_insert_logo_component():
+    # New objects: a LogoComponent + LogoComponentEntry (+ a PAssetReferenceImport for a new texture) appended to
+    # TeamLogoComponents.agx, the set's PArray grown; every original object/fixup/user fixup unchanged, the result
+    # self-consistent and list-aligned.
+    from smb4 import clusterwrite as W, clusterinsert as I, logoagx as G
+    b = open(lab('lab/logo/agx.phyre'), 'rb').read()
+    a, d = W.decode(b), W.decode(b)
+    c0 = G.components(a)
+    assert len(c0) == 452 and [x['type'] for x in c0].count(3) == 13
+    fz = next(x for x in c0 if x['name'] == 'Fuzzy')
+    assert fz['entries'][0]['texture'].endswith('CreatorLogos001_L01.png')   # user fixup = BE u16 import index
+    new_tex = 'assets/gui/baseball/logoeditor/CreatorLogos/LogoEditorLayer_Mod_Test_L01.png'
+    i = G.add_component(d, 'B3 Writer Test', 'prop', [dict(texture=fz['entries'][0]['texture'])])
+    j = G.add_component(d, 'B3 New Texture', 'prop', [dict(texture=new_tex, team_tint='TeamColor1')])
+    e = W.decode(W.write(d))
+    assert not W.compare(e, W.decode(W.write(e)))
+    c1 = G.components(e)
+    assert c1[:452] == c0 and (i, j) == (452, 453)
+    assert c1[i]['name'] == 'B3 Writer Test' and c1[i]['type'] == 1 and c1[i]['entries'][0]['texture'] == fz['entries'][0]['texture']
+    assert c1[j]['entries'][0]['texture'] == new_tex and c1[j]['entries'][0]['team_tint'] == 'TeamColor1'
+    assert not I.check_unchanged(a, e, {0: [452, 453], 1: [817, 818], 4: [817]}, {(2, 0)})
+    assert struct.unpack_from('<I', e.lists[2].objects, 0)[0] == 454
+    assert not odd_strings(a) and not odd_strings(e)
+    assert all(f['offset'] % 2 == 0 for f in e.fixups['array'][1])     # team-tint IStrings: even like the game's
+    assert [f['target'] for f in sorted(e.fixups['pointer'][2], key=lambda f: f['array_index'])] == list(range(454))
+    al, pos = W.class_alignments(e), 0
+    for k, l in enumerate(e.lists):
+        assert pos % al[k] == 0, (k, pos); pos += len(l.objects) + len(l.arrays)
+
+@test
+def cluster_insert_middle_and_value_array():
+    # Insert in the middle renumbers later objects and every pointer to them (agx); a by-value PArray grows
+    # (localization: LocalizedKeyValue copy inside the run, count in array_index and m_count).
+    from smb4 import clusterwrite as W, clusterinsert as I, logoagx as G, localization as L
+    b = open(lab('lab/logo/agx.phyre'), 'rb').read()
+    a, d = W.decode(b), W.decode(b)
+    k = I.insert_object(d, 0, 206, at=10)
+    I.insert_pointer_element(d, 2, 0, 4, 0, k, index=10)
+    e = W.decode(W.write(d))
+    assert not I.check_unchanged(a, e, {0: [10]}, {(2, 0)})
+    assert I.check_unchanged(a, e, {0: [11]}, {(2, 0)})                # the checker does catch a wrong claim
+    names = [x['name'] for x in G.components(e)]
+    assert names[9:12] == ['Beaver', 'Fuzzy', 'Beewolves'] and names.count('Fuzzy') == 2
+    o = open(lab('lab/work/b1/orig.phyre'), 'rb').read()
+    a, d = W.decode(o), W.decode(o)
+    I.insert_value_element(d, 0, 0, 4, template=5, at=100)
+    e = W.decode(W.write(d))
+    assert not W.compare(e, W.decode(W.write(e))) and not I.check_unchanged(a, e, {1: [100]}, {(0, 0)})
+    assert not odd_strings(e)
+    assert struct.unpack_from('<I', e.lists[0].objects, 0)[0] == 7365 and L.strings(e)[0] == L.strings(a)[0]
+
+@test
+def localization_add_key():
+    # LocalizedKeyValue: hashedKey = FNV-1a 32 of the key (7,364/7,364, en-US and ja-JP, same keys), list strictly
+    # sorted by it, the 2 pointer-slot bytes 0; LocalizationDatabase m_count + pointer array_index = the only counts.
+    # add_key inserts at the sorted position (also before the first element), all old strings unchanged.
+    from smb4 import clusterwrite as W, clusterinsert as I, localization as L
+    need_game()
+    keys = {}
+    for fn in ('localization.en-US.mt', 'localization.ja-JP.mt'):
+        b = L.inflate(open(os.path.join(smb4.GAME, 'D3D12', 'assets', 'localization', fn), 'rb').read())
+        a, d = W.decode(b), W.decode(b)
+        s0, o0 = L.strings(a); keys[fn] = set(s0)
+        h0 = L.hashes(a)
+        assert len(s0) == 7364 and all(x < y for x, y in zip(h0, h0[1:]))
+        assert all(h0[o0[k]] == L.fnv1a(k) for k in s0)
+        assert {bytes(a.lists[1].objects[6 * i + 4:6 * i + 6]) for i in range(7364)} == {b'\0\0'}
+        assert struct.unpack_from('<I', a.lists[0].objects, 0)[0] == 7364 and len(a.lists[0].objects) == 5
+        new = {'LogoEditor/LogoComponent/Prop/B3 Writer Test': 'B3 Writer Test',
+               'LogoEditor/LogoComponent/Prop/B3 New Texture': 'B3 New Texture odd',
+               'B3/日本': '日本語'}
+        for k, v in new.items():
+            L.add_key(d, k, v)
+        for bad in ('StadiumNames/Stadium05', 'LogoEditor/LogoComponent/Prop/Balloon'):
+            try: L.add_key(d, bad, 'x'); assert False, bad
+            except KeyError: pass
+        e = W.decode(W.write(d))
+        assert not W.compare(e, W.decode(W.write(e)))
+        s1, o1 = L.strings(e)
+        h1 = L.hashes(e)
+        assert {k: v for k, v in s1.items() if k not in new} == s0 and all(s1[k] == v for k, v in new.items())
+        assert all(x < y for x, y in zip(h1, h1[1:])) and all(h1[o1[k]] == L.fnv1a(k) for k in s1)
+        assert struct.unpack_from('<I', e.lists[0].objects, 0)[0] == 7367
+        (p,) = e.fixups['pointer'][0]
+        assert (p['target'], p['array_index'], p['list']) == (0, 7367, 1)
+        assert not I.check_unchanged(a, e, {1: sorted(o1[k] for k in new)}, {(0, 0)})
+        assert not odd_strings(e)
+        pos = 0
+        for l, al in zip(e.lists, W.class_alignments(e)):
+            assert pos % al == 0, (pos, al); pos += len(l.objects) + len(l.arrays)
+        # a key hashing below every existing one goes to object 0; the array pointer keeps targeting object 0
+        k0 = next(f'X{i}' for i in range(10 ** 6) if L.fnv1a(f'X{i}') < h0[0])
+        assert L.add_key(d, k0, 'first') == 0
+        e = W.decode(W.write(d))
+        assert L.strings(e)[0][k0] == 'first' and L.hashes(e)[:2] == [L.fnv1a(k0), h0[0]]
+        assert e.fixups['pointer'][0][0]['target'] == 0 and e.fixups['pointer'][0][0]['array_index'] == 7368
+    assert keys['localization.en-US.mt'] == keys['localization.ja-JP.mt']
+
+@test
+def mtedit_size_changing_rebuild():
+    # Archive rebuild with a grown cluster, a shrunk range across a chunk boundary and an appended cluster:
+    # untouched chunks keep their names, the new list inflates to the edited stream.
+    import random
+    from smb4 import mtedit
+    rnd = random.Random(4)
+    data = bytes(rnd.getrandbits(8) for _ in range(30000))
+    cuts = [0, 9000, 18000, 30000]
+    raws, names = [], []
+    for k in range(3):
+        part = data[cuts[k]:cuts[k + 1]]
+        raws.append(mtedit.deflate_chunk(part, k == 2)); names.append(mtedit.chunk_name('T', part))
+    r = mtedit.rebuild('T', names, raws, {100: (50, b'X' * 500)}, [b'APPENDED'])
+    assert r.blob == data[:100] + b'X' * 500 + data[150:] + b'APPENDED'
+    assert r.names[1] == names[1] and r.names[0] != names[0] and r.names[2] != names[2]
+    r = mtedit.rebuild('T', names, raws, {8000: (2000, b'Y')})       # straddles 9000: chunks 0+1 merge
+    assert len(r.names) == 2 and r.names[1] == names[2] and r.blob == data[:8000] + b'Y' + data[10000:]
+
+@test
+def logo_texture_cluster_clone():
+    # A new logo texture = CreatorLogos001's cluster under a new asset path (4 strings) with new pixels.
+    import mtarchive, phyretex
+    from smb4 import clusterwrite as W, logoagx as G
+    need_game()
+    blob = mtarchive.inflate_archive('FrontEndShared')
+    (o, n), = [(o, n) for o, n, nm in mtarchive.clusters(blob) if nm == G.TEMPLATE_TEXTURE]
+    t = blob[o:o + n]
+    new = 'assets/gui/baseball/logoeditor/CreatorLogos/LogoEditorLayer_Mod_Some_Longer_Test_Name_L01.png'
+    x = G.texture_cluster(t, new, bytes(range(256)) * (349552 // 256) + bytes(349552 % 256))
+    X = W.decode(x)
+    assert not W.compare(X, W.decode(W.write(X))) and not odd_strings(X)
+    assert [nm for _, _, nm in mtarchive.clusters(x)] == [new]
+    p = phyretex.parse(x)
+    assert (p['name'], p['format'], p['width'], p['height'], p['mips']) == (new, 'BC7_SRGB', 512, 512, 10)
+    assert p['pixels'][:3] == b'\x00\x01\x02'
+
+@test
+def modmgr_reports_extras_next_to_exe():
+    # S1: smb4mm status warns about anything next to the exe the game doesn't ship (runtime add-ons), so
+    # "restore before online play" can't miss a proxy version.dll.
+    import tempfile, shutil
+    from smb4.modmgr import Manager
+    tmp = tempfile.mkdtemp(prefix='smb4mm_extras_')
+    try:
+        g = os.path.join(tmp, 'game'); a = os.path.join(g, 'D3D12', 'assets'); os.makedirs(a)
+        for f in ('game.cfg', 'steam_api64.dll', 'supermegabaseball.exe'):
+            open(os.path.join(g, f), 'wb').close()
+        mm = Manager(home=os.path.join(tmp, 'home'), assets=a, check_running=False, on_log=lambda s: None)
+        assert mm.extras() == []
+        open(os.path.join(g, 'version.dll'), 'wb').close(); os.makedirs(os.path.join(g, 'smb4addon'))
+        assert mm.extras() == ['smb4addon', 'version.dll']
+        if smb4paths.GAME:   # the real game folder right now
+            real = Manager(home=os.path.join(tmp, 'home2'), check_running=False, on_log=lambda s: None).extras()
+            print(f'    real game folder extras: {real or "none"}')
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def modmgr_save_snapshots():
+    # S2: apply/restore snapshot the save folder first (real game only; a test copy of assets turns it off unless
+    # saves= is given); zip == folder content; only the newest KEEP_SAVE_BACKUPS stay.
+    import tempfile, shutil, zipfile
+    from smb4 import modmgr as M
+    tmp = tempfile.mkdtemp(prefix='smb4mm_saves_')
+    try:
+        sv = os.path.join(tmp, 'saves', '76561190000000000'); os.makedirs(sv)
+        files = {'master.sav': b'm' * 100, 'league-X.sav': b'l' * 50}
+        for f, b in files.items(): open(os.path.join(sv, f), 'wb').write(b)
+        open(os.path.join(tmp, 'saves', 'Config.ini'), 'wb').write(b'c')
+        a = os.path.join(tmp, 'assets'); os.makedirs(a)
+        off = M.Manager(home=os.path.join(tmp, 'h0'), assets=a, check_running=False, on_log=lambda s: None,
+                        save_backups=os.path.join(tmp, 'b0'))
+        off.restore(); assert off.save_snapshots() == []
+        mm = M.Manager(home=os.path.join(tmp, 'h'), assets=a, check_running=False, on_log=lambda s: None,
+                       saves=os.path.join(tmp, 'saves'), save_backups=os.path.join(tmp, 'b'))
+        mm.apply(); mm.restore()
+        snaps = mm.save_snapshots()
+        assert len(snaps) == 2 and 'before-restore' in snaps[0] and 'before-apply' in snaps[1], snaps
+        with zipfile.ZipFile(snaps[0]) as z:
+            got = {n.replace(chr(92), '/'): z.read(n) for n in z.namelist()}
+        assert got == {'Config.ini': b'c', **{f'76561190000000000/{f}': b for f, b in files.items()}}, got.keys()
+        for i in range(M.KEEP_SAVE_BACKUPS + 3): mm.backup_saves(f't{i}')
+        assert len(mm.save_snapshots()) == M.KEEP_SAVE_BACKUPS
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def modmgr_edit_steps_build_from_original():
+    # F2: ops with "edit" build the result from the player's own original (no game bytes in the mod):
+    # archive texture (hsv + masked fill), loose texture (multiply + overlay), sound (gain + lowpass + mix).
+    # The installed result == the edit steps applied to the original (texture: after BC re-encode; sound: exact PCM).
+    import json, shutil, tempfile, mtarchive, phyretex, wwbank, wwpatch
+    import site; sys.path.append(site.getusersitepackages())
+    import numpy as np
+    from PIL import Image
+    from smb4.modmgr import Manager, parse_index
+    from smb4 import edits as E
+    need_game()
+    try:
+        E.find_vgmstream()
+    except E.EditError:
+        raise Skip('vgmstream not found (ext/vgmstream/bin or SMB4_VGMSTREAM)')
+    A = os.path.join(smb4.GAME, 'D3D12', 'assets')
+    maps = 'characters/baseball/Props/maps/'
+    idx = 'StaticAssetsStadiumShared.mt.index'
+    loose = maps + 'Bat_HandleTape_01_ALB.png.mt.stream'
+    bank_rel, media = 'audio/wwise/sb_sfx_foley.bnk', 75067524
+    tmp = tempfile.mkdtemp(prefix='smb4mm_edit_')
+    try:
+        fake = os.path.join(tmp, 'assets')
+        for rel in [idx] + parse_index(open(os.path.join(A, idx), 'rb').read()) + [loose, bank_rel]:
+            os.makedirs(os.path.dirname(os.path.join(fake, rel)), exist_ok=True)
+            shutil.copyfile(os.path.join(A, rel), os.path.join(fake, rel))
+
+        def tex(name):
+            blob = mtarchive.inflate_archive('StaticAssetsStadiumShared', fake)
+            (o, n), = [(o, n) for o, n, nm in mtarchive.clusters(blob) if nm.endswith(name)]
+            return phyretex.parse(blob[o:o + n])
+
+        def tape():
+            return phyretex.parse(phyretex.inflate(open(os.path.join(fake, loose), 'rb').read()))
+
+        im0 = phyretex.to_image(tex('/Bat_Wood_ALB.png'))
+        tim0 = phyretex.to_image(tape())
+        m = os.path.join(tmp, 'edit-test')
+        os.makedirs(m)
+        w, h = im0.size
+        mask = np.zeros((h, w), np.uint8)
+        mask[:, : w // 2] = 255
+        Image.fromarray(mask, 'L').save(os.path.join(m, 'left.png'))
+        ov = np.zeros((tim0.size[1], tim0.size[0], 4), np.uint8)
+        ov[:8, :, :] = (0, 255, 0, 255)
+        Image.fromarray(ov, 'RGBA').save(os.path.join(m, 'stripe.png'))
+        sr = 48000
+        tt = np.arange(int(0.1 * sr)) / sr
+        E.write_wav(os.path.join(m, 'ping.wav'), (0.3 * np.sin(2 * np.pi * 1600 * tt))[:, None].astype(np.float32), sr)
+        steps_alb = [{'hsv': {'h': 30, 's': 1.5, 'v': 1.1}}, {'fill': [255, 0, 255], 'mask': 'left.png'}]
+        steps_tape = [{'multiply': [255, 128, 0]}, {'overlay': 'stripe.png'}]
+        steps_snd = [{'gain_db': -6}, {'lowpass': 3000}, {'mix': 'ping.wav', 'gain_db': -3, 'at': 0.01}]
+        json.dump({'id': 'edit-test', 'name': 'edit test', 'version': '0', 'format': 1, 'ops': [
+            {'op': 'texture', 'archive': 'StaticAssetsStadiumShared', 'asset': 'assets/' + maps + 'Bat_Wood_ALB.png',
+             'edit': steps_alb},
+            {'op': 'loose', 'path': loose, 'edit': steps_tape},
+            {'op': 'wwise', 'bank': bank_rel, 'media': media, 'edit': steps_snd}]}, open(os.path.join(m, 'mod.json'), 'w'))
+        mm = Manager(home=os.path.join(tmp, 'home'), assets=fake, check_running=False, on_log=lambda s: None)
+        mm.add(m)
+        mm.enable('edit-test')
+        mm.apply()
+
+        def diff(got, want):   # mean abs channel difference (BC re-encode adds a little)
+            a = np.asarray(got.convert('RGBA'), np.float32)
+            b = np.asarray(want.convert('RGBA'), np.float32)
+            return float(np.abs(a - b).mean())
+
+        got = phyretex.to_image(tex('/Bat_Wood_ALB.png'))
+        want = E.apply_texture(im0, steps_alb, m)
+        assert diff(got, want) < 4 and diff(got, im0) > 20, (diff(got, want), diff(got, im0))
+        tgot, twant = phyretex.to_image(tape()), E.apply_texture(tim0, steps_tape, m)
+        assert diff(tgot, twant) < 4 and diff(tgot, tim0) > 5, (diff(tgot, twant), diff(tgot, tim0))
+        print(f'    texture error vs expected: archive {diff(got, want):.2f}, loose {diff(tgot, twant):.2f} (0-255)')
+        b0 = wwbank.parse(open(os.path.join(A, bank_rel), 'rb').read())
+        x, xsr = E.decode_wem(wwbank.media(b0, media))
+        y = E.apply_audio(x, xsr, steps_snd, m)
+        exp = os.path.join(tmp, 'exp.wav')
+        E.write_wav(exp, y, xsr)
+        b1 = wwbank.parse(open(os.path.join(fake, bank_rel), 'rb').read())
+        assert wwbank.media(b1, media) == wwpatch.pcm_wem(exp)
+        assert len(y) >= len(x)
+        mm.restore()
+        for rel in (loose, bank_rel, idx):
+            assert open(os.path.join(fake, rel), 'rb').read() == open(os.path.join(A, rel), 'rb').read(), rel
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def modjson_format_and_source_rules():
+    # F2: "format" (missing = 1, higher than smb4mm knows = refused); texture/loose/wwise need exactly one of
+    # png|edit / wav|edit; edit steps are validated and their files must be in the mod.
+    import json, tempfile, shutil
+    from smb4 import modmgr as M
+    tmp = tempfile.mkdtemp()
+    try:
+        open(os.path.join(tmp, 'a.png'), 'wb').write(b'x')
+
+        def chk(mod):
+            json.dump(dict({'id': 't', 'name': 't', 'version': '0'}, **mod), open(os.path.join(tmp, 'mod.json'), 'w'))
+            try:
+                M.load_mod(tmp)
+                return 'ok'
+            except M.ModError as e:
+                return str(e)
+
+        tex = {'op': 'loose', 'path': 'x/y.png.mt.stream'}
+        assert chk({'ops': [dict(tex, png='a.png')]}) == 'ok'
+        assert chk({'format': 1, 'ops': [dict(tex, edit=[{'fill': [1, 2, 3]}])]}) == 'ok'
+        assert 'newer smb4mm' in chk({'format': M.FORMAT + 1, 'ops': []})
+        assert 'exactly one' in chk({'ops': [tex]})
+        assert 'exactly one' in chk({'ops': [dict(tex, png='a.png', edit=[{'fill': [1, 2, 3]}])]})
+        assert 'file not in mod' in chk({'ops': [dict(tex, edit=[{'overlay': 'missing.png'}])]})
+        assert 'bad value' in chk({'ops': [dict(tex, edit=[{'hsv': {'q': 1}}])]})
+        assert 'exactly one' in chk({'ops': [{'op': 'wwise', 'bank': 'audio/wwise/x.bnk', 'media': 1}]})
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def modcheck_shareability():
+    # F2: smb4mm check. A clean package (own overlay art via edit steps, own synthetic sound, a blank mask over a
+    # mostly-empty original, README) is SHAREABLE; a bad one is refused for each reason: game texture copied as PNG,
+    # the original sound shipped as WAV, a Phyre cluster file, a disallowed file type, a user path + Steam ID.
+    import json, shutil, tempfile, zlib, mtarchive, phyretex, wwbank
+    import site; sys.path.append(site.getusersitepackages())
+    import numpy as np
+    from PIL import Image
+    from smb4.modmgr import Manager
+    from smb4 import edits as E, modcheck as C
+    need_game()
+    try:
+        E.find_vgmstream()
+    except E.EditError:
+        raise Skip('vgmstream not found')
+    maps = 'characters/baseball/Props/maps/'
+    loose = maps + 'Bat_HandleTape_01_ALB.png.mt.stream'
+    brand = maps + 'Bat_Branding_Chumpton_MSK.png.mt.stream'
+    bank, media = 'audio/wwise/sb_sfx_foley.bnk', 75067524
+    mm = Manager(check_running=False, on_log=lambda s: None, saves=False)
+    tape = phyretex.to_image(phyretex.parse(phyretex.inflate(mm.original_readonly(loose))))
+    bimg = phyretex.to_image(phyretex.parse(phyretex.inflate(mm.original_readonly(brand))))
+    x, sr = E.decode_wem(wwbank.media(wwbank.parse(mm.original_readonly(bank)), media))
+    tmp = tempfile.mkdtemp(prefix='smb4_check_')
+    try:
+        good, bad = os.path.join(tmp, 'good'), os.path.join(tmp, 'bad')
+        os.makedirs(good); os.makedirs(bad)
+        ov = np.zeros((tape.size[1], tape.size[0], 4), np.uint8); ov[:6] = (255, 0, 0, 255)
+        Image.fromarray(ov, 'RGBA').save(os.path.join(good, 'stripe.png'))
+        Image.new(bimg.mode, bimg.size, 0).save(os.path.join(good, 'blank.png'))
+        t = np.arange(int(0.2 * sr)) / sr
+        E.write_wav(os.path.join(good, 'ping.wav'), (0.3 * np.sin(2 * np.pi * 1500 * t))[:, None].astype(np.float32), sr)
+        open(os.path.join(good, 'README.md'), 'w').write('My mod. Contact: me@example.com\n')
+        json.dump({'id': 'good', 'name': 'good', 'version': '1', 'format': 1, 'ops': [
+            {'op': 'loose', 'path': loose, 'edit': [{'overlay': 'stripe.png'}]},
+            {'op': 'loose', 'path': brand, 'png': 'blank.png'},
+            {'op': 'wwise', 'bank': bank, 'media': media, 'wav': 'ping.wav'}]}, open(os.path.join(good, 'mod.json'), 'w'))
+        r = C.check(good, mm)
+        assert r.shareable, r.lines()
+        assert any('e-mail' in w for w in r.warnings)
+        tape.save(os.path.join(bad, 'copy.png'))
+        E.write_wav(os.path.join(bad, 'orig.wav'), x, sr)
+        open(os.path.join(bad, 'stolen.phyre'), 'wb').write(b'RYHP' + bytes(60))
+        open(os.path.join(bad, 'tool.exe'), 'wb').write(b'MZ')
+        json.dump({'id': 'bad', 'name': 'bad', 'version': '1',
+                   'description': 'made in C:\\\\Users\\\\Someone\\\\mods by 76561190000000000', 'ops': [
+                       {'op': 'loose', 'path': loose, 'png': 'copy.png'},
+                       {'op': 'wwise', 'bank': bank, 'media': media, 'wav': 'orig.wav'}]},
+                  open(os.path.join(bad, 'mod.json'), 'w'))
+        r = C.check(bad, mm)
+        e = '\n'.join(r.errors)
+        assert not r.shareable
+        for want in ("identical to the game's own texture", "contains the game's own sound", 'Phyre cluster',
+                     'file type .exe', 'Windows user folder', 'Steam ID'):
+            assert want in e, (want, r.errors)
+        r = C.check(good, None)
+        assert r.shareable and any('game not checked' in w for w in r.warnings)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def fence_edit_matches_proven_motor_yard():
+    # F3: smb4.stadium (generic, numpy) at scale 0.7 reproduces the in-game-proven Motor Yard edit (2026-11-25):
+    # visible wall byte-identical; physics identical except P_WallAd (the ad panel now moves with its wall).
+    import site; sys.path.append(site.getusersitepackages())
+    import numpy as np
+    from smb4 import stadium as S
+    p = open(lab('lab/stadium/geo/phys05.phyre'), 'rb').read()
+    v = open(lab('lab/stadium/fence/vis05.phyre'), 'rb').read()
+    if not os.path.exists(os.path.join(ROOT, 'lab/stadium/fence/out/vis05_mod.phyre')):
+        raise Skip("needs the 2026-11-25 in-game reference edit (author's lab only)")
+    ref_v = open(lab('lab/stadium/fence/out/vis05_mod.phyre'), 'rb').read()
+    ref_p = open(lab('lab/stadium/fence/out/phys05_mod.phyre'), 'rb').read()
+    r = S.edit_park(p, None, v, {'scale': 0.7})
+    assert r['vis'] == ref_v and r['vis_vertices'] == 9074
+    assert r['shapes'] == ['P_Homerun', 'P_RightFoulPole', 'P_LeftFoulPole', 'P_FieldWallPadded02',
+                           'P_FieldWallPadded03', 'P_FieldWallPadded04', 'P_WallAd'], r['shapes']
+    a, b = np.frombuffer(r['phys'], '<f4', len(p) // 4), np.frombuffer(ref_p, '<f4', len(p) // 4)
+    assert (a != b).sum() == 10          # P_WallAd: 5 vertices x (x, y)
+    assert {k: round(x) for k, x in r['before'].items()} == {'right': 350, 'center': 405, 'left': 349}
+    assert {k: round(x) for k, x in r['after'].items()} == {'right': 245, 'center': 283, 'left': 245}
+    assert 0.75 <= S.coverage(r['vis_after']) <= 0.8
+
+@test
+def modmgr_fence_op():
+    # F3: smb4mm "fence" op on a copy of Stadium05: distances_ft lands within 1.5 ft at the three anchors, the
+    # physics duplicate gets the same edit, the visible wall moves, restore = original bytes.
+    import json, shutil, tempfile, mtarchive, phyrephys
+    import site; sys.path.append(site.getusersitepackages())
+    from smb4.modmgr import Manager, parse_index
+    from smb4 import stadium as S
+    need_game()
+    A = os.path.join(smb4.GAME, 'D3D12', 'assets')
+    idx = 'Stadium05.mt.index'
+    tmp = tempfile.mkdtemp(prefix='smb4mm_fence_')
+    try:
+        fake = os.path.join(tmp, 'assets'); os.makedirs(fake)
+        for rel in [idx] + parse_index(open(os.path.join(A, idx), 'rb').read()):
+            shutil.copyfile(os.path.join(A, rel), os.path.join(fake, rel))
+        before = {f: open(os.path.join(fake, f), 'rb').read() for f in os.listdir(fake)}
+        m = os.path.join(tmp, 'fence-test'); os.makedirs(m)
+        want = {'left': 330, 'center': 395, 'right': 330}
+        json.dump({'id': 'fence-test', 'name': 'fence test', 'version': '0', 'format': 1,
+                   'ops': [{'op': 'fence', 'stadium': 'Stadium05', 'distances_ft': want}]},
+                  open(os.path.join(m, 'mod.json'), 'w'))
+        log = []
+        mm = Manager(home=os.path.join(tmp, 'home'), assets=fake, check_running=False, on_log=log.append)
+        mm.add(m); mm.enable('fence-test'); mm.apply()
+        blob = mtarchive.inflate_archive('Stadium05', fake)
+        where = {nm: (o, n) for o, n, nm in mtarchive.clusters(blob)}
+        ph, du, vi = S.cluster_names('Stadium05', list(where))
+        g = lambda k: blob[where[k][0]: where[k][0] + where[k][1]]
+        got = S.distances_ft(S.profile(phyrephys.parse(g(ph))))
+        assert all(abs(got[k] - want[k]) < 1.5 for k in want), got
+        assert S.distances_ft(S.profile(phyrephys.parse(g(du)))) == got
+        assert g(vi) != open(lab('lab/stadium/fence/vis05.phyre'), 'rb').read() if os.path.exists(
+            os.path.join(ROOT, 'lab/stadium/fence/vis05.phyre')) else True
+        assert any('fence L/C/R' in s for s in log), log
+        mm.restore()
+        after = {f: open(os.path.join(fake, f), 'rb').read() for f in os.listdir(fake)}
+        assert after == before
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def modmgr_logo_slot_op():
+    # F3: "logo_slot" = the proven logoimport route (2026-11-24) as an op: trim, fit, centre, flip, encode into
+    # CreatorLogosNNN. Installed pixels == logoimport's pipeline for the same PNG; upside down as stored; restore exact.
+    import json, shutil, tempfile, mtarchive, phyretex
+    import site; sys.path.append(site.getusersitepackages())
+    import numpy as np
+    from PIL import Image
+    from smb4.modmgr import Manager, parse_index, fit_logo, logo_slot_asset
+    need_game()
+    A = os.path.join(smb4.GAME, 'D3D12', 'assets')
+    idx = 'FrontEndShared.mt.index'
+    tmp = tempfile.mkdtemp(prefix='smb4mm_logoslot_')
+    try:
+        fake = os.path.join(tmp, 'assets'); os.makedirs(fake)
+        for rel in [idx] + parse_index(open(os.path.join(A, idx), 'rb').read()):
+            shutil.copyfile(os.path.join(A, rel), os.path.join(fake, rel))
+        before = {f: open(os.path.join(fake, f), 'rb').read() for f in os.listdir(fake)}
+        m = os.path.join(tmp, 'logo-slot-test'); os.makedirs(m)
+        art = np.zeros((300, 200, 4), np.uint8); art[:150] = (255, 0, 0, 255); art[150:] = (0, 0, 255, 255)
+        Image.fromarray(art, 'RGBA').save(os.path.join(m, 'logo.png'))      # red on top, blue below
+        json.dump({'id': 'logo-slot-test', 'name': 't', 'version': '0', 'format': 1,
+                   'ops': [{'op': 'logo_slot', 'slot': 3, 'png': 'logo.png'}]}, open(os.path.join(m, 'mod.json'), 'w'))
+        mm = Manager(home=os.path.join(tmp, 'home'), assets=fake, check_running=False, on_log=lambda s: None)
+        mm.add(m); mm.enable('logo-slot-test'); mm.apply()
+        blob = mtarchive.inflate_archive('FrontEndShared', fake)
+        (o, n), = [(o, n) for o, n, nm in mtarchive.clusters(blob) if nm == logo_slot_asset(3)]
+        t = phyretex.parse(blob[o:o + n])
+        assert t['pixels'] == phyretex.from_image(t, fit_logo(os.path.join(m, 'logo.png'), t['width'], t['height']))
+        img = np.asarray(phyretex.to_image(t).convert('RGBA'))
+        h, w = img.shape[:2]
+        top, bottom = img[h // 4, w // 2], img[3 * h // 4, w // 2]
+        assert top[2] > 200 and top[0] < 50 and bottom[0] > 200 and bottom[2] < 50, (top, bottom)  # stored flipped
+        assert img[h // 2, 2, 3] < 10                                                               # padded sides
+        mm.restore()
+        assert {f: open(os.path.join(fake, f), 'rb').read() for f in os.listdir(fake)} == before
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def asset_catalog_and_export():
+    # F4: smb4assets scan (partial, fast) lists each moddable thing with its op; export writes the originals + ops
+    # that load as a valid mod.json; smb4mm check refuses the exported originals (reference only, never ship them).
+    import json, shutil, tempfile
+    import smb4assets as SA
+    from smb4 import modcheck as C, edits as E
+    from smb4.modmgr import Manager, load_mod
+    need_game()
+    try:
+        E.find_vgmstream()
+    except E.EditError:
+        raise Skip('vgmstream not found')
+    rows = SA.scan(only=r'^StaticAssetsStadiumShared$|Props/maps/Bat_HandleTape_01_ALB|sb_sfx_foley|localization|parks|logo',
+                   say=lambda s: None)
+    by = lambda pred: [r for r in rows if pred(r)]
+    alb = by(lambda r: r['asset'].endswith('/Bat_Wood_ALB.png'))
+    assert len(alb) == 1 and alb[0]['op'] == 'texture' and alb[0]['container'] == 'StaticAssetsStadiumShared'
+    assert alb[0]['detail'].startswith('BC'), alb[0]
+    tape = by(lambda r: r['asset'].endswith('Bat_HandleTape_01_ALB.png.mt.stream'))
+    assert len(tape) == 1 and tape[0]['op'] == 'loose'
+    snd = by(lambda r: r['op'] == 'wwise' and r['asset'] == '75067524')
+    assert len(snd) == 1 and snd[0]['container'] == 'audio/wwise/sb_sfx_foley.bnk'
+    txt = by(lambda r: r['asset'] == 'StadiumNames/Stadium05')
+    assert len(txt) == 1 and txt[0]['detail'] == 'Motor Yard' and txt[0]['op'] == 'strings'
+    assert len(by(lambda r: r['kind'] == 'park')) == 23 and len(by(lambda r: r['kind'] == 'logo slot')) == 13
+    assert all(r['op'] in ('', 'texture', 'loose', 'wwise', 'strings', 'fence', 'logo_slot') for r in rows)
+    tmp = tempfile.mkdtemp(prefix='smb4_assets_')
+    try:
+        cat = os.path.join(tmp, 'cat.csv')
+        SA.write_catalog(rows, cat)
+        assert len(SA.read_catalog(cat)) == len(rows)
+        pick = alb + tape + snd + txt + by(lambda r: r['kind'] == 'logo slot')[:1] + by(lambda r: r['asset'] == 'Stadium01')
+        out = os.path.join(tmp, 'export')
+        snips = SA.export(pick, out, say=lambda s: None)
+        assert len(snips) == 6 and os.path.exists(os.path.join(out, 'mod_snippets.json'))
+        for f in ('Bat_Wood_ALB.png', 'Bat_HandleTape_01_ALB.png', '75067524.wav', 'text.json'):
+            assert os.path.exists(os.path.join(out, f)), f
+        json.dump({'id': 'from-export', 'name': 'x', 'version': '0', 'format': 1, 'ops': snips},
+                  open(os.path.join(out, 'mod.json'), 'w'))
+        load_mod(out)                                     # the snippets are valid ops as they stand
+        rep = C.check(out, Manager(check_running=False, on_log=lambda s: None, saves=False))
+        e = '\n'.join(rep.errors)
+        assert not rep.shareable and "identical to the game's own texture" in e and "own sound" in e, rep.lines()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def modmgr_stream_op():
+    # F3b: "stream" op replaces a streamed sound (loose <id>.wem) with PCM and points every bank source that streams
+    # it at PCM (Sound and MusicTrack). Music tracks keep the original length. Only those 4-byte plugin ids change in
+    # the banks; restore = original bytes. ids: 650896689 = title UI tick (sb_sfx_ui Sound), 221634016 = main menu
+    # music (sb_music MusicTrack), both seen opening in the C1 add-on log.
+    import json, shutil, tempfile, wwbank, wwpatch
+    import site; sys.path.append(site.getusersitepackages())
+    import numpy as np
+    from smb4.modmgr import Manager
+    from smb4 import edits as E
+    need_game()
+    try:
+        E.find_vgmstream()
+    except E.EditError:
+        raise Skip('vgmstream not found')
+    A = os.path.join(smb4.GAME, 'D3D12', 'assets')
+    tick, music = 650896689, 221634016
+    rels = ['audio/wwise/sb_sfx_ui.bnk', 'audio/wwise/sb_music.bnk', f'audio/wwise/{tick}.wem', f'audio/wwise/{music}.wem']
+    tmp = tempfile.mkdtemp(prefix='smb4mm_stream_')
+    try:
+        fake = os.path.join(tmp, 'assets')
+        os.makedirs(os.path.join(fake, 'audio', 'wwise'))
+        for r in rels:
+            shutil.copyfile(os.path.join(A, r), os.path.join(fake, r))
+        before = {r: open(os.path.join(fake, r), 'rb').read() for r in rels}
+        m = os.path.join(tmp, 'stream-test'); os.makedirs(m)
+        sr = 48000
+        t = np.arange(int(0.5 * sr)) / sr
+        E.write_wav(os.path.join(m, 'tone2k.wav'), (0.4 * np.sin(2 * np.pi * 2000 * t))[:, None].astype(np.float32), sr)
+        E.write_wav(os.path.join(m, 'tone1k.wav'), (0.4 * np.sin(2 * np.pi * 1000 * t))[:, None].astype(np.float32), sr)
+        json.dump({'id': 'stream-test', 'name': 't', 'version': '0', 'format': 1, 'ops': [
+            {'op': 'stream', 'media': tick, 'wav': 'tone2k.wav'},
+            {'op': 'stream', 'media': music, 'wav': 'tone1k.wav'}]}, open(os.path.join(m, 'mod.json'), 'w'))
+        log = []
+        mm = Manager(home=os.path.join(tmp, 'home'), assets=fake, check_running=False, on_log=log.append)
+        refs = mm.stream_refs()
+        assert {b for b, _, _ in refs[tick]} == {'audio/wwise/sb_sfx_ui.bnk'} and any(ty == 11 for _, ty, _ in refs[music])
+        mm.add(m); mm.enable('stream-test'); mm.apply()
+        assert any('music track: fitted' in s for s in log), log
+        x0, sr0 = E.decode_wem(before[f'audio/wwise/{music}.wem'])
+        x1, sr1 = E.decode_wem(open(os.path.join(fake, f'audio/wwise/{music}.wem'), 'rb').read())
+        assert (len(x1), sr1, x1.shape[1]) == (len(x0), sr0, x0.shape[1])            # same length as the original
+        spec = np.abs(np.fft.rfft(x1[: sr1 // 4, 0]))
+        assert abs(np.argmax(spec) * sr1 / (2 * (len(spec) - 1)) - 1000) < 10       # our 1 kHz tone, then silence
+        assert np.abs(x1[sr1:, :]).max() < 1e-3
+        y, ysr = E.decode_wem(open(os.path.join(fake, f'audio/wwise/{tick}.wem'), 'rb').read())
+        spec = np.abs(np.fft.rfft(y[:, 0]))
+        assert abs(np.argmax(spec) * ysr / (2 * (len(spec) - 1)) - 2000) < 10 and abs(len(y) / ysr - 0.5) < 0.01
+        for r in rels[:2]:
+            new = open(os.path.join(fake, r), 'rb').read()
+            assert len(new) == len(before[r])
+            diff = np.flatnonzero(np.frombuffer(new, np.uint8) != np.frombuffer(before[r], np.uint8))
+            srcs = {so: sid for ty, so, plug, st, sid in wwpatch.stream_sources(wwbank.parse(before[r]))}
+            assert diff.size and all(any(so <= d < so + 4 and srcs[so] in (tick, music) for so in srcs) for d in diff), r
+        mm.restore()
+        assert {r: open(os.path.join(fake, r), 'rb').read() for r in rels} == before
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def example_mods_check_and_build():
+    # F5: the example mods and the template are SHAREABLE and build against the real install into a temp folder
+    # (game untouched): bat-stripes darkens 8 of 16 bands of the bat wood; short-porch puts Apple Field's right-field
+    # line at 314 ft (left/center unchanged) and renames the park.
+    import shutil, tempfile, mtarchive, phyretex, phyrephys
+    import site; sys.path.append(site.getusersitepackages())
+    import numpy as np
+    from smb4.modmgr import Manager, parse_index
+    from smb4 import modcheck as C, stadium as S, clusterwrite as W, localization as L, edits as E
+    need_game()
+    try:
+        E.find_vgmstream()
+    except E.EditError:
+        raise Skip('vgmstream not found')
+    ex = os.path.join(ROOT, 'mods', 'examples')
+    tmp = tempfile.mkdtemp(prefix='smb4_examples_')
+    try:
+        mm = Manager(home=os.path.join(tmp, 'home'), check_running=False, on_log=lambda s: None, saves=False)
+        for d in ('bat-stripes', 'short-porch', '../template'):
+            r = C.check(os.path.join(ex, d), mm)
+            assert r.shareable, (d, r.lines())
+            mm.add(os.path.join(ex, d))
+        mm.enable('bat-stripes'); mm.enable('short-porch')
+        out = os.path.join(tmp, 'out')
+        files, added = mm.apply(out_dir=out)
+        A = mm.assets
+        # bat: rebuild the archive view from the original chunks + our new index/chunks
+        names = parse_index(files['StaticAssetsStadiumShared.mt.index'])
+        raws = [added[n] if n in added else open(os.path.join(A, n), 'rb').read() for n in names]
+        import zlib
+        dz = zlib.decompressobj(-15)
+        blob = b''.join(dz.decompress(x) for x in raws) + dz.flush()
+        (o, n), = [(o, n) for o, n, nm in mtarchive.clusters(blob) if nm.endswith('/Bat_Wood_ALB.png')]
+        img = np.asarray(phyretex.to_image(phyretex.parse(blob[o:o + n])).convert('L'), np.float32)
+        orig_blob = mtarchive.inflate_archive('StaticAssetsStadiumShared', A)
+        (o, n), = [(o, n) for o, n, nm in mtarchive.clusters(orig_blob) if nm.endswith('/Bat_Wood_ALB.png')]
+        img0 = np.asarray(phyretex.to_image(phyretex.parse(orig_blob[o:o + n])).convert('L'), np.float32)
+        band = [float((img[b * 64 + 8: b * 64 + 56] / np.maximum(img0[b * 64 + 8: b * 64 + 56], 1)).mean())
+                for b in range(16)]                       # stripes.png: 64-px bands, odd ones white = darkened
+        assert all(0.25 < band[b] < 0.45 for b in range(1, 16, 2)) and all(0.95 < band[b] < 1.05 for b in range(0, 16, 2)), band
+        assert 'audio/wwise/sb_sfx_foley.bnk' in files
+        # park: Stadium01 physics in the new archive
+        names = parse_index(files['Stadium01.mt.index'])
+        raws = [added[n] if n in added else open(os.path.join(A, n), 'rb').read() for n in names]
+        dz = zlib.decompressobj(-15)
+        blob = b''.join(dz.decompress(x) for x in raws) + dz.flush()
+        where = {nm: (o, n) for o, n, nm in mtarchive.clusters(blob)}
+        ph, _, _ = S.cluster_names('Stadium01', list(where))
+        o, n = where[ph]
+        d = S.distances_ft(S.profile(phyrephys.parse(blob[o:o + n])))
+        assert abs(d['right'] - 314) < 1 and abs(d['left'] - 338) < 1.5 and abs(d['center'] - 417) < 1.5, d
+        s, _ = L.strings(W.decode(L.inflate(files['localization/localization.en-US.mt'])))
+        assert s['StadiumNames/Stadium01'] == 'Apple Field (Short Porch)'
+        assert not os.path.exists(os.path.join(A, '..', '..', 'smb4mm_tmp'))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test
+def mod_manager_polish_offline():
+    # D4/E1: --help works anywhere, a mod.json typo gives a plain message (no traceback), a BOM is accepted,
+    # the icon builds (all sizes), and the GUI's "installed" check counts only files smb4mm wrote.
+    import subprocess, tempfile, shutil, json as _j
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    mm = os.path.join(ROOT, 'tools', 'smb4mm.py')
+    r = subprocess.run([sys.executable, '-I', mm, 'check', '--help'], capture_output=True, text=True)
+    assert r.returncode == 0 and 'Usage' in r.stdout, r.stdout + r.stderr
+    d = tempfile.mkdtemp(prefix='smb4_polish_')
+    try:
+        bad = os.path.join(d, 'bad'); os.makedirs(bad)
+        open(os.path.join(bad, 'mod.json'), 'w').write('{"id": "bad", "ops": [1,],}')
+        r = subprocess.run([sys.executable, '-I', mm, 'check', bad], capture_output=True, text=True)
+        assert r.returncode == 1 and 'not valid JSON' in r.stdout and 'line 1' in r.stdout, r.stdout + r.stderr
+        assert 'Traceback' not in r.stdout + r.stderr
+        from smb4.modmgr import load_mod
+        bom = os.path.join(d, 'bom'); os.makedirs(bom)
+        open(os.path.join(bom, 'mod.json'), 'wb').write(bytes([0xEF, 0xBB, 0xBF]) + _j.dumps(
+            {"id": "bom", "name": "b", "version": "1", "ops": []}).encode())
+        assert load_mod(bom)['id'] == 'bom'
+        from smb4.icon import write_ico
+        from PIL import Image
+        ico = write_ico(os.path.join(d, 'i.ico'))
+        assert (256, 256) in Image.open(ico).info['sizes'] and (16, 16) in Image.open(ico).info['sizes']
+        import smb4mm_gui as G
+
+        class FakeMM:
+            def status(self):
+                return [('a', 'modded'), ('b', 'original'), ('c', 'CHANGED BY GAME'), ('d', 'added')]
+
+            def extras(self):
+                return []
+        assert G.installed(FakeMM()) == (['a', 'd'], [])
+        tgt, args = G.restore_shortcut_cmd()
+        assert '--restore' in args and os.path.isfile(tgt)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+
+if __name__ == '__main__':
+    pat = sys.argv[1] if len(sys.argv) > 1 else ''
+    ok = bad = skip = 0
+    for t in TESTS:
+        if pat not in t.__name__: continue
+        t0 = time.time()
+        try:
+            t(); ok += 1; print(f'PASS {t.__name__} ({time.time() - t0:.1f}s)')
+        except Skip as e:
+            skip += 1; print(f'SKIP {t.__name__}: {e}')
+        except Exception as e:
+            bad += 1; print(f'FAIL {t.__name__}: {e!r}'); traceback.print_exc(limit=1)
+    print(f'{ok} passed, {bad} failed' + (f', {skip} skipped' if skip else '')); sys.exit(1 if bad else 0)

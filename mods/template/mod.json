@@ -1,0 +1,12 @@
+{
+ "id": "my-mod",
+ "name": "My mod",
+ "version": "0.1.0",
+ "format": 1,
+ "author": "your name",
+ "description": "One sentence a player sees in the mod manager.",
+ "ops": [
+  {"op": "texture", "archive": "StaticAssetsStadiumShared",
+   "asset": "assets/characters/baseball/Props/maps/Bat_Wood_ALB.png", "png": "textures/my_bat.png"}
+ ]
+}

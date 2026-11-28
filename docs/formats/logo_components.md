@@ -1,0 +1,42 @@
+# Logo components (`TeamLogoComponents.agx`, FrontEndShared) 🔬
+
+Decoded 2026-11-26 (B3 offline). Code: `tools/smb4/logoagx.py`; smb4mm op `logo` (see `../workflow/mod_manager.md`).
+
+## Instance lists
+| # | Class | Count | Packed | Fields |
+|---|---|---|---|---|
+| 0 | LogoComponent | 452 | 10 B | u32 entry count @0, entries ptr @4, name ptr @5, u32 mType @6 |
+| 1 | LogoComponentEntry | 817 | 20 B | texture ptr @0, explicit tint 4 floats @1, team-tint ptr @17, u8 has-explicit-tint @18, u8 has-team-tint @19 |
+| 2 | LogoComponentSet | 1 | | `mComponents`: `Phyre::PArray<Metalhead::Gui::LogoComponent,8>` of pointers, count u32 @0 |
+| 4 | PAssetReferenceImport | 817 | | `m_id` = texture asset path |
+
+- Raw source offsets equal packed offsets; each pointer is 1 byte in the packed object.
+- **mType:** 0 Mascot (142), 1 Prop (64), 2 Shape (233), 3 Creator (13). Not alphabetical; the set lists components
+  in object order.
+- **Texture link:** the entry's texture pointer is a user fixup of typeId 16 (= PAssetReferenceImport) with 2 data
+  bytes = **big-endian u16 import index** (one per entry, a permutation of 0..816). User fixups 817..819 (typeId 18)
+  are class-name strings.
+- **Team tint:** counted IString without NUL (`TeamColor1` ×452, `TeamColor3` ×159), only when has-team-tint = 1.
+  206 entries have both tint flags 0 (outline layers).
+- Pointer arrays take no bytes in the array area (every pointer-array fixup offset is 0, all lab clusters).
+- **Textures:** each logo texture is its own small cluster in FrontEndShared (PAssetReference ×2, PString,
+  PTexture2D, then GPU pixels); the asset path appears in 4 strings. CreatorLogos001 = 512² BC7_SRGB, 10 mips, stored
+  vertically flipped. Nothing outside FrontEndShared names logo assets (imports resolve within the archive ❓).
+- Saves reference a component by `t_team_logos.logoComponentName`.
+
+## Localization keys (`localization.<lang>.mt`) 🔬
+- LocalizationDatabase (1 object, 5 B): u32 m_count @0 + by-value PArray pointer @4 (pointer fixup → first
+  LocalizedKeyValue, array_index = count). The only entry count. en-US and ja-JP: 7,364 entries, identical key sets.
+- LocalizedKeyValue (6 B): u32 hashedKey = FNV-1a 32 (basis 0x811c9dc5, prime 0x01000193) of the key's UTF-8 bytes
+  (7,364/7,364 in both files), then 2 pointer-slot bytes (always 0); key = array fixup source 4, value = source 5
+  (member_flag 1). The list is strictly ascending by hash (no collisions). `strings.mt` in the same folder is empty
+  (0 B). Code: `localization.add_key` (test `localization_add_key`).
+
+## In game (B3, 2026-11-26)
+- ✅ Appended components appear at the end of their picker category with their art; a texture cluster appended to
+  FrontEndShared is registered and drawn. All existing logos stay intact.
+- ✅ **Hovering an appended component crashes the game** (0xc000001d at a fixed offset). Cause: the exe file holds a
+  built-in list of component text keys with exactly the vanilla counts (see `../limits.md`); labels are taken from it
+  by position (vanilla 'Baloon' → 'Balloon', 'Radio ' → 'Bubbles 2'). Not a missing-text problem: those two have no
+  key under their own name and hover fine.
+- So: **replace** components, don't add. smb4mm's `logo` op is refused unless `"research_only": true`.

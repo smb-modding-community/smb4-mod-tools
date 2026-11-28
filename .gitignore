@@ -1,0 +1,27 @@
+# Never commit game files or anything extracted from them.
+*.mt
+*.index
+*.stream
+*.phyre
+*.bnk
+*.wem
+*.sav
+*.sav.bak
+*.hash
+*.sqlite
+*.dds
+*.obj
+# Your own working files and exports
+lab/
+build/
+dist/
+ext/
+work/
+__pycache__/
+*.pyc
+smb4.local.json
+# Images and sounds: only the example mods and the template carry their own art
+*.png
+*.wav
+!mods/examples/**
+!mods/template/**

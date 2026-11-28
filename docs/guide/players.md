@@ -1,0 +1,91 @@
+# Installing SMB4 mods: a guide for players
+
+> **Reading this in VS Code?** Press **Ctrl+Shift+V** to see it formatted.
+
+This guide is for you if you just want to **use** mods other people made: new bat looks, sounds, park changes,
+logos. You won't need Python or any typing. (Want to make your own? See [first_mod.md](first_mod.md).)
+
+## Read this first
+
+- **Offline play only.** EA's terms don't allow modified game files. Playing online or ranked with mods installed
+  could put your EA account at risk. Always **restore the original files before going online** (step 5 shows how;
+  it's one click). More detail: [../terms.md](../terms.md).
+- Mods are never the game's own files. The mod manager builds each change from **your** copy of the game, keeps a
+  backup of every file it touches, and snapshots your saves first.
+- Only install mods from people you trust, the same as any download.
+
+---
+
+## 1. Get the mod manager
+
+Download **`SMB4ModManager.exe`** and put it anywhere you like (for example in a folder `SMB4 Mods` in your
+Documents). No installer: double-click it to start.
+
+Windows may show **"Windows protected your PC"** because the program isn't signed. Click **More info → Run anyway**
+if you got it from a source you trust.
+
+It finds Super Mega Baseball 4 by itself. If the top line says **NOT FOUND**, click **Change...** and pick the
+game's folder (usually `C:\Program Files (x86)\Steam\steamapps\common\Super Mega Baseball 4`).
+
+## 2. Add a mod
+
+Mods come as a **`.zip` file**. You don't need to unzip it.
+
+1. Click **Add mod (.zip)...** and pick the file. (Already unzipped? Use **Add mod folder...** and pick the folder
+   with `mod.json` in it.)
+2. The mod appears in the list. Click it to read what it does, who made it, and which game version it was made for.
+
+## 3. Turn mods on
+
+- Select a mod and click **Turn on / off** (or double-click it). A ✔ means it will be installed.
+- Several mods can be on at once. If two change the same thing, the one **lower in the list wins**. Use **Move up**
+  / **Move down** to choose.
+
+## 4. Install and play
+
+1. **Close the game.**
+2. Click **Apply changes**. The box at the bottom shows what it's doing and says **done.** when finished.
+3. The bar at the top turns **red: "MODS ARE INSTALLED"**. That's your reminder to play offline.
+4. Start the game and play offline.
+
+Where to look: bats and players show on the main menu, parks when you start a game there (Exhibition), creator
+logos in the logo editor. Sounds play where they normally would; menu sounds and music are picked at random, so you
+may need a few tries to hear a new one.
+
+## 5. Restore before playing online
+
+Any of these puts every original game file back. Your mod list is kept, so **Apply changes** reinstalls them later.
+
+- **Restore originals** button in the mod manager.
+- **Closing the mod manager** while mods are installed asks: "Restore the original files now?" Click **Yes**.
+- **One click, without opening anything:** click **Restore shortcut on desktop** once. It puts a
+  **"Restore SMB4 originals"** icon on your desktop. Double-click it before going online; it says
+  "Safe to play online" when done.
+
+When the top bar is **yellow ("Game files are original")**, you're clear to play online.
+
+---
+
+## Good to know
+
+- **Game updates:** after Super Mega Baseball 4 updates, open the mod manager and click **Apply changes** again.
+  It notices the new files, takes them as the new originals, and reinstalls your mods. A mod made for an older game
+  version usually still works; if one doesn't, the log says which.
+- **Steam "Verify integrity of game files"** also puts the original files back. That's fine; click Apply changes
+  to reinstall your mods.
+- **Your saves** are snapshotted before every Apply and Restore, in `%USERPROFILE%\SMB4 Mod Manager\save-backups\`
+  (the last 20 are kept).
+- **Removing a mod:** turn it off, click **Apply changes**, then **Remove mod**.
+- **Uninstalling the mod manager:** click **Restore originals**, close it, then delete the exe and the folder
+  `%LOCALAPPDATA%\smb4mm` (its list and file backups).
+
+## When something goes wrong
+
+| You see | What to do |
+|---|---|
+| "the game is running" | close the game first; the mod manager never changes files while it runs |
+| top line says NOT FOUND | click **Change...** and pick the game's main folder |
+| a mod looks or sounds unchanged | was the game closed when you clicked Apply? Is its ✔ on? Is another mod lower in the list changing the same thing? |
+| "the game updated some modded files" | click **Apply changes** |
+| an error box when applying | the log at the bottom says which mod and why; turn that mod off and Apply again, and tell its author |
+| something seems broken in the game | click **Restore originals**; the game is then exactly as installed |

@@ -1,0 +1,91 @@
+"""smb4mm: mod manager for Super Mega Baseball 4 (offline play only).
+
+Usage (run with `python -I`):
+  smb4mm.py list                     mods in the library, enabled ones marked with their load order
+  smb4mm.py add <folder|zip>         put a mod package in the library
+  smb4mm.py remove <id>              delete a (disabled) mod from the library
+  smb4mm.py enable <id> [...]        mark mods to install (later ones win conflicts)
+  smb4mm.py disable <id> [...]
+  smb4mm.py apply                    make the game match the enabled list (game must be closed)
+  smb4mm.py build <out_dir>          compose + verify into a folder without touching the game
+  smb4mm.py restore                  put every original file back (e.g. before online play); the enabled list is kept
+  smb4mm.py status                   game build + state of every file smb4mm manages (+ warns about add-ons)
+  smb4mm.py check <folder>           is the package valid AND shareable (no game data, no personal data)?
+  smb4mm.py saves [label|list]       snapshot the save folder now (apply/restore do this automatically)
+
+Options (before the command): --home <dir> (default %LOCALAPPDATA%\\smb4mm or SMB4MM_HOME), --assets <dir>.
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from smb4.modmgr import KEEP_SAVE_BACKUPS, Manager, ModError, load_mod  # noqa: E402
+
+
+def main(argv):
+    if not argv or any(a in ("-h", "--help", "help", "/?") for a in argv):
+        print(__doc__)
+        return
+    kw = {}
+    while argv and argv[0].startswith("--"):
+        if len(argv) < 2:
+            raise SystemExit(__doc__)
+        kw[argv[0][2:]] = argv[1]
+        argv = argv[2:]
+    if not argv:
+        raise SystemExit(__doc__)
+    cmd, args = argv[0], argv[1:]
+    mm = Manager(home=kw.get("home"), assets=kw.get("assets"))
+    if cmd == "list":
+        for mid, m in mm.library().items():
+            on = mm.state["enabled"].index(mid) + 1 if mid in mm.state["enabled"] else None
+            print(f"{'[' + str(on) + ']' if on else '[ ]':>5} {mid} {m['version']}  {m['name']}  ({len(m['ops'])} ops)")
+    elif cmd == "add" and len(args) == 1:
+        mm.add(args[0])
+    elif cmd == "remove" and len(args) == 1:
+        mm.remove(args[0])
+    elif cmd in ("enable", "disable") and args:
+        for a in args:
+            getattr(mm, cmd)(a)
+        print("enabled (load order):", ", ".join(mm.state["enabled"]) or "none", "- run 'apply' to install")
+    elif cmd == "apply" and not args:
+        mm.apply()
+    elif cmd == "build" and len(args) == 1:
+        mm.apply(out_dir=args[0])
+    elif cmd == "restore" and not args:
+        mm.restore()
+    elif cmd == "status" and not args:
+        print(f"game build {mm.build_id()} (last apply on {mm.state.get('build', 'never')})")
+        print("enabled:", ", ".join(mm.state["enabled"]) or "none")
+        rows = mm.status()
+        for rel, s in rows:
+            print(f"  {s:<16} {rel}")
+        if not rows:
+            print("  no game files changed by smb4mm")
+        for n in mm.extras():
+            print(f"  WARNING: '{n}' next to the game exe is not a game file (runtime add-on?). Remove it before "
+                  f"online play (smb4addon: python -I tools/smb4addon.py uninstall).")
+    elif cmd == "saves" and len(args) <= 1:
+        if args[:1] != ["list"]:
+            if not mm.backup_saves(args[0] if args else "manual"):
+                print("no save folder found (SMB4_SAVES)")
+        snaps = mm.save_snapshots()
+        print(f"{len(snaps)} save snapshot(s) in {mm.save_backups} (newest first, {KEEP_SAVE_BACKUPS} kept):")
+        for p in snaps[:10]:
+            print(f"  {os.path.basename(p)}  {os.path.getsize(p):,} B")
+    elif cmd == "check" and len(args) == 1:
+        from smb4 import modcheck, modmgr
+        game_ok = os.path.isdir(mm.assets) and os.path.exists(os.path.join(mm.assets, "localization"))
+        rep = modcheck.check(args[0], mm if game_ok else None)
+        print("\n".join(rep.lines()))
+        if not rep.shareable:
+            sys.exit(1)
+    else:
+        raise SystemExit(__doc__)
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except ModError as e:
+        raise SystemExit(f"error: {e}")
