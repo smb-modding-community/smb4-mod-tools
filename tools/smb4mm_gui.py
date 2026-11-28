@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from smb4 import modmgr  # noqa: E402
 from smb4.modmgr import Manager, ModError  # noqa: E402
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 TITLE = f"SMB4 Mod Manager {VERSION}"
 
 
@@ -122,7 +122,8 @@ class App:
         self.buttons = []
         for text, cmd in (("Turn on / off", self.toggle), ("Move up", lambda: self.move(-1)),
                           ("Move down", lambda: self.move(1)), (None, None), ("Add mod (.zip)...", self.add_zip),
-                          ("Add mod folder...", self.add_folder), ("Remove mod", self.remove)):
+                          ("Add mod folder...", self.add_folder), ("Remove mod", self.remove), (None, None),
+                          ("New logo mod...", self.new_logo)):
             if text is None:
                 ttk.Separator(side).pack(fill="x", pady=6)
                 continue
@@ -263,6 +264,15 @@ class App:
         mid = self.selected()
         if mid and messagebox.askyesno(TITLE, f"Remove '{mid}' from the list? (Turn it off and apply first.)"):
             self.guarded(lambda: self.manager().remove(mid))
+
+    def new_logo(self):
+        try:
+            self.manager()
+        except ModError as e:
+            messagebox.showerror(TITLE, str(e))
+            return
+        from smb4logo_gui import LogoWindow
+        LogoWindow(self)
 
     def pick_game(self):
         p = filedialog.askdirectory(title="Pick the 'Super Mega Baseball 4' folder")

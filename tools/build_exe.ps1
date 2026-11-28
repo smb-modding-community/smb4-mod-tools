@@ -41,7 +41,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --name SMB4ModMan
     --paths tools `
     --collect-submodules smb4 `
     --hidden-import smb4paths --hidden-import mtarchive --hidden-import mtpatch --hidden-import phyretex `
-    --hidden-import phyrephys --hidden-import wwpatch --hidden-import wwbank --hidden-import PIL.ImageTk `
+    --hidden-import phyrephys --hidden-import wwpatch --hidden-import wwbank --hidden-import PIL.ImageTk --hidden-import smb4logo_gui `
     --exclude-module matplotlib --exclude-module scipy --exclude-module pandas `
     --distpath dist --workpath build\pyinstaller --specpath build `
     @extra tools\smb4mm_gui.py

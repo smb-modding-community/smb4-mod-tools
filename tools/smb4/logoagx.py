@@ -206,3 +206,65 @@ def logo_edits(blob, ops, base_dirs):
             layers.append(dict(texture=asset, team_tint=layer.get('team_tint')))
         add_component(d, op['name'], op.get('type', 'prop'), layers)
     return {ao: (an, W.write(d))}, append
+
+
+# --- replacing an editor component's art (the 'logo_component' op) -------------------------------------------------
+# Adding components crashes the game on hover (limits.md), so a pickable custom logo REPLACES an existing Mascot/
+# Prop/Shape: its first layer gets the full-colour logo, its other layers go fully transparent, and (tint "none") the
+# first layer's default team tint is switched off so the art shows in its own colours.
+PICKER_TYPES = {0: 'mascot', 1: 'prop', 2: 'shape'}
+
+
+def find_component(comps, name):
+    hit = [c for c in comps if c['name'] == name]
+    if not hit:
+        low = {c['name'].lower(): c for c in comps}
+        if name.lower() in low:
+            hit = [low[name.lower()]]
+    if not hit:
+        raise ValueError(f'no logo component named {name!r}')
+    c = hit[0]
+    if c['type'] not in PICKER_TYPES:
+        raise ValueError(f'{c["name"]!r} is a creator logo (not in the editor picker); use the logo_slot op for those')
+    if not c['entries'] or any(e['texture'] is None for e in c['entries']):
+        raise ValueError(f'{c["name"]!r}: unexpected component layout')
+    return c
+
+
+def picker_components(d):
+    """[(type name, component name, layer count)] of every component the logo editor's picker shows."""
+    return [(PICKER_TYPES[c['type']], c['name'], len(c['entries'])) for c in components(d) if c['type'] in PICKER_TYPES]
+
+
+def set_entry_tint(d, entry, tint):
+    """tint 'none': no default team tint and no explicit tint (the layer keeps the texture's own colours);
+    'team': leave the game's default (team colour 1 for a first layer)."""
+    if tint == 'team':
+        return
+    if tint != 'none':
+        raise ValueError(f'tint must be "none" or "team", not {tint!r}')
+    o = 20 * entry
+    d.lists[L_ENTRY].objects[o + 18] = 0
+    d.lists[L_ENTRY].objects[o + 19] = 0
+
+
+def component_plan(agx_bytes, ops):
+    """For 'logo_component' ops: [(op, component dict)] in order, checking every name, that no two ops pick the same
+    component and that the textures they repaint belong to that component only."""
+    d = W.decode(agx_bytes)
+    comps = components(d)
+    users = {}
+    for c in comps:
+        for e in c['entries']:
+            users.setdefault(e['texture'], set()).add(c['index'])
+    out, seen = [], set()
+    for op in ops:
+        c = find_component(comps, op['component'])
+        if c['index'] in seen:
+            raise ValueError(f'{c["name"]!r} is replaced twice')
+        seen.add(c['index'])
+        for e in c['entries']:
+            if len(users[e['texture']]) != 1:
+                raise ValueError(f'{c["name"]!r}: texture {e["texture"]} is shared with another component')
+        out.append((op, c))
+    return d, out

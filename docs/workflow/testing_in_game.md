@@ -9,7 +9,8 @@ Count everything that matters in the shot (for example the fielders), not only t
 The game connects to EA's servers on its own ("ONLINE" bottom right). **The user decided (2026-11-26, re-confirmed 2026-11-27 after the EA terms check, docs/terms.md) that tests may run while it is connected**; still never enter online modes (Online/Ranked/Join) with mods installed.
 
 ## Click points (2560×1440, full screen) ✅
-- Title: Enter (0x0D). Main: Play (219,576), Customization (291,846), Exit (186,933) → OK (1794,894).
+- Title: Enter (0x0D). Main (2026-11-28 layout): PLAY! (196,584), HOW TO PLAY, Exit (186,944) → OK (1814,904);
+  **Customization is inside PLAY!** (296,852). After a mouse click, send Down arrows one call at a time.
 - Exhibition (252,224) → Watch Game (1279,870) → OK (1809,903); stadium ▶ (1758,842) ◀ (1215,842); Show Dimensions
   (2255,1170); Next / Play Ball (2321,85); lineup OK (1806,903). In game: Esc → End Game (1130,751) → OK (1809,903).
   Motor Yard = 5 × ▶ from Random.

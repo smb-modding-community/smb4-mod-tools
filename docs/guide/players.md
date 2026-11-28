@@ -48,9 +48,26 @@ Mods come as a **`.zip` file**. You don't need to unzip it.
 3. The bar at the top turns **red: "MODS ARE INSTALLED"**. That's your reminder to play offline.
 4. Start the game and play offline.
 
-Where to look: bats and players show on the main menu, parks when you start a game there (Exhibition), creator
-logos in the logo editor. Sounds play where they normally would; menu sounds and music are picked at random, so you
+Where to look: bats and players show on the main menu, parks when you start a game there (Exhibition), logos in the
+logo editor. Sounds play where they normally would; menu sounds and music are picked at random, so you
 may need a few tries to hear a new one.
+
+## Your own logos (New logo mod...)
+
+Put your own PNG logos into the game's logo editor, no typing needed:
+
+1. Click **New logo mod...**, give it a name and click **Add logo PNG...** (one or several, up to 13).
+2. For each logo, choose which **Mascot, Prop or Shape it replaces** (the game can't take extra ones, so your logo
+   takes that one's place). The suggested Props are rarely used; any team already using the one you pick shows your
+   logo instead while the mod is on.
+3. Leave **"Tint with the team colour"** off to keep your logo's own colours (turn it on for a one-colour logo that
+   should follow the team colours).
+4. Click **Create mod**: it appears in the list, turned on. Close the game, click **Apply changes**.
+5. In the game: Customization > a league > a team's **Edit Team Logos** > **Create Layer** > **Image**, then pick the
+   component you chose (Props tab for the suggested ones). Save the logo as usual.
+
+Transparent PNGs work best; the logo is trimmed, fitted into a square and centred. Logos you saved stay pointed at
+that component: with the mod off they show the original Prop again.
 
 ## 5. Restore before playing online
 

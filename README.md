@@ -1,7 +1,7 @@
 # SMB4 modding tools
 
 Make and install mods for **Super Mega Baseball 4** (Steam, Windows): textures, sounds and voices, menu text, park
-fences and creator logos. Unofficial and **offline only**; read [NOTICE.md](NOTICE.md) and [docs/terms.md](docs/terms.md)
+fences and your own logos in the logo editor. Unofficial and **offline only**; read [NOTICE.md](NOTICE.md) and [docs/terms.md](docs/terms.md)
 first. No game files are included: every tool works on your own installed copy, and mods never contain the game's
 files.
 
@@ -12,14 +12,15 @@ on, click Apply, play offline, restore before going online. Step by step: **[doc
 
 ## Make a mod
 Start with **[docs/guide/first_mod.md](docs/guide/first_mod.md)**: a step-by-step first mod (make → check →
-install → test → restore), then other kinds of change. A starter mod is in [`mods/template/`](mods/template/), two small working examples are in
-[`mods/examples/`](mods/examples/).
+install → test → restore), then other kinds of change. A starter mod is in [`mods/template/`](mods/template/), three small working examples (a bat
+texture + sound, a park fence, the XBL league logo) are in [`mods/examples/`](mods/examples/).
 
 | Tool | What for |
 |---|---|
 | `tools/smb4assets.py` | catalog of your install (88,000+ items), search, export originals + ready `mod.json` lines |
 | `tools/smb4mm.py` | the mod manager: `check` (is it shareable?), `add`, `enable`, `apply`, `restore`, `status`, `saves` |
-| `tools/smb4mm_gui.py` | the same mod manager in a window, for players (`--restore`: put the originals back, no window) |
+| `tools/smb4mm_gui.py` | the same mod manager in a window, for players (`--restore`: put the originals back, no window); *New logo mod...* makes a logo mod from your PNGs |
+| `tools/smb4logo.py` | logo import tool: `list` the logo editor's pieces, `preview` a PNG, `new` = a logo mod from your PNGs |
 | `tools/smb4/` | the format library: PhyreEngine clusters (reader + writer), `.mt` archives, textures, parks, sound banks, text |
 
 What a mod can change today: [docs/workflow/mod_manager.md](docs/workflow/mod_manager.md) (every mod step) and

@@ -40,3 +40,8 @@ Decoded 2026-11-26 (B3 offline). Code: `tools/smb4/logoagx.py`; smb4mm op `logo`
   by position (vanilla 'Baloon' → 'Balloon', 'Radio ' → 'Bubbles 2'). Not a missing-text problem: those two have no
   key under their own name and hover fine.
 - So: **replace** components, don't add. smb4mm's `logo` op is refused unless `"research_only": true`.
+- ✅ (2026-11-28) **Replacing works:** a Prop whose L01 texture holds full-colour art and whose L01 entry has both
+  tint flags 0 (`mHasDefaultTeamTint` off; the TeamColor IString left in place) shows the art untinted in the
+  picker thumbnail and as a new layer; other layers made transparent hide the old art. With the team tint kept,
+  the layer is multiplied by team colour 1. The picker thumbnails are drawn from the layer textures (no separate
+  icon art). smb4mm op `logo_component`.

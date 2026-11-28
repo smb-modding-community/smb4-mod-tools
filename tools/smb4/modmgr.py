@@ -66,7 +66,7 @@ FORMAT = 1   # mod.json "format": bump only for changes an older smb4mm would ge
 SOURCE = {"texture": ("png", "edit"), "loose": ("png", "edit"), "wwise": ("wav", "edit"), "stream": ("wav", "edit")}   # exactly one of these
 OPS = {"texture": ("archive", "asset"), "loose": ("path",), "wwise": ("bank", "media"),
        "cluster": ("archive", "asset", "file"), "strings": ("path", "set"), "logo": ("name", "layers"),
-       "fence": ("stadium",), "logo_slot": ("slot", "png"), "stream": ("media",)}
+       "fence": ("stadium",), "logo_slot": ("slot", "png"), "stream": ("media",), "logo_component": ("component", "png")}
 LOGO_ARCHIVE = "FrontEndShared"
 
 
@@ -182,6 +182,13 @@ def load_mod(folder):
                 raise ModError(f"op {i} (logo_slot): 'slot' must be 1 .. 13")
             if not (isinstance(op.get("pad", 0.04), (int, float)) and 0 <= op.get("pad", 0.04) < 0.4):
                 raise ModError(f"op {i} (logo_slot): 'pad' must be a fraction from 0 to 0.4")
+        if op["op"] == "logo_component":
+            if not (isinstance(op["component"], str) and op["component"].strip()):
+                raise ModError(f"op {i} (logo_component): 'component' must be the name of a Mascot, Prop or Shape")
+            if op.get("tint", "none") not in ("none", "team"):
+                raise ModError(f"op {i} (logo_component): 'tint' must be \"none\" (own colours) or \"team\"")
+            if not (isinstance(op.get("pad", 0.04), (int, float)) and 0 <= op.get("pad", 0.04) < 0.4):
+                raise ModError(f"op {i} (logo_component): 'pad' must be a fraction from 0 to 0.4")
     m["_dir"] = folder
     return m
 
@@ -242,6 +249,8 @@ def op_key(op):
         return ("archive", op["archive"], op["asset"])
     if op["op"] == "logo_slot":   # same key as a texture op on that slot: the later mod wins
         return ("archive", LOGO_ARCHIVE, logo_slot_asset(op["slot"]))
+    if op["op"] == "logo_component":
+        return ("archive", LOGO_ARCHIVE, "component:" + op["component"].strip().lower())
     if op["op"] == "loose":
         return ("loose", op["path"])
     if op["op"] == "logo":
@@ -663,10 +672,13 @@ class Manager:
         where = {}
         for o, ln, nm in mtarchive.clusters(bytes(blob)):
             where.setdefault(nm, []).append((o, ln))
-        edits, logo_ops, logo_dirs = {}, [], []
+        edits, logo_ops, logo_dirs, comp_ops = {}, [], [], []
         for k, mid, op, d in items:
             if op["op"] == "logo":
                 logo_ops.append(op); logo_dirs.append(d)
+                continue
+            if op["op"] == "logo_component":
+                comp_ops.append((mid, op, d))
                 continue
             if op["op"] == "fence":
                 edits.update(self._fence_edits(op, mid, archive, blob, where))
@@ -685,6 +697,10 @@ class Manager:
                 t = phyretex.parse(bytes(blob[o : o + n]))
                 px = self._pixels(t, self._tex_source(t, op, d, mid), mid)
                 edits[o + n - len(px)] = (len(px), px)
+        if comp_ops:
+            if logo_ops:
+                raise ModError(f"{comp_ops[0][0]}: logo_component and the research-only logo op can't be applied together")
+            edits.update(self._component_edits(comp_ops, blob, where))
         append = []
         if logo_ops:
             from . import logoagx
@@ -704,6 +720,36 @@ class Manager:
         files[idx_rel] = r.index
         for n, raw in r.added.items():
             added[n] = raw
+
+    def _component_edits(self, comp_ops, blob, where):
+        """logo_component: the component's first layer = the fitted PNG, other layers transparent, and (tint "none")
+        the first layer's default team tint off in TeamLogoComponents.agx (rewritten by the cluster writer)."""
+        from PIL import Image
+        from . import logoagx, clusterwrite
+        (ao, an), = where[logoagx.AGX]
+        try:
+            dd, plan = logoagx.component_plan(bytes(blob[ao:ao + an]), [op for _, op, _ in comp_ops])
+        except ValueError as ex:
+            raise ModError(f"{comp_ops[0][0]}: logo_component: {ex}") from None
+        out, retint = {}, False
+        for (mid, op, d), (_, c) in zip(comp_ops, plan):
+            for j, e in enumerate(c["entries"]):
+                (o, n), = where[e["texture"]]
+                t = phyretex.parse(bytes(blob[o:o + n]))
+                if j == 0:
+                    src = fit_logo(os.path.join(d, op["png"]), t["width"], t["height"], op.get("pad", 0.04))
+                else:
+                    src = Image.new("RGBA", (t["width"], t["height"]), (0, 0, 0, 0))
+                px = self._pixels(t, src, mid)
+                out[o + n - len(px)] = (len(px), px)
+            if op.get("tint", "none") != "team":
+                logoagx.set_entry_tint(dd, c["entries"][0]["index"], op.get("tint", "none"))
+                retint = True
+            self.say(f"{mid}: logo editor {logoagx.PICKER_TYPES[c['type']]} '{c['name']}' -> {op['png']} "
+                     f"({len(c['entries'])} layer(s), tint {op.get('tint', 'none')})")
+        if retint:
+            out[ao] = (an, clusterwrite.write(dd))
+        return out
 
     # ---------- install / restore ----------
     def _write(self, rel, data):

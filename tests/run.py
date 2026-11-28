@@ -816,6 +816,84 @@ def modmgr_logo_slot_op():
         shutil.rmtree(tmp, ignore_errors=True)
 
 @test
+def modmgr_logo_component_op():
+    # Logo tool (2026-11-28, in game ✅): "logo_component" replaces an editor Mascot/Prop/Shape: first layer = the
+    # fitted PNG, other layers transparent, tint "none" switches the first layer's default team tint off in the agx.
+    # Everything else in the agx stays as it was; restore is byte-exact. Also: smb4logo CLI package is valid + shareable.
+    import json, shutil, tempfile, mtarchive, phyretex
+    import site; sys.path.append(site.getusersitepackages())
+    import numpy as np
+    from PIL import Image
+    from smb4.modmgr import Manager, ModError, parse_index, fit_logo, load_mod
+    from smb4 import logoagx as L, clusterwrite as W, logotool, modcheck
+    need_game()
+    A = os.path.join(smb4.GAME, 'D3D12', 'assets')
+    idx = 'FrontEndShared.mt.index'
+    tmp = tempfile.mkdtemp(prefix='smb4mm_logocomp_')
+    try:
+        fake = os.path.join(tmp, 'assets'); os.makedirs(fake)
+        for rel in [idx] + parse_index(open(os.path.join(A, idx), 'rb').read()):
+            shutil.copyfile(os.path.join(A, rel), os.path.join(fake, rel))
+        before = {f: open(os.path.join(fake, f), 'rb').read() for f in os.listdir(fake)}
+        art = np.zeros((300, 200, 4), np.uint8); art[:150] = (255, 0, 0, 255); art[150:] = (0, 0, 255, 255)
+        png = os.path.join(tmp, 'logo.png'); Image.fromarray(art, 'RGBA').save(png)   # red on top, blue below
+        # the CLI's package: Toilet (2 layers, own colours) + suggested first free (Pixel Shades, team tint)
+        import smb4logo
+        pkg = os.path.join(tmp, 'pkg')
+        assert smb4logo.main(['--assets', fake, 'new', 'Test logos', png + '=toilet', png, '--out', pkg,
+                              '--tint', 'none']) == 0
+        m = load_mod(pkg)
+        assert [(o['op'], o['component']) for o in m['ops']] == [('logo_component', 'Toilet'),
+                                                                 ('logo_component', 'Pixel Shades')], m['ops']
+        assert not modcheck.check(pkg).errors
+        m['ops'][1]['tint'] = 'team'
+        json.dump({k: v for k, v in m.items() if not k.startswith('_')}, open(os.path.join(pkg, 'mod.json'), 'w'))
+        # bad names / duplicates are refused before anything is written
+        for bad in ([{'png': png, 'component': 'Nope'}], [{'png': png, 'component': 'Toilet'}] * 2,
+                    [{'png': png, 'component': 'We Got Ice'}]):
+            try:
+                logotool.assign(bad, [n for _, n, _ in logotool.picker_components(assets=fake)]); raise AssertionError(bad)
+            except ValueError:
+                pass
+        blob0 = mtarchive.inflate_archive('FrontEndShared', fake)
+        w0 = {nm: (o, n) for o, n, nm in mtarchive.clusters(blob0)}
+        c0 = {c['name']: c for c in L.components(W.decode(blob0[w0[L.AGX][0]:sum(w0[L.AGX])]))}
+        mm = Manager(home=os.path.join(tmp, 'home'), assets=fake, check_running=False, on_log=lambda s: None)
+        mm.add(pkg); mm.enable('test-logos'); mm.apply()
+        blob = mtarchive.inflate_archive('FrontEndShared', fake)
+        w = {nm: (o, n) for o, n, nm in mtarchive.clusters(blob)}
+        assert set(w) == set(w0)
+        c1 = {c['name']: c for c in L.components(W.decode(blob[w[L.AGX][0]:sum(w[L.AGX])]))}
+        for name, c in c0.items():   # only Toilet's first layer changed its tint flags
+            for e0, e1 in zip(c['entries'], c1[name]['entries']):
+                want = dict(e0, has_team=0, has_explicit=0) if (name, e0 is c['entries'][0]) == ('Toilet', True) else e0
+                assert {k: e1[k] for k in want} == want, (name, e0, e1)
+        tex = lambda a: phyretex.parse(blob[w[a][0]:sum(w[a])])
+        t = tex(c0['Toilet']['entries'][0]['texture'])
+        assert t['pixels'] == phyretex.from_image(t, fit_logo(png, t['width'], t['height']))
+        img = np.asarray(phyretex.to_image(t).convert('RGBA'))
+        h, wd = img.shape[:2]
+        assert img[h // 4, wd // 2][2] > 200 and img[3 * h // 4, wd // 2][0] > 200      # stored upside down
+        assert np.asarray(phyretex.to_image(tex(c0['Toilet']['entries'][1]['texture'])).convert('RGBA'))[..., 3].max() < 8
+        t = tex(c0['Pixel Shades']['entries'][0]['texture'])
+        assert t['pixels'] == phyretex.from_image(t, fit_logo(png, t['width'], t['height']))
+        beer = c0['Beer']['entries'][0]['texture']                                       # untouched component
+        assert blob[w[beer][0]:sum(w[beer])] == blob0[w0[beer][0]:sum(w0[beer])]
+        mm.restore()
+        assert {f: open(os.path.join(fake, f), 'rb').read() for f in os.listdir(fake)} == before
+        # the op refuses creator logos (not in the picker) at build time
+        json.dump({'id': 'bad', 'name': 'b', 'version': '0', 'ops': [
+            {'op': 'logo_component', 'component': 'Fuzzy', 'png': 'logos/01.png'}]}, open(os.path.join(pkg, 'mod.json'), 'w'))
+        mm.disable('test-logos'); mm.add(pkg); mm.enable('bad')
+        try:
+            mm.apply(); raise AssertionError('creator component accepted')
+        except ModError as e:
+            assert 'logo_slot' in str(e)
+        assert {f: open(os.path.join(fake, f), 'rb').read() for f in os.listdir(fake)} == before
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
 def asset_catalog_and_export():
     # F4: smb4assets scan (partial, fast) lists each moddable thing with its op; export writes the originals + ops
     # that load as a valid mod.json; smb4mm check refuses the exported originals (reference only, never ship them).
@@ -941,7 +1019,7 @@ def example_mods_check_and_build():
     tmp = tempfile.mkdtemp(prefix='smb4_examples_')
     try:
         mm = Manager(home=os.path.join(tmp, 'home'), check_running=False, on_log=lambda s: None, saves=False)
-        for d in ('bat-stripes', 'short-porch', '../template'):
+        for d in ('bat-stripes', 'short-porch', 'logo-xbl', '../template'):
             r = C.check(os.path.join(ex, d), mm)
             assert r.shareable, (d, r.lines())
             mm.add(os.path.join(ex, d))

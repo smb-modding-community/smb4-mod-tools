@@ -106,6 +106,20 @@ kept, `pad` margin), centred and flipped (logo layers are stored upside down) in
 `CreatorLogosNNN_L01` in FrontEndShared: the route proven in game on 2026-11-24 (`tools/logoimport.py`), now as an op.
 Pick it in the logo editor's creator logos. Test `modmgr_logo_slot_op`.
 
+### `logo_component`: your logo, pickable in the logo editor ✅ (in game 2026-11-28)
+`{"op": "logo_component", "component": "Pixel Shades", "png": "logos/01.png", "tint": "none", "pad": 0.04}`.
+Replaces the art of one existing **Mascot, Prop or Shape** (names: `python -I tools/smb4logo.py list`; case doesn't
+matter; creator logos are refused, use `logo_slot`). The component's first layer gets the PNG (trimmed, fitted,
+centred, flipped as for `logo_slot`), its other layers (team colour 3, outline) become fully transparent, and with
+`tint` `"none"` (default) the first layer's default team tint is switched off in `TeamLogoComponents.agx` (cluster
+writer rewrite), so the editor shows the art in its own colours. `"team"` keeps the tint (art multiplied by team
+colour 1: for one-colour logos). Adding components crashes the game (`../limits.md`), replacing doesn't.
+- In game ✅ (2026-11-28): both replaced Props show the art in the Props picker; picking Pixel Shades (tint none)
+  adds a true-colour layer, Toilet (tint team) comes out multiplied by the Moose's dark team colour. No crash.
+- Every team using the component shows the new art while the mod is on; saved logos keep the component name.
+- Tools: `tools/smb4logo.py` (`list`, `preview`, `new ... --add`) and the mod manager's *New logo mod...* window
+  (both via `smb4/logotool.py`). Example `mods/examples/logo-xbl`. Test `modmgr_logo_component_op`.
+
 ### `stream`: replace or edit a streamed sound ✅ (F3b, in game 2026-11-28)
 `{"op": "stream", "media": 650896689, "wav": "my_sound.wav"}` or `"edit": [...]` (sound steps, run on the decoded
 original). Streamed sounds are the loose `audio/wwise/<id>.wem` files (38,932: announcer, crowd, player voices, umpire,

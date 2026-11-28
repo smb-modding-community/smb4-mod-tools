@@ -8,6 +8,8 @@
   cluster), but **hovering one crashes the game** (0xc000001d, illegal instruction). Labels come from that list by
   position: vanilla 'Baloon' shows 'Balloon'. Route: replace existing components (e.g. the 13 CreatorLogos slots,
   reachable via saves), not add. smb4mm refuses the `logo` op unless `research_only`.
+  ✅ **Replacing a picker component works** (2026-11-28): op `logo_component` puts full-colour art into an existing
+  Mascot/Prop/Shape (first layer, team tint off, other layers transparent), pickable in the editor, no crash.
 - ❓ Editor slot counts (hairstyles, heads, jerseys) are probably compiled too; replacing existing slots is the route.
 - Rules: the exe is never modified; Denuvo and DLC entitlements are never touched. Runtime add-ons are allowed offline
   only, prefer OS-level hooks.

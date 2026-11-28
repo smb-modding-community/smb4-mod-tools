@@ -24,7 +24,8 @@ Once you've done it once, every other mod (bats, sounds, logos) follows the same
 - **Mod manager (`smb4mm`)**: the tool that installs and removes mods. You never copy game files by hand.
 - **`mod.json`**: a small text file in your mod's folder. It lists the changes your mod makes.
 - **Step (`op`)**: one change inside `mod.json`, such as "move a fence" or "rename a park". Each has a type:
-  `fence`, `strings` (menu text), `texture` (an image), `wwise` / `stream` (a sound), `logo_slot` (a creator logo).
+  `fence`, `strings` (menu text), `texture` (an image), `wwise` / `stream` (a sound), `logo_component` (your logo in the logo editor;
+  easiest with `tools/smb4logo.py` or the mod manager's *New logo mod...*), `logo_slot` (a creator logo).
 - **Terminal**: the PowerShell window where you type commands. Type (or paste) a command, then press **Enter**.
 
 ---
@@ -263,7 +264,7 @@ Every step type and its options: [../workflow/mod_manager.md](../workflow/mod_ma
 | bats, players | main menu, any game | when the game starts |
 | sounds | anywhere they play | when the game starts |
 | parks (fence, name) | Exhibition → park screen | when a game loads |
-| creator logos | the logo editor | when the game starts |
+| logos (`logo_component`, `logo_slot`) | the logo editor | when the game starts |
 
 The title screen and menus pick sounds and music at random. To be sure you hear yours, replace all of them.
 
