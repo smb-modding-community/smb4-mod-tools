@@ -1,7 +1,7 @@
 """PhyreEngine cluster fixup tables (pointer, array, pointer-array): decoder.
 
 Algorithm follows the packed-fixup decoder in eArmada8/ed8pkg2gltf (MIT licence, derived from uyjulian/ed8pkg2glb),
-re-implemented here for SMB4. See docs/formats/cluster.md "Fixup tables".
+re-implemented here for SMB4. See knowledge-base/formats/cluster.md "Fixup tables".
 
 File tail after the instance data (offsets from Cluster):
   user-fixup data (header 0x34 bytes) | user fixups (0x30 × 12 B: typeId, size, offset)

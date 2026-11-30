@@ -1,7 +1,7 @@
 """Size-changing edits of a chunked `.mt` archive: replace clusters with bytes of ANY size and append new clusters.
 
 mtpatch / smb4mm's archive ops only swap bytes in place (same size). This module rebuilds the chunk list when the
-inflated stream changes length (docs/formats/archives.md):
+inflated stream changes length (knowledge-base/formats/archives.md):
 - the inflated archive = the chunks' data back to back; every chunk inflates on its own and is named
   base32(md5(its inflated data))[:26], so a chunk whose data changes gets a new name, the others are reused;
 - each original chunk boundary that is NOT inside an edited range is kept (shifted by the size changes before it);

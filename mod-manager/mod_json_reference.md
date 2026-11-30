@@ -21,7 +21,7 @@ restore (Yes → restore, then close: verified original); `SMB4ModManager.exe --
 and reports "Safe to play online" (exit 0, verified original); **Restore shortcut on desktop** makes a `.lnk` to
 `--restore`. Exe has an icon (`tools/smb4/icon.py`, drawn in code) and version info (from `VERSION` in
 `smb4mm_gui.py`), bundles every `smb4` module and vgmstream (sound edit steps; `vgmstream/COPYING` inside), 40 MB.
-Player guide: `docs/guide/players.md`.
+Player guide: `tutorials/players.md`.
 
 ## Commands (`python -I tools/smb4mm.py ...`)
 | Command | Does |
@@ -60,7 +60,6 @@ Options: `--home <dir>` (or env `SMB4MM_HOME`), `--assets <dir>` (tests use a co
   adds a logo-editor component (types mascot/prop/shape/creator) to `TeamLogoComponents.agx` in FrontEndShared; a
   png layer becomes a new texture cluster appended to the archive (`LogoEditorLayer_Mod_<name>_Lnn.png`); optional
   `"team_tint": "TeamColor1"`. Archive rebuild with size changes: `smb4/mtedit.py`. Test `modmgr_logo_op`.
-  Test packages `mods/packages/logo-test-{a,b}` (`make_logo_test.py`).
 - `game_build` mismatch is only a note: ops name assets, not offsets.
 - `"format"` 🔬 (F2, 2026-11-27): package format version, missing = 1. smb4mm refuses a higher format than it knows
   (`FORMAT` in `modmgr.py`); bump it only for changes an older smb4mm would get wrong.

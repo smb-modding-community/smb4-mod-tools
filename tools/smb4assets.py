@@ -156,7 +156,7 @@ def scan(assets=None, only=None, say=print):
 
     # 4) parks (fence op) and 5) creator logo slots
     if want("parks"):
-        partial = {"Stadium02", "Stadium04", "Stadium07"}       # docs/workflow/mod_manager.md (F3 survey)
+        partial = {"Stadium02", "Stadium04", "Stadium07"}       # mod-manager/mod_json_reference.md (F3 survey)
         for i in range(1, 24):
             st = f"Stadium{i:02d}"
             rows.append(dict(kind="park", op="fence", container=st, asset=st,

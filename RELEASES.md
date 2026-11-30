@@ -38,7 +38,7 @@ Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
   choose (rarely used Props are suggested); it keeps its own colours, or follows the team colour if you want.
   - Mod manager: new **New logo mod...** button (pick PNGs, choose the piece each replaces, preview, Create mod).
   - Command line: `tools/smb4logo.py list | preview | new "My logos" logo.png[=<piece>] --add`.
-  - New mod step `logo_component` (docs/workflow/mod_manager.md); player guide section "Your own logos".
+  - New mod step `logo_component` (mod-manager/mod_json_reference.md); player guide section "Your own logos".
 - **Example:** `mods/examples/logo-xbl` puts the XBL league logo on the Pixel Shades prop.
 
 ## 1.1.0 (2026-11-28): first public release
@@ -53,4 +53,4 @@ Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
   modder's own files or **edit steps** applied to the player's own copy, so mods never ship game files.
 - **Making mods:** `smb4assets` (catalog of 88,000+ items in your install, search, export), `smb4mm check`
   (valid and shareable?), a step-by-step first-mod guide, a mod template and two example mods.
-- **Guides:** `docs/guide/players.md` (install mods, no typing), `docs/guide/first_mod.md` (make one).
+- **Guides:** `tutorials/players.md` (install mods, no typing), `tutorials/first_mod.md` (make one).

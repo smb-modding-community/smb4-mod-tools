@@ -1,6 +1,6 @@
 """PhyreEngine cluster reader (SMB4, D3D12). The one shared parser every format tool builds on.
 
-Layout (see docs/formats/cluster.md):
+Layout (see knowledge-base/formats/cluster.md):
   0x00 'RYHP'  0x04 header size (0x58)  0x08 namespace size  0x0C platform '21XD'  0x10 instance-list count N
   0x14..0x34 fixup table counts/sizes  0x38 total data size  0x44 physics engine id
   0x48 index-buffer size  0x4C vertex-buffer size  0x54 texture size

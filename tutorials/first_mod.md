@@ -53,10 +53,10 @@ python -I tools/smb4paths.py
 ```
 
 You should see `game:` with your Super Mega Baseball 4 folder and `build:` with a number. If it says it can't find
-the game, see [../workflow/setup.md](../workflow/setup.md).
+the game, see [setup.md](setup.md).
 
 **4. Read the safety note once.** Mods are for **offline play only**. EA's terms don't allow mods, so playing online
-with a modded game risks your EA account. Details: [../terms.md](../terms.md). You'll always undo your mods with
+with a modded game risks your EA account. Details: [../knowledge-base/terms.md](../knowledge-base/terms.md). You'll always undo your mods with
 `restore` (step 5) before going online.
 
 ---
@@ -210,7 +210,7 @@ python -I tools/smb4mm.py add apple-short.zip
 ```
 
 then `enable` and `apply` as in step 3. Add a short `README.md` to the folder: what it changes, that it's for
-offline play, and credit for any art you didn't make. [`mods/template/`](../../mods/template/) has one to copy.
+offline play, and credit for any art you didn't make. [`mods/template/`](../mods/template/) has one to copy.
 
 ---
 
@@ -251,11 +251,11 @@ writes `mod_snippets.json`, which contains the exact `ops` lines to paste into y
 
 ### Ready-made examples to copy
 
-- [`mods/examples/short-porch/`](../../mods/examples/short-porch/): a park mod like this walkthrough.
-- [`mods/examples/bat-stripes/`](../../mods/examples/bat-stripes/): darker stripes on the bat (an edit step with a
+- [`mods/examples/short-porch/`](../mods/examples/short-porch/): a park mod like this walkthrough.
+- [`mods/examples/bat-stripes/`](../mods/examples/bat-stripes/): darker stripes on the bat (an edit step with a
   mask) plus a crisper hit sound.
 
-Every step type and its options: [../workflow/mod_manager.md](../workflow/mod_manager.md).
+Every step type and its options: [../mod-manager/mod_json_reference.md](../mod-manager/mod_json_reference.md).
 
 ### Where to look in the game
 

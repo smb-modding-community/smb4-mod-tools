@@ -1,5 +1,5 @@
 """SMB4 modding library. Formats: cluster (Phyre), archive (.mt), textures, stadium physics/visuals,
-character parts, saves, Wwise. See docs/README.md. Run tests: python -I tests/run.py"""
+character parts, saves, Wwise. See knowledge-base/README.md. Run tests: python -I tests/run.py"""
 import os, sys
 _here = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(_here)

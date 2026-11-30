@@ -59,7 +59,7 @@ need listing (histogram of `code`), for example NOT / OR / TRUE.
    `…_Hair_01_NoHat.DAE` ← `… AND HairStyle=Style01 AND (HeadGear=None OR IsMapBakedown=True)`; helmet Left/Right meshes
    follow `BattingHand` and `CurrentBattingHand`. `IsMapBakedown=True` acts as "show everything" (most likely the texture-bake pass) ❓.
    Code 7 leaves only test HeadGear, FieldingPosition and PlayerState (runtime state, not editor choices) 🔬.
-   Output a rule table, `docs/data/character_rules.md` plus a CSV: part mesh / material argument → condition in words
+   Output a rule table, `knowledge-base/data/character_rules.md` plus a CSV: part mesh / material argument → condition in words
    (for example `Physique=Skinny AND Pants=Knee Cut → Player_Male_Skinny_Pants_KneeCut.DAE`).
 6. Modding uses after decoding: re-point a part mesh path (same-length string, in place); swap which option shows
    which mesh; later (with the cluster writer) add rules.

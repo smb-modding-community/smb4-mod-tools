@@ -1,6 +1,6 @@
 # Logo components (`TeamLogoComponents.agx`, FrontEndShared) 🔬
 
-Decoded 2026-11-26 (B3 offline). Code: `tools/smb4/logoagx.py`; smb4mm op `logo` (see `../workflow/mod_manager.md`).
+Decoded 2026-11-26 (B3 offline). Code: `tools/smb4/logoagx.py`; smb4mm op `logo` (see [mod_json_reference.md](../../mod-manager/mod_json_reference.md)).
 
 ## Instance lists
 | # | Class | Count | Packed | Fields |

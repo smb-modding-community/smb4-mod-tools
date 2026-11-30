@@ -9,7 +9,7 @@ logos. You won't need Python or any typing. (Want to make your own? See [first_m
 
 - **Offline play only.** EA's terms don't allow modified game files. Playing online or ranked with mods installed
   could put your EA account at risk. Always **restore the original files before going online** (step 5 shows how;
-  it's one click). More detail: [../terms.md](../terms.md).
+  it's one click). More detail: [../knowledge-base/terms.md](../knowledge-base/terms.md).
 - Mods are never the game's own files. The mod manager builds each change from **your** copy of the game, keeps a
   backup of every file it touches, and snapshots your saves first.
 - Only install mods from people you trust, the same as any download.

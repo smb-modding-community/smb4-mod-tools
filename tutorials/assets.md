@@ -7,7 +7,7 @@ python -I tools/smb4assets.py find "Bat_Wood" --moddable
 python -I tools/smb4assets.py export "Bat_Wood_ALB" my_export\       # originals + ready mod.json ops
 ```
 - The catalog is a CSV in `%USERPROFILE%\SMB4 Mod Manager\catalog\catalog_<build>.csv`: one row per item with
-  `kind, op, container, asset, detail, size`. `op` is the mod step that changes it (see `mod_manager.md`); empty =
+  `kind, op, container, asset, detail, size`. `op` is the mod step that changes it (see [../mod-manager/mod_json_reference.md](../mod-manager/mod_json_reference.md)); empty =
   not moddable with smb4mm yet. Built from your own install; re-run after a game update.
 - `export` writes the originals (textures → PNG, embedded sounds → WAV via vgmstream, text keys → `text.json`,
   creator logo slots right way up) and `mod_snippets.json`: the ops to paste into your `mod.json`.

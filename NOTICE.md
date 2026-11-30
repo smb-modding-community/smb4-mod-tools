@@ -10,7 +10,7 @@ online or ranked. You use these tools at your own risk; back up your saves first
 authorizes it, and no mod policy exists for Super Mega Baseball 4. The game connects to EA's servers by itself, even
 in offline modes, so the risk of a warning, suspension or ban sits with **your EA account**. Safest: play modded
 games with the PC disconnected or Steam in offline mode, and restore the original files before reconnecting.
-Details: [docs/terms.md](docs/terms.md). This is not legal advice.
+Details: [knowledge-base/terms.md](knowledge-base/terms.md). This is not legal advice.
 
 **No game files are included.** The tools read and patch the copy of the game you own. Test inputs are extracted from
 your own install by `tools/setup_lab.py`. Do not redistribute game files or anything extracted from them.

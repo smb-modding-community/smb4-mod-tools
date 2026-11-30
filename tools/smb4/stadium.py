@@ -30,7 +30,7 @@ STEP = 0.25                         # profile resolution, degrees
 ANCHORS = (("right", 0.5), ("center", 45.0), ("left", 89.5))
 SHAPE_SHARE = 0.75                  # physics shape = fence if >= this share of its vertices is on the line
 MIN_COVER = 0.75                    # visible wall must follow over >= this share of the outfield (2-degree bins)
-MIN_SAFE_FT = 300                   # outfielders' Normal depth is compiled (docs/limits.md)
+MIN_SAFE_FT = 300                   # outfielders' Normal depth is compiled (knowledge-base/limits.md)
 SKIP_NAMES = phyrephys.NOT_FENCE    # ground, bases, mound, clips ... never moved by the band rule
 
 
@@ -164,7 +164,7 @@ def load_visual(b):
 
 
 def _mat(f):
-    """PMatrix4x3 packed order -> (R 3x3, t); convention (0,1) proven on Motor Yard (MODLOG 2026-11-25)."""
+    """PMatrix4x3 packed order -> (R 3x3, t); convention (0,1) proven on Motor Yard (2026-11-25)."""
     R = np.array([[f[3], f[0], f[11]], [f[7], f[1], f[5]], [f[4], f[2], f[6]]], np.float64)
     return R, np.array(f[8:11], np.float64)
 

@@ -1,7 +1,7 @@
 """Logo import tool: turn your own PNGs into an smb4mm mod that makes them pickable in the game's logo editor.
 
 The game's logo editor only offers a fixed list of Mascots, Props and Shapes (adding components crashes it, see
-docs/limits.md), so each of your logos REPLACES one existing component's art (op "logo_component", proven in game
+knowledge-base/limits.md), so each of your logos REPLACES one existing component's art (op "logo_component", proven in game
 2026-11-28). Pick a component you don't use: every team that uses it shows your logo instead.
 
 Shared by the command line (tools/smb4logo.py) and the SMB4 Logo Tool app (tools/smb4logo_app.py).

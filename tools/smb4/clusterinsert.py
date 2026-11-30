@@ -1,4 +1,4 @@
-"""Add NEW objects to a decoded Phyre cluster (extends smb4.clusterwrite; see docs/formats/cluster.md "Writer").
+"""Add NEW objects to a decoded Phyre cluster (extends smb4.clusterwrite; see knowledge-base/formats/cluster.md "Writer").
 
     d = clusterwrite.decode(bytes)
     i = insert_object(d, li, template)          # copy object `template` of list li to the end (or `at=`)

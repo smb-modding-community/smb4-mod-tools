@@ -1,4 +1,4 @@
-"""Characters.mac reader (see docs/formats/characters_mac.md). Uses the decoded fixup tables (smb4.fixups).
+"""Characters.mac reader (see knowledge-base/formats/characters_mac.md). Uses the decoded fixup tables (smb4.fixups).
 
 Option (packed 28 B): u32 @1 = mCategoryID (= save optionKey), u32 @6 = mOptionID (= stored value). Names come from
 array fixups (count, offset into the Option list's array area): source 0 = category name, source 5 = option name.

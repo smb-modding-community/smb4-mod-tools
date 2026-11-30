@@ -3,7 +3,7 @@
 A mod is a folder (or zip) holding `mod.json` plus its OWN assets (PNG, WAV). It never ships game files.
 At apply time the manager backs up the user's own originals, composes every enabled mod at once from those
 originals, verifies the result and installs it. Uninstalling = recompose without that mod; `restore` puts every
-original back. Format of mod.json and design: docs/workflow/mod_manager.md.
+original back. Format of mod.json and design: mod-manager/mod_json_reference.md.
 
 Ops (paths are relative to D3D12/assets, forward slashes):
   {"op": "texture", "archive": "StaticAssetsStadiumShared", "asset": "assets/.../Bat_Wood_ALB.png", "png": "tex/a.png"}
@@ -807,7 +807,7 @@ class Manager:
                  f"{r['vis_vertices']} wall vertices ({cov:.0%} of the outfield)")
         if min(a.values()) < S.MIN_SAFE_FT:
             self.say(f"{mid}: note: under {S.MIN_SAFE_FT} ft the outfielders' compiled positions can end up behind "
-                     f"the wall (docs/limits.md)")
+                     f"the wall (knowledge-base/limits.md)")
         out = {}
         for k, new in ((ph, r["phys"]), (du, r["dup"]), (vi, r["vis"])):
             if k and new is not None:

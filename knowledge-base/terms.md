@@ -31,9 +31,3 @@ read via search excerpts; the page itself timed out).
 5. **Interoperability exceptions** ("permitted by law": e.g. EU Software Directive art. 6, US DMCA §1201(f)) may
    cover some reverse engineering for interoperability; whether they cover this project is a question for a lawyer.
 
-## Decisions for the user (before E2, not before F2-F5)
-- ~~Release publicly as-is, ask EA first, or keep private~~ **Decided 2026-11-28: release as-is** (free,
-  non-commercial, no game files, clear notice), MIT, as a new public GitHub repo built from `dist/public`, author
-  "JustAShooterGame and other SMB4 modding project contributors". Runtime add-on stays private.
-- ~~Whether in-game tests should run disconnected~~ **Decided 2026-11-27: tests keep running online** (user, with
-  these findings in view). Still never enter online modes with mods installed; restore after every test.

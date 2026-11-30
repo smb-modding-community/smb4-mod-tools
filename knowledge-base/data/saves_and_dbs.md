@@ -10,5 +10,5 @@
 - Team attributes `t_team_attributes(teamLocalID, optionKey, colorKey, optionValueInt/Float/Text, optionType)`:
   ✅ **2 = home park** (B2 in game) (23 = home jersey style; the old "23 = home park" was wrong). Rows with `colorKey` = team
   colours (ARGB). Full table: [option_keys.md](option_keys.md) (keys = Characters.mac option categories).
-- Player keys: [player_options.md](player_options.md). Test league: "Mega Baseball League" (`1A2B3C4D`); never touch
+- Player keys: [option_keys.md](option_keys.md). Test league: "Mega Baseball League" (`1A2B3C4D`); never touch
   the user's franchise leagues.

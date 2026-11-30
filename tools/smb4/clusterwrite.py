@@ -4,7 +4,7 @@
     clusterwrite.set_string(d, li, obj, source, "New text")   # size-changing string edit (see below)
     out = clusterwrite.write(d)             # -> bytes; fixup tables re-encoded with fixups.encode (pack type 5)
 
-Layout written (docs/formats/cluster.md):
+Layout written (knowledge-base/formats/cluster.md):
   header 0x58 | namespace (copied as-is) | N instance-list headers (10 u32) | per list: packed objects, arrays
   | user-fixup data | user fixups (12 B) | header class ids (u32) | header class children (16 B)
   | pointer-array fixups | pointer fixups | array fixups | GPU buffers (copied as-is)
