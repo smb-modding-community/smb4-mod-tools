@@ -16,7 +16,8 @@ Ops (paths are relative to D3D12/assets, forward slashes):
       # new logo-editor component in FrontEndShared (TeamLogoComponents.agx via the cluster writer); a png layer
       # becomes a new texture cluster appended to the archive; optional "team_tint": "TeamColor1" per layer
 
-State lives in SMB4MM_HOME (default %LOCALAPPDATA%\\smb4mm): mods\\<id>\\, originals\\<rel>, state.json.
+State lives in SMB4MM_HOME (default %USERPROFILE%\\SMB4 Mod Manager\\state; until 2026-11-28 %LOCALAPPDATA%\\smb4mm,
+adopted once by state_home): mods\\<id>\\, originals\\<rel>, state.json, settings.json (the window's game folder).
 Per touched file the state records the original's sha1 and the sha1 we wrote. On every apply/restore:
   game file == written  -> our install, the backup is still the original
   game file == original -> untouched
@@ -62,6 +63,156 @@ def default_save_backups():
     2026-11-27: AppData (a Store Python's writes there are virtualized, invisible to other apps) and Documents
     (Windows Defender Controlled Folder Access blocks unknown apps; it surfaces as WinError 2)."""
     return os.path.join(os.path.expanduser("~"), "SMB4 Mod Manager", "save-backups")
+
+
+# ---------- where the state lives (one place for the CLI, the window and the Logo Tool) ----------
+STORE_PYTHON_COPIES = os.path.join("Packages", "PythonSoftwareFoundation.Python.*", "LocalCache", "Local", "smb4mm")
+
+
+def default_home():
+    """%USERPROFILE%\\SMB4 Mod Manager\\state. Until 2026-11-28 (exes 1.1-1.4) it was %LOCALAPPDATA%\\smb4mm, but
+    Windows virtualizes a Microsoft Store app's AppData writes: the Store-Python command line kept its own copy under
+    %LOCALAPPDATA%\\Packages\\PythonSoftwareFoundation.Python.*\\LocalCache\\Local\\smb4mm while the exe used the real
+    folder, so the two disagreed about what was installed. The profile folder is the same for every program."""
+    return os.path.join(os.path.expanduser("~"), "SMB4 Mod Manager", "state")
+
+
+def in_store_python():
+    """True in a Microsoft Store Python, whose own reads of %LOCALAPPDATA% show its virtualized copy first."""
+    return not getattr(sys, "frozen", False) and "windowsapps" in (sys.executable + sys.prefix).lower()
+
+
+def old_homes():
+    """[(path, read_via_child)] for every folder an older smb4mm kept its state in, the exes' one first:
+    the real %LOCALAPPDATA%\\smb4mm and each Store Python's virtualized copy. From inside a Store Python the real
+    folder can only be read by a child process (cmd/robocopy are not virtualized; checked 2026-11-28)."""
+    la = os.environ.get("LOCALAPPDATA")
+    if not la:
+        return []
+    import glob
+    return [(os.path.join(la, "smb4mm"), in_store_python())] + \
+        [(p, False) for p in sorted(glob.glob(os.path.join(la, STORE_PYTHON_COPIES)))]
+
+
+def _tree(root):
+    """{rel: sha1} of mods/, originals/ and settings.json under an smb4mm home."""
+    out = {}
+    for top in ("mods", "originals"):
+        for dp, _, fns in os.walk(os.path.join(root, top)):
+            for fn in fns:
+                if fn.endswith(".tmp"):
+                    continue
+                p = os.path.join(dp, fn)
+                out[os.path.relpath(p, root).replace(os.sep, "/")] = sha1_file(p)
+    if os.path.isfile(os.path.join(root, "settings.json")):
+        out["settings.json"] = sha1_file(os.path.join(root, "settings.json"))
+    return out
+
+
+def _installed_key(state):
+    return json.dumps({"files": state.get("files", {}), "added": state.get("added", {})}, sort_keys=True)
+
+
+def _child_copy(src, dst):
+    """Copy a folder with robocopy (a child process, so a Store Python reads the REAL folder). False if absent."""
+    r = subprocess.run(["robocopy", src, dst, "/E", "/R:0", "/W:0", "/NFL", "/NDL", "/NJH", "/NJS", "/NP"],
+                       capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    return r.returncode < 8 and os.path.isfile(os.path.join(dst, "state.json"))
+
+
+def migrate_home(new, olds, say=print):
+    """Adopt an older smb4mm state into `new` once (when `new` has no state.json). Returns what was done, or None.
+    Several old states must agree about installed game files, else ModError: never guess which one is right, since
+    applying from a state that missed an install would back up modded files as originals. The first old home that
+    has a state is the base (state, originals, settings); mods only the others have join the library turned off.
+    Every copied file is checked by sha1, and the originals of installed files against the state."""
+    if os.path.isfile(os.path.join(new, "state.json")):
+        return None
+    parent = os.path.dirname(os.path.abspath(new))
+    staged, found = [], []
+    try:
+        for i, (path, via_child) in enumerate(olds):
+            src = path
+            if via_child:
+                src = os.path.join(parent, f".smb4mm-migrate-{i}")
+                shutil.rmtree(src, ignore_errors=True)
+                os.makedirs(src)
+                staged.append(src)
+                if not _child_copy(path, src):
+                    continue
+            sp = os.path.join(src, "state.json")
+            if not os.path.isfile(sp):
+                continue
+            try:
+                st = json.load(open(sp))
+            except ValueError as e:
+                raise ModError(f"the old mod manager state {sp} is unreadable ({e}); nothing was moved") from None
+            found.append((path, src, st))
+        if not found:
+            return None
+        if len({_installed_key(st) for _, _, st in found}) > 1:
+            lines = [f"  {p}: {len(st.get('files', {}))} game files, {len(st.get('added', {}))} added chunks"
+                     for p, _, st in found]
+            raise ModError(
+                "SMB4 Mod Manager now keeps its list in one place (" + new + "), but found older lists that disagree "
+                "about which game files are installed:\n" + "\n".join(lines) + "\nNothing was moved. Open the OLD "
+                "version that installed mods (SMB4ModManager.exe 1.4 or older, or the old command line `smb4mm "
+                "restore`) and click Restore, so every original is back; then start this version again.")
+        base_path, base, st = found[0]
+        os.makedirs(new, exist_ok=True)
+        copies = {}                                          # rel -> source file
+        for rel in _tree(base):
+            copies[rel] = os.path.join(base, *rel.split("/"))
+        have = {r.split("/")[1] for r in copies if r.startswith("mods/")}
+        extra = []
+        for _, src, _ in found[1:]:
+            for rel in _tree(src):
+                parts = rel.split("/")
+                if parts[0] == "mods" and parts[1] not in have:
+                    copies[rel] = os.path.join(src, *parts)
+                    if parts[1] not in extra:
+                        extra.append(parts[1])
+                elif rel == "settings.json" and rel not in copies:
+                    copies[rel] = os.path.join(src, "settings.json")
+            have |= set(extra)
+        for rel, srcf in copies.items():
+            dst = os.path.join(new, *rel.split("/"))
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copyfile(srcf, dst)
+            if sha1_file(dst) != sha1_file(srcf):
+                raise ModError(f"moving the mod manager state: copy of {rel} failed verification; nothing changed")
+        for rel, rec in st.get("files", {}).items():
+            if rec.get("written") != rec.get("orig") and \
+                    sha1_file(os.path.join(new, "originals", *rel.split("/"))) != rec.get("orig"):
+                raise ModError(f"the old state's backup of {rel} does not match its record; nothing was moved. "
+                               "Restore with the old version first.")
+        tmp = os.path.join(new, "state.json.tmp")
+        json.dump(st, open(tmp, "w"), indent=1, sort_keys=True)
+        os.replace(tmp, os.path.join(new, "state.json"))     # written last: its presence means "moved"
+        msg = f"moved the mod manager state from {base_path} to {new}"
+        if extra:
+            msg += f" (also added, turned off: {', '.join(extra)})"
+        with open(os.path.join(new, "MOVED_FROM.txt"), "w") as f:
+            f.write(msg + "\nOlder versions (1.4 and before) still use the old folder: don't use them any more.\n")
+        if say:
+            say(msg)
+        return msg
+    finally:
+        for s in staged:
+            shutil.rmtree(s, ignore_errors=True)
+
+
+def state_home(say=print, olds=None):
+    """The home every smb4mm front end uses: SMB4MM_HOME if set (no migration), else default_home(), adopting an
+    older state there the first time (migrate_home)."""
+    env = os.environ.get("SMB4MM_HOME")
+    if env:
+        return env
+    home = default_home()
+    migrate_home(home, old_homes() if olds is None else olds, say=say)
+    return home
+
+
 FORMAT = 2   # mod.json "format": bump only for changes an older smb4mm would get wrong (2: logo_component "layers")
 SOURCE = {"texture": ("png", "edit"), "loose": ("png", "edit"), "wwise": ("wav", "edit"), "stream": ("wav", "edit")}   # exactly one of these
 OPS = {"texture": ("archive", "asset"), "loose": ("path",), "wwise": ("bank", "media"),
@@ -282,7 +433,7 @@ def op_key(op):
 class Manager:
     def __init__(self, home=None, assets=None, manifest=MANIFEST, check_running=True, on_log=print, saves=None,
                  save_backups=None):
-        self.home = home or os.environ.get("SMB4MM_HOME") or os.path.join(os.environ["LOCALAPPDATA"], "smb4mm")
+        self.home = home or state_home(say=on_log)
         # save snapshots before apply/restore: on by default for the real game, off for a test copy (assets given)
         self.saves = saves if saves is not None else (SAVE_BASE if assets is None else None)
         self.save_backups = save_backups or os.environ.get("SMB4MM_SAVE_BACKUPS") or default_save_backups()

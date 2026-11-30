@@ -9,6 +9,10 @@ sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import smb4  # noqa: E402
 import smb4paths  # noqa: E402
 from smb4.cluster import Cluster  # noqa: E402
+import atexit, shutil as _sh, tempfile as _tf  # noqa: E402
+# Never the real mod manager state: a Manager built without home= (tests that only read originals) gets a temp one.
+os.environ['SMB4MM_HOME'] = _tf.mkdtemp(prefix='smb4mm_home_')
+atexit.register(_sh.rmtree, os.environ['SMB4MM_HOME'], True)
 TESTS = []
 def test(fn): TESTS.append(fn); return fn
 class Skip(Exception): pass
@@ -530,6 +534,79 @@ def modmgr_save_snapshots():
         assert got == {'Config.ini': b'c', **{f'76561190000000000/{f}': b for f, b in files.items()}}, got.keys()
         for i in range(M.KEEP_SAVE_BACKUPS + 3): mm.backup_saves(f't{i}')
         assert len(mm.save_snapshots()) == M.KEEP_SAVE_BACKUPS
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def modmgr_one_state_home():
+    # S3: one state for the CLI (Store Python: AppData virtualized), the window/exe and the Logo Tool, in
+    # %USERPROFILE%\SMB4 Mod Manager\state; old %LOCALAPPDATA%\smb4mm states adopted once, by hash; old states
+    # that disagree about installed files are refused untouched. Temp folders only.
+    import tempfile, shutil, json, hashlib
+    from smb4 import modmgr as M
+    sha = lambda b: hashlib.sha1(b).hexdigest()
+    assert M.default_home().endswith(os.path.join('SMB4 Mod Manager', 'state')) and 'AppData' not in M.default_home()
+    assert M.state_home(olds=[]) == os.environ['SMB4MM_HOME']           # an override is used as is, no migration
+    tmp = tempfile.mkdtemp(prefix='smb4mm_home_')
+    def old(name, files=None, mods=(), settings=None, enabled=()):
+        h = os.path.join(tmp, name); os.makedirs(os.path.join(h, 'mods'))
+        st = {'enabled': list(enabled), 'files': {}, 'added': {}, 'applied': [], 'build': '1'}
+        for rel, (orig, written) in (files or {}).items():
+            st['files'][rel] = {'orig': sha(orig), 'written': sha(written)}
+            p = os.path.join(h, 'originals', *rel.split('/')); os.makedirs(os.path.dirname(p), exist_ok=True)
+            open(p, 'wb').write(orig)
+        for m in mods:
+            os.makedirs(os.path.join(h, 'mods', m, 'tex'))
+            json.dump({'id': m}, open(os.path.join(h, 'mods', m, 'mod.json'), 'w'))
+            open(os.path.join(h, 'mods', m, 'tex', 'a.png'), 'wb').write(m.encode() * 10)
+        if settings: json.dump({'game': settings}, open(os.path.join(h, 'settings.json'), 'w'))
+        json.dump(st, open(os.path.join(h, 'state.json'), 'w'))
+        return h
+    tree = lambda h: {k: v for k, v in M._tree(h).items()}
+    try:
+        inst = {'FrontEndShared.mt.index': (b'orig', b'modded')}
+        # 1. one old state (the exe's) with an install: adopted whole, originals checked against the record
+        a = old('exe', inst, mods=['bat'], settings='C:/Game', enabled=['bat'])
+        new = os.path.join(tmp, 'new1', 'state')
+        msg = M.migrate_home(new, [(a, False), (os.path.join(tmp, 'missing'), False)], say=None)
+        assert msg and a in msg, msg
+        assert tree(new) == tree(a) and json.load(open(os.path.join(new, 'state.json'))) == json.load(open(os.path.join(a, 'state.json')))
+        assert M.migrate_home(new, [(old('later', mods=['x']), False)], say=None) is None   # once only
+        assert not os.path.exists(os.path.join(new, 'mods', 'x'))
+        # 2. two old states, nothing installed in either (the user's case): base = first, other mods join, off
+        b = old('real', mods=['bat'], enabled=['bat'])
+        v = old('virt', mods=['bat', 'apple-short'], settings='D:/Game', enabled=['apple-short'])
+        new = os.path.join(tmp, 'new2', 'state')
+        msg = M.migrate_home(new, [(b, False), (v, False)], say=None)
+        st = json.load(open(os.path.join(new, 'state.json')))
+        assert st['enabled'] == ['bat'] and 'apple-short' in msg, (st, msg)
+        assert sorted(os.listdir(os.path.join(new, 'mods'))) == ['apple-short', 'bat']
+        assert tree(new)['mods/bat/tex/a.png'] == tree(b)['mods/bat/tex/a.png']
+        assert json.load(open(os.path.join(new, 'settings.json')))['game'] == 'D:/Game'
+        # same old folder read by a child process (how a Store Python reads the real %LOCALAPPDATA%), via robocopy
+        new = os.path.join(tmp, 'new3', 'state')
+        M.migrate_home(new, [(a, True)], say=None)
+        assert tree(new) == tree(a) and not [d for d in os.listdir(os.path.join(tmp, 'new3')) if 'migrate' in d]
+        # 3. they disagree about installed files: refused, nothing written
+        c = old('virt2', mods=['bat'])
+        new = os.path.join(tmp, 'new4', 'state')
+        try:
+            M.migrate_home(new, [(a, False), (c, False)], say=None); raise AssertionError('conflict not refused')
+        except M.ModError as e:
+            assert 'Restore' in str(e) and a in str(e) and c in str(e), e
+        assert not os.path.exists(os.path.join(new, 'state.json')) and not os.path.exists(os.path.join(new, 'mods'))
+        # 4. an install whose backup does not match its record: refused, no state.json
+        d = old('bad', inst); open(os.path.join(d, 'originals', 'FrontEndShared.mt.index'), 'wb').write(b'other')
+        new = os.path.join(tmp, 'new5', 'state')
+        try:
+            M.migrate_home(new, [(d, False)], say=None); raise AssertionError('bad backup not refused')
+        except M.ModError as e:
+            assert 'does not match' in str(e), e
+        assert not os.path.exists(os.path.join(new, 'state.json'))
+        # 5. a Manager on the adopted home sees the install
+        mm = M.Manager(home=os.path.join(tmp, 'new1', 'state'), assets=os.path.join(tmp, 'assets'),
+                       check_running=False, on_log=lambda s: None)
+        assert list(mm.state['files']) == ['FrontEndShared.mt.index'] and mm.state['enabled'] == ['bat']
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

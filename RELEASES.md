@@ -1,5 +1,14 @@
 # Release notes
 
+## 1.4.1 (2026-11-29): one mod list for every program
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- The mod manager window, the command line and the Logo Tool now keep **one** mod list, in
+  `%USERPROFILE%\SMB4 Mod Manager\state`. Before, a Microsoft Store Python's command line kept a separate list
+  (Windows redirects that app's AppData), so it could miss mods installed with the window.
+- The first start moves the old list (`%LOCALAPPDATA%\smb4mm`) over once, checking every file. If older lists
+  disagree about what is installed, it stops and asks you to Restore with the old version first.
+
 ## 1.4.0 (2026-11-28): custom logos coloured like the built-in pieces
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 

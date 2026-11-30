@@ -26,7 +26,7 @@ Player guide: `docs/guide/players.md`.
 ## Commands (`python -I tools/smb4mm.py ...`)
 | Command | Does |
 |---|---|
-| `add <folder\|zip>` / `remove <id>` | put a package in / take it out of the library (`%LOCALAPPDATA%\smb4mm\mods\`) |
+| `add <folder\|zip>` / `remove <id>` | put a package in / take it out of the library (`%USERPROFILE%\SMB4 Mod Manager\state\mods\`) |
 | `enable <id>...` / `disable <id>...` | edit the enabled list; **later in the list wins** a conflict |
 | `apply` | make the game match the enabled list (refuses while `supermegabaseball.exe` runs) |
 | `build <dir>` | compose + verify into a folder, game untouched (backups are still taken) |
@@ -158,6 +158,18 @@ Calibration on the aluminum bat: flags exactly its 2 grip masks (made from the g
 that mix in a low-passed game hit (corr 0.30-0.84; pure synth <= 0.05); its other textures and blank masks pass.
 
 ## How it stays safe 🔬
+- ✅ **One state for every front end** (S3, 2026-11-28): the command line, the window/exe and the Logo Tool all keep
+  the library, `state.json`, the original backups and `settings.json` in `%USERPROFILE%\SMB4 Mod Manager\state\`
+  (`modmgr.state_home()`; `SMB4MM_HOME` or `--home` override it). Until then it was `%LOCALAPPDATA%\smb4mm`, but
+  Windows virtualizes a Microsoft Store app's AppData writes, so a Store-Python command line kept its own copy in
+  `%LOCALAPPDATA%\Packages\PythonSoftwareFoundation.Python.*\LocalCache\Local\smb4mm` and the two disagreed about
+  what was installed (applying from the wrong one would back up modded files as originals). **First run of a new
+  version:** if the new folder has no `state.json`, it adopts the old one: the real `%LOCALAPPDATA%\smb4mm` (what
+  exes 1.1-1.4 used; a Store Python reads it through `robocopy`, a child process that is not virtualized) is the base,
+  mods only the Store-Python copy has join the library turned off; every copied file is checked by sha1 and the
+  backups of installed files against `state.json`; `state.json` is written last. If the old states disagree about
+  installed game files, nothing is moved and it says to Restore with the old version first. The old folders are left
+  as they were (versions 1.4 and older keep using them: don't mix). Test `modmgr_one_state_home`.
 - ✅ **Save snapshots** (S1-S2, 2026-11-27): `apply` and `restore` first zip the whole save folder (all accounts +
   `Config.ini`) to `%USERPROFILE%\SMB4 Mod Manager\save-backups\` (newest 20 kept; `SMB4MM_SAVE_BACKUPS` overrides).
   If the snapshot fails, nothing is changed. Not AppData (a Store Python's writes are virtualized) and not Documents

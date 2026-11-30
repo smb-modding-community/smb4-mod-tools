@@ -20,7 +20,7 @@ sys.path.append(site.getusersitepackages())
 from smb4 import logotool, modmgr  # noqa: E402
 from smb4.modmgr import Manager, ModError  # noqa: E402
 
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 TITLE = f"SMB4 Logo Tool {VERSION}"
 KIND = {"prop": "Prop", "mascot": "Mascot", "shape": "Shape"}
 TABS = ("prop", "mascot", "shape")
@@ -32,7 +32,8 @@ def roles_text(roles):
 
 
 def mm_home():
-    return os.environ.get("SMB4MM_HOME") or os.path.join(os.environ["LOCALAPPDATA"], "smb4mm")
+    """The mod manager's shared state folder (modmgr.state_home: same one as its window and command line)."""
+    return modmgr.state_home(say=None)
 
 
 def find_game_dir():
@@ -41,7 +42,7 @@ def find_game_dir():
         g = json.load(open(os.path.join(mm_home(), "settings.json"))).get("game")
         if g and os.path.isdir(os.path.join(g, "D3D12", "assets")):
             return g
-    except (OSError, ValueError):
+    except (OSError, ValueError, ModError):   # ModError: old states disagree; shown on 'add'
         pass
     return modmgr.find_game()[0]
 

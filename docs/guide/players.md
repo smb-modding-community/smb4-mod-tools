@@ -97,11 +97,15 @@ When the top bar is **yellow ("Game files are original")**, you're clear to play
   version usually still works; if one doesn't, the log says which.
 - **Steam "Verify integrity of game files"** also puts the original files back. That's fine; click Apply changes
   to reinstall your mods.
+- **Updating from version 1.4 or older:** the mod manager now keeps its list in `%USERPROFILE%\SMB4 Mod Manager\state`
+  and moves your old list there the first time it starts. If it says the old lists disagree about installed files,
+  open your old version, click **Restore originals**, then start the new one again.
 - **Your saves** are snapshotted before every Apply and Restore, in `%USERPROFILE%\SMB4 Mod Manager\save-backups\`
   (the last 20 are kept).
 - **Removing a mod:** turn it off, click **Apply changes**, then **Remove mod**.
 - **Uninstalling the mod manager:** click **Restore originals**, close it, then delete the exe and the folder
-  `%LOCALAPPDATA%\smb4mm` (its list and file backups).
+  `%USERPROFILE%\SMB4 Mod Manager` (its list, file backups in `state`, and save snapshots). Version 1.4 and older
+  used `%LOCALAPPDATA%\smb4mm` instead; delete that too if it is there.
 
 ## When something goes wrong
 

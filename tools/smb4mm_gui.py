@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from smb4 import modmgr  # noqa: E402
 from smb4.modmgr import Manager, ModError  # noqa: E402
 
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 TITLE = f"SMB4 Mod Manager {VERSION}"
 
 
@@ -25,7 +25,8 @@ def settings_path(home):
 
 
 def default_home():
-    return os.environ.get("SMB4MM_HOME") or os.path.join(os.environ["LOCALAPPDATA"], "smb4mm")
+    """The shared state folder (modmgr.state_home: same one as the command line and the Logo Tool)."""
+    return modmgr.state_home(say=None)
 
 
 def set_icon(root):
@@ -424,7 +425,12 @@ def main():
         ttk.Style().theme_use("vista")
     except tk.TclError:
         pass
-    App(root)
+    try:
+        App(root)
+    except ModError as e:   # e.g. old states that disagree (modmgr.migrate_home): tell the player, change nothing
+        messagebox.showerror(TITLE, str(e))
+        root.destroy()
+        sys.exit(1)
     root.mainloop()
 
 

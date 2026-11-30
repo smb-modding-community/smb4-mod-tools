@@ -13,7 +13,8 @@ Usage (run with `python -I`):
   smb4mm.py check <folder>           is the package valid AND shareable (no game data, no personal data)?
   smb4mm.py saves [label|list]       snapshot the save folder now (apply/restore do this automatically)
 
-Options (before the command): --home <dir> (default %LOCALAPPDATA%\\smb4mm or SMB4MM_HOME), --assets <dir>.
+Options (before the command): --home <dir> (default %USERPROFILE%\\SMB4 Mod Manager\\state, or SMB4MM_HOME;
+the first run adopts the old %LOCALAPPDATA%\\smb4mm state), --assets <dir>.
 """
 import os
 import sys
@@ -35,7 +36,10 @@ def main(argv):
     if not argv:
         raise SystemExit(__doc__)
     cmd, args = argv[0], argv[1:]
-    mm = Manager(home=kw.get("home"), assets=kw.get("assets"))
+    try:
+        mm = Manager(home=kw.get("home"), assets=kw.get("assets"))
+    except ModError as e:
+        raise SystemExit(f"error: {e}") from None
     if cmd == "list":
         for mid, m in mm.library().items():
             on = mm.state["enabled"].index(mid) + 1 if mid in mm.state["enabled"] else None
