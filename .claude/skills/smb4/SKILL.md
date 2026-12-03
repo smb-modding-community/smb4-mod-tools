@@ -25,6 +25,25 @@ description: Super Mega Baseball 4 modding with the SMB4 mod tools. Use for any 
   then polish. Facts proven offline get 🔬; only an in-game check gets ✅.
 - Run Python with `python -I`. Windows PowerShell 5.1 can't open paths over 260 characters: keep mod folders flat.
 
+## Every mod must work in the mod manager (definition of done)
+A mod is finished only when all of these pass. If one fails, fix the mod (or extend the mod manager), never work
+around it.
+1. **It's an smb4mm package:** one flat folder with `mod.json` at the top plus the mod's own PNG/WAV/OBJ, using only
+   the steps in `mod-manager/mod_json_reference.md`. No installers, scripts, `.bat`/`.ps1`, patched archives, loose
+   game files, DLLs or instructions to copy files by hand. If the mod manager can't express a change, add a new step to
+   `tools/smb4/modmgr.py` (with a test and a reference section) instead of shipping a side tool.
+2. **`python -I tools/smb4mm.py check <folder>` says it's valid and shareable.**
+3. **It composes against the player's own install without touching the game:**
+   `python -I tools/smb4mm.py --home <scratch> add <folder>`, `enable <id>`, `build <scratch>\out` (all pass).
+4. **It installs and restores cleanly:** `add` the folder *and* its `.zip` in the real library, `enable`, `apply`,
+   then `restore` → `smb4mm status` shows nothing modded (the in-game check sits between apply and restore).
+5. **Say which mod manager it needs.** `texture`, `loose`, `wwise`, `cluster`, `strings`, `logo`, `fence`,
+   `logo_slot`, `stream` and `logo_component` work in the released exe 1.4.1. `mesh`, `mesh_bounds` and `lightmap`
+   are newer: those mods need the mod manager from this repo (`python -I tools/smb4mm.py` / `smb4mm_gui.py`) until the
+   next release. Put that in the mod's README. Don't raise `"format"` unless the step changed meaning.
+6. Ship it as the folder zipped flat (`mod.json` at the top of the zip), with a short README: what it changes, which
+   park/team/sound, the mod manager version it needs, and "Restore before online play".
+
 ## Tools (`tools/`)
 - `smb4mm.py` / `smb4mm_gui.py`: the mod manager (`add|enable|disable|apply|restore|status|check|build|saves`).
 - `smb4assets.py`: catalog of the install (`catalog|find|export`), prints ready `mod.json` lines.

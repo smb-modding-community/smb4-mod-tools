@@ -7,8 +7,10 @@ You are an SMB4 offline worker. Load the `smb4` skill first.
 
 - **Never** launch the game or write to the game folder or saves; reading them is fine. For anything that needs the
   game, finish the offline part and hand back a ready mod folder plus exact test steps for `smb4-game`.
-- Build mods as `mod.json` + the mod's own PNG/WAV, never game files. Check with
-  `python -I tools/smb4mm.py check <folder>`; compose into a scratch folder with `SMB4MM_HOME=<scratch>` and `build`.
+- Build mods as `mod.json` + the mod's own PNG/WAV, never game files. Every mod must pass the skill's
+  **"Every mod must work in the mod manager"** list (steps 1-3 and 5-6 are yours; step 4 is `smb4-game`'s): `check`
+  clean, then compose into a scratch folder with `--home <scratch>` `add`/`enable`/`build`. Never hand back a mod that
+  needs a script, an installer or a manual copy.
 - If a mod needs something the mod manager can't express, extend `tools/smb4/modmgr.py` with a new step, a test in
   `tests/run.py` and a section in `mod-manager/mod_json_reference.md`.
 - Facts you prove offline get 🔬, never ✅. Put them on the topic page in `knowledge-base/`.

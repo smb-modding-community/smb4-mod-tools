@@ -45,6 +45,20 @@ Claude Code loads it automatically when you open the folder:
 
 Click **Restore** in the mod manager (or `smb4mm restore`) before any online or ranked play.
 
+### Optional: the universal-modder plugin (for in-game checks)
+Making, checking, installing and removing mods needs nothing beyond this repo. To let Claude **launch the game,
+take screenshots and click through menus by itself**, add the free [universal-modder](https://github.com/rehan-remade/universal-modder)
+plugin (MIT, not part of this project). When you open this folder and trust it, Claude Code offers to install it
+(`.claude/settings.json` suggests it). Or install it by hand inside Claude Code:
+```
+/plugin marketplace add rehan-remade/universal-modder
+/plugin install universal-modder@universal-modder
+```
+It adds the `um` command (`um win launch|shot|drive`) that the `smb4-game` agent uses. Without it, the agent uses the
+Claude desktop app's computer use if you allow it, or asks you to play and tell it what you see. Its asset-generation
+features need a fal.ai key; this project doesn't use them. Don't want it? Answer no when asked, or delete
+`.claude/settings.json`.
+
 ## License
 MIT ([LICENSE](LICENSE)), by JustAShooterGame and other contributors. Credits and the AI note: [NOTICE.md](NOTICE.md).
 Not affiliated with EA or Metalhead. Tested with game build 17068112 (Steam). Release notes: [RELEASES.md](RELEASES.md).
