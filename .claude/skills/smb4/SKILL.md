@@ -38,9 +38,10 @@ around it.
 4. **It installs and restores cleanly:** `add` the folder *and* its `.zip` in the real library, `enable`, `apply`,
    then `restore` → `smb4mm status` shows nothing modded (the in-game check sits between apply and restore).
 5. **Say which mod manager it needs.** `texture`, `loose`, `wwise`, `cluster`, `strings`, `logo`, `fence`,
-   `logo_slot`, `stream` and `logo_component` work in the released exe 1.4.1. `mesh`, `mesh_bounds` and `lightmap`
-   are newer: those mods need the mod manager from this repo (`python -I tools/smb4mm.py` / `smb4mm_gui.py`) until the
-   next release. Put that in the mod's README. Don't raise `"format"` unless the step changed meaning.
+   `logo_slot`, `stream` and `logo_component` work in mod manager 1.4.1 and newer (`layers` in `logo_component`:
+   1.4.0). `mesh`, `mesh_bounds` and `lightmap` need **1.5.0 or newer**; older ones refuse them with "unknown op".
+   Put the minimum version in the mod's README. Don't raise `"format"` unless the step changed meaning. A step added
+   after the latest release works only from this repo's source until the next release: say so.
 6. Ship it as the folder zipped flat (`mod.json` at the top of the zip), with a short README: what it changes, which
    park/team/sound, the mod manager version it needs, and "Restore before online play".
 

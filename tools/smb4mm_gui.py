@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from smb4 import modmgr  # noqa: E402
 from smb4.modmgr import Manager, ModError  # noqa: E402
 
-VERSION = "1.4.1"
+VERSION = "1.5.0"
 TITLE = f"SMB4 Mod Manager {VERSION}"
 
 

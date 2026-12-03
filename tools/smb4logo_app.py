@@ -20,7 +20,7 @@ sys.path.append(site.getusersitepackages())
 from smb4 import logotool, modmgr  # noqa: E402
 from smb4.modmgr import Manager, ModError  # noqa: E402
 
-VERSION = "1.4.1"
+VERSION = "1.5.0"
 TITLE = f"SMB4 Logo Tool {VERSION}"
 KIND = {"prop": "Prop", "mascot": "Mascot", "shape": "Shape"}
 TABS = ("prop", "mascot", "shape")

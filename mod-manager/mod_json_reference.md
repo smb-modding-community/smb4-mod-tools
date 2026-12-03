@@ -146,7 +146,7 @@ Japanese, music, longer UI sounds). smb4mm writes our PCM `.wem` and points ever
   ticks that played (0.4 s each, at the exact times the add-on log shows them opening) and the UI music track's
   0.3/0.2 s pulses. Test `modmgr_stream_op`.
 
-### `mesh` + `mesh_bounds`: new geometry for a park mesh ✅ (2026-11-30; loads in game 2026-12-01, jumbotron V1/V2)
+### `mesh` + `mesh_bounds`: new geometry for a park mesh ✅ (2026-11-30; loads in game 2026-12-01, jumbotron V1/V2; needs smb4mm 1.5.0+)
 ```json
 {"op": "mesh", "archive": "Stadium05", "asset": "assets/scenes/baseball/Stadium05/export/Stadium05.DAE",
  "mesh": "JumbotronBigSurface", "obj": "geo/shape.obj", "grow_bounds": true}
@@ -178,7 +178,7 @@ so instance lists and fixup tables stay identical. Single-segment, single-instan
   `mods/packages/make_lab_jumbotron.py`. `mods/packages/lab-t4-statue-ball` (Motor Yard statue -> Blender-made
   baseball on a plinth), generator `mods/packages/make_lab_t4.py`.
 
-### `lightmap` + `"lightmap_uv"`: own baked lighting for a new mesh 🔬 (T5, 2026-12-01; not yet seen in game)
+### `lightmap` + `"lightmap_uv"`: own baked lighting for a new mesh ✅ (T5, 2026-12-01; in game 2026-12-02 day/evening/night; needs smb4mm 1.5.0+)
 ```json
 {"op": "mesh", "archive": "Stadium05", "asset": "assets/scenes/baseball/Stadium05/export/Stadium05.DAE",
  "mesh": "Statue", "obj": "geo/shape.obj", "lightmap_uv": "geo/shape_lm.obj", "grow_bounds": true}

@@ -1,5 +1,20 @@
 # Release notes
 
+## 1.5.0 (2026-12-02): new shapes in parks, with their own lighting
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **New mod steps for park geometry:** `mesh` replaces a park mesh with your own OBJ (made in Blender or any 3D
+  app), even with more vertices than the original; `mesh_bounds` keeps the park's day, evening and night versions in
+  step. Seen in game: a new scoreboard shape and a baseball on a plinth at Motor Yard.
+- **`lightmap`: your own baked lighting** for a new shape, so it's lit like the rest of the park at day, evening and
+  night (`"lightmap_uv"` on the `mesh` step gives it its own lightmap layout). Details in
+  `mod-manager/mod_json_reference.md`.
+- Mods using these steps need **mod manager 1.5.0 or newer**; older versions refuse them with "unknown op".
+  Everything else is unchanged: mods made for 1.4.x still work, and the mod list stays in
+  `%USERPROFILE%\SMB4 Mod Manager\state`.
+- For mod makers using Claude Code: the repo suggests the optional universal-modder plugin, and the bundled agents
+  only call a mod done when it installs and restores cleanly in the mod manager.
+
 ## 1.4.1 (2026-11-29): one mod list for every program
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 
