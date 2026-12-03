@@ -922,6 +922,27 @@ def crowd_seats_decode_and_edit():
     assert r2['after'] == 0 and CR.Crowd(out2).parked.all()
 
 @test
+def modmgr_crowd_ops_of_two_mods_both_run():
+    # P4e (2026-12-03): two park packages with the same crowd op text ({"seats": "crowd/seats.json"}) used to share
+    # one conflict key, so only the later mod's fans were placed. Every mod's crowd op must be planned.
+    import json, tempfile
+    from smb4.modmgr import Manager
+    tmp = tempfile.mkdtemp(prefix='smb4mm_crowd_')
+    os.makedirs(os.path.join(tmp, 'assets'))
+    mm = Manager(home=os.path.join(tmp, 'home'), assets=os.path.join(tmp, 'assets'), check_running=False)
+    for mid in ('crowd-one', 'crowd-two'):
+        d = os.path.join(tmp, mid)
+        os.makedirs(os.path.join(d, 'crowd'))
+        json.dump({'seats': [[50, 50, 5, 1, 1]]}, open(os.path.join(d, 'crowd/seats.json'), 'w'))
+        json.dump({'id': mid, 'name': mid, 'version': '0', 'format': 1, 'ops': [
+            {'op': 'crowd', 'stadium': 'Stadium05', 'seats': 'crowd/seats.json'}]}, open(os.path.join(d, 'mod.json'), 'w'))
+        mm.add(d)
+        mm.enable(mid)
+    targets, conflicts = mm.plan()
+    assert sorted(v[0] for v in targets.values() if v[1]['op'] == 'crowd') == ['crowd-one', 'crowd-two'], targets
+    assert not conflicts, conflicts
+
+@test
 def physics_shape_replace_and_hide():
     # P3b (2026-12-02): one collision shape replaced in place (fits its counts: padding = copies of vertex 0 and
     # triangle 0) or hidden (dropped 500 m); cluster size and every other shape unchanged.

@@ -702,6 +702,8 @@ class Manager:
             for op in m["ops"]:
                 for o in [op] + self._label_ops(op):
                     k = op_key(o)
+                    if o["op"] == "crowd":    # every mod's crowd op runs, even with the same text (seats files are per mod)
+                        k = k + (mid,)
                     if k in targets:
                         conflicts.append((k, targets[k][0], mid))
                     targets[k] = (mid, o, m["_dir"])
