@@ -103,12 +103,13 @@ def walk_meshes(b, L):
             raise ValueError("not a mesh list")
         fmt = "H" if ib == 2 * ic else "I"
         idx = struct.unpack_from(f"<{ic}{fmt}", b, p)
+        idx_off = p
         p = (p + ib + 3) & ~3
         vtx = p
         p = (p + vb + 3) & ~3
         if max(idx, default=0) >= vc:
             raise ValueError("index out of range")
-        out.append({"index": k, "indices": idx, "vtx_off": vtx, "count": vc,
+        out.append({"index": k, "indices": idx, "vtx_off": vtx, "count": vc, "idx_off": idx_off, "idx_fmt": fmt,
                     "verts": [struct.unpack_from("<3f", b, vtx + 12 * i) for i in range(vc)]})
     if not 0 <= L["end"] - p < 16:  # the list itself is padded at the end (0 or 4 bytes seen)
         raise ValueError("mesh arrays don't end at the list end")

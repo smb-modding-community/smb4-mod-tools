@@ -95,6 +95,20 @@ right line 0.5°, center 45°, left line 89.5°, linear between; distances land 
   parks; parks **02 (24%), 04 (53%), 07 (60%)** are refused unless `"allow_partial_visuals": true` (their walls are
   built differently, likely taller than the 7.5 m band). Under 300 ft smb4mm notes that outfielders may stand behind
   the wall (compiled depth, `../limits.md`). There is no park 24 (no files).
+- **`profile_ft`: a whole outline** ✅ (P1, 2026-12-02; loads and plays in game at Motor Yard; RF/right-center wall clips into the old bleachers there, expected until the stands are replaced; ball-off-wall not tested yet): `{"op": "fence", "stadium": "Stadium05",
+  "profile_ft": [[0, 302], [5, 380], ..., [90, 310]]}`, degrees from the right-field line (0) to the left-field line (90),
+  any number of points, linear between them. The home-run shape is a few vertical columns joined by flat panels
+  (Motor Yard: 7 columns, 4 free between the poles), so its columns are **re-placed** at the angles where straight
+  panels follow the outline best (same vertex count and order; the pole columns stay); walls (physics and visible) are
+  then moved onto that fitted line, so the wall you see and the home-run line agree. smb4mm reports how close it got
+  (a real-park outline traced onto Motor Yard: within 11 ft). Test `fence_profile_outline`. Wall heights: `wall_ft`.
+- **`wall_ft`: wall heights** 🔬 (P2, 2026-12-02; not yet in game): add `"wall_ft": [{"from": 54, "to": 90,
+  "height": 37}]` to a fence op (any target). Inside each range (degrees from the RF line) the padded wall physics and
+  the visible wall pieces on the fence line are scaled up (or down) from the park's own wall top (Motor Yard LF:
+  3.2 m) to the new height; textures stretch with them. The home-run trigger's low edge goes to the new height minus
+  the park's own gap (Motor Yard: 0.52 m); a range end in the field gets two home-run columns (at the end and 1 deg
+  inside) so the trigger steps up there instead of sloping. With `profile_ft` every home-run column now takes the
+  park's own low edge at its new angle (6.6 m in Motor Yard's RF, 2.7 m elsewhere), flattened to a 0.25 m band.
 - Not moved: the visible foul poles (not found in the park models), painted distance numbers on the wall (texture).
 - Tests `fence_edit_matches_proven_motor_yard` (visual byte-identical to the 2026-11-25 in-game edit),
   `modmgr_fence_op` (copy of Stadium05: distances, duplicate, restore).
@@ -173,10 +187,68 @@ so instance lists and fixup tables stay identical. Single-segment, single-instan
   each triangle borrows from one chart of the original's lightmap, skipping AO-dark parts) or `"vertex"` (the T3
   rule that banded big faces). Details: [../knowledge-base/formats/stadium_visual.md](../knowledge-base/formats/stadium_visual.md). Test
   `stadium_visual_lighting_fix`. Older smb4mm builds ignore both keys (they build the T3 rule).
+- **Mesh already edited by an earlier mod (2026-12-03, offline 🔬):** the `mesh` op always borrows its baked lighting
+  from the game's ORIGINAL copy of that mesh (the one the lightmap was baked for), not from earlier edits. So a
+  template mod can hide a mesh (`mesh_hide`) and a later mod can still fill it with new geometry. (Before, the later
+  mod sampled the hidden 1 mm triangle and every triangle became its own chart: 237k vertices, refused.) Test
+  `mesh_hide_and_segment`.
 - Lab packages: `mods/packages/lab-jumbotron-v1` (pyramid, same size) and `-v2` (ball, grown) pin the T3 rule
   (`"max_edge": 0, "bake": "vertex"`, = the bytes tested in game); `-v1fix` = the pyramid with the fix; generator
   `mods/packages/make_lab_jumbotron.py`. `mods/packages/lab-t4-statue-ball` (Motor Yard statue -> Blender-made
   baseball on a plinth), generator `mods/packages/make_lab_t4.py`.
+
+### `mesh` `"segment"` + `mesh_hide`: any piece of a park mesh 🔬 (P3a, 2026-12-02; not yet in game)
+```json
+{"op": "mesh", "archive": "Stadium05", "asset": "assets/scenes/baseball/Stadium05/export/Stadium05.DAE",
+ "mesh": "StairsLower_StairsLowerR004", "segment": 1, "obj": "geo/stairs.obj", "grow_bounds": true}
+{"op": "mesh_hide", "archive": "Stadium05", "asset": "assets/scenes/baseball/Stadium05/export/Stadium05.DAE",
+ "mesh": "Railings_RailingsR005"}
+```
+- A mesh with several segments (material pieces) needs `"segment"` (0-based) in the `mesh` op; the other segments
+  keep their geometry. `mesh_hide` turns the mesh (or `"segment": [..]`) into one 1 mm triangle per segment at its
+  culling box corner: nothing is removed, so instance lists and fixups stay identical. Runs after `fence` edits on the
+  same cluster. Not hidden: the mesh's collision (physics clusters) and anything placed by other data (crowd).
+- Test `mesh_hide_and_segment`.
+
+### `physics_shape`: replace or remove one collision shape 🔬 (P3b, 2026-12-02; not yet in game)
+```json
+{"op": "physics_shape", "stadium": "Stadium05", "shape": "P_StandSeatingOutfield01_P_StandSeatingOutfield004", "obj": "geo/collision.obj"}
+{"op": "physics_shape", "stadium": "Stadium05", "shape": "P_RailingsR3_P_RailingsR004", "hide": true}
+```
+- In the park's physics and its duplicate, in place (same cluster size; names from `phyrephys.py info`). `obj`: our
+  OBJ convention, world metres; it must fit the shape's vertex and triangle counts (unused ones become copies of the
+  first vertex/triangle). `hide`: the shape keeps its geometry 500 m under the park (no degenerate triangles).
+  Runs after `fence` edits. Moving vertices is proven in game (fence); rewriting triangles in place is not yet.
+- Blender side: `park_blockout.py` adds `Stands_<name>_Collision` (front wall + one ramp, 45 samples = 135 vertices,
+  176 triangles); `tools/blender/export_park_pieces.py` writes any blockout objects as OBJs for `mesh`/`physics_shape`.
+- `mesh_bounds` ops for the same mesh with different OBJs (one per segment) all apply (boxes only grow).
+- Test `physics_shape_replace_and_hide`.
+
+### `mesh_cut` + `physics_shape` `"cut"`: remove part of a big mesh or shape 🔬 (P3b, 2026-12-02; not yet in game)
+```json
+{"op": "mesh_cut", "archive": "Stadium05", "asset": "assets/scenes/baseball/Stadium05/export/Stadium05.DAE",
+ "mesh": "StadiumShellGeo", "region": {"angles": [0.5, 40], "r": [100, 170]}}
+{"op": "physics_shape", "stadium": "Stadium05", "shape": "P_Structure", "cut": {"angles": [0.5, 40], "r": [100, 170]}}
+```
+- Region: any of `angles` (game degrees, 0 = RF line), `r` (metres from home), `z` (metres). Triangles whose centre
+  is inside are removed, computed at apply time from the player's own files (nothing of the game ships in the mod).
+  Visual: only the index block shrinks (vertices stay; optional `"segment": [..]`). Collision: cut triangles become
+  copies of a kept one (same size). For park-wide meshes like the stadium shell that can't be hidden whole.
+- Prefab clusters work with `mesh_hide`/`mesh` too, e.g. `assets/scenes/baseball/Stadium05/export/prefabs/Stadium05_Jumbotron.DAE`
+  mesh `Jumbotron`. Test `mesh_and_physics_cut`.
+
+### `crowd`: remove and place the park's fans ✅ (P3d, 2026-12-03; in game the same day)
+```json
+{"op": "crowd", "stadium": "Stadium05", "remove": "all"}
+{"op": "crowd", "stadium": "Stadium05", "remove": {"angles": [-45, 60], "r": [45, 200]}, "seats": "crowd/seats.json"}
+```
+- The crowd = the Seat list in `StadiumNNExtras.agx` ([../knowledge-base/formats/stadium_crowd.md](../knowledge-base/formats/stadium_crowd.md)).
+  `remove`: `"all"` or a region (as `mesh_cut`); those seats are parked 500 m under the park. `seats`: the mod's
+  own seat spots, JSON `{"seats": [[x, y, z, back_x, back_y], ...]}` or CSV rows (game frame, z = tread height,
+  back = away from the field); they take parked slots, so a mod can only add as many as are free (the park's own
+  count in all). Every crowd op runs, in load order (a template can remove all, a later mod fills its stands).
+  Same size; light-cull cubes rebuilt.
+- Seats from Blender: `park_blockout.py` writes `<blend>_seats.json`. Test `crowd_seats_decode_and_edit`.
 
 ### `lightmap` + `"lightmap_uv"`: own baked lighting for a new mesh ✅ (T5, 2026-12-01; in game 2026-12-02 day/evening/night; needs smb4mm 1.5.0+)
 ```json

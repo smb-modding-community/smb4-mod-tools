@@ -685,12 +685,17 @@ def material_uv_set(seg):
     return sets[0] if sets else None
 
 
-def build_streams(V, seg, P, N, T, UV, tile=4.0, bake="chart", ao=None, LM=None):
+def build_streams(V, seg, P, N, T, UV, tile=4.0, bake="chart", ao=None, LM=None, source=None):
     """New data for every vertex block of `seg` (same streams, same order) for local-space geometry P/N/T.
     bake: how the baked-lighting UV sets are sampled (sample_baked). LM: own lightmap UVs per vertex: the
     lightmap set (ST 2) is then written from them, not sampled (the other baked sets still are). Returns ([bytes per
-    block], report dict, P, T) - with bake='chart' vertices on chart borders are duplicated, so P/T can grow."""
-    orig, oidx = V.read(seg)
+    block], report dict, P, T) - with bake='chart' vertices on chart borders are duplicated, so P/T can grow.
+    source: (Visual, segment) the baked sets are sampled from (default: V, seg itself), e.g. the game's original
+    segment when an earlier edit already hid or replaced this one (same streams, same lightmap)."""
+    SV, sseg = source if source is not None else (V, seg)
+    if [(b["semantic"], b["set"], b["type"]) for b in sseg["blocks"]] != [(b["semantic"], b["set"], b["type"]) for b in seg["blocks"]]:
+        raise ValueError(f"segment {seg['k']}: bake source has other vertex streams")
+    orig, oidx = SV.read(sseg)
     OP, OT = orig[("Vertex", 0)], oidx.reshape(-1, 3)
     uvset = material_uv_set(seg)
     if UV is None:
@@ -829,7 +834,7 @@ def grow_level_bounds(data, name, geo):
 
 
 def replace_mesh(data, name, geo, same_size=False, allow_outside_bounds=False, grow_bounds=False, tile=4.0,
-                 max_edge=None, bake="chart"):
+                 max_edge=None, bake="chart", segment=None, bake_from=None):
     """New cluster bytes with mesh `name`'s geometry replaced by `geo` (Geometry in world space).
     same_size: keep every count (pad with degenerate vertices/triangles; the new mesh must fit); the cluster keeps
     its exact size. Otherwise the vertex/index blocks grow or shrink and every later GPU offset shifts.
@@ -838,13 +843,19 @@ def replace_mesh(data, name, geo, same_size=False, allow_outside_bounds=False, g
     Lighting fix (2026-12-01): max_edge (metres; None = auto_max_edge, 0 = off) first splits every longer edge,
     so big flat faces get enough vertices to follow the borrowed lightmap; bake='chart' keeps each triangle's
     baked UVs inside one chart of the original (sample_baked). The T3 rule = max_edge=0, bake='vertex'.
-    Returns (bytes, report)."""
+    segment: which segment (material piece) of a multi-segment mesh gets the geometry (0-based); the others keep
+    theirs (hide them with hide_mesh).
+    bake_from: cluster bytes to borrow the baked lighting from (the game's original cluster when `data` already
+    holds earlier edits: a hidden segment is one 1 mm triangle, nothing to sample). Returns (bytes, report)."""
     V = Visual(data)
     mesh = V.find_mesh(name)
     segs = V.segments(mesh)
-    if len(segs) != 1:
-        raise ValueError(f"mesh {name!r} has {len(segs)} segments (only single-segment meshes are supported)")
-    seg = segs[0]
+    if segment is None and len(segs) != 1:
+        raise ValueError(f"mesh {name!r} has {len(segs)} segments (material pieces): pick one with 'segment' "
+                         f"(0-{len(segs) - 1})")
+    if segment is not None and not 0 <= segment < len(segs):
+        raise ValueError(f"mesh {name!r} has {len(segs)} segments, no segment {segment}")
+    seg = segs[segment or 0]
     insts = V.instances_of(mesh)
     if len(insts) != 1:
         raise ValueError(f"mesh {name!r} is placed {len(insts)} times (only a single instance is supported)")
@@ -875,8 +886,13 @@ def replace_mesh(data, name, geo, same_size=False, allow_outside_bounds=False, g
         raise ValueError(f"new mesh leaves the instance bounds (local {lo.round(2)}..{hi.round(2)}, bounds "
                          f"{bmin.round(2)}..{(bmin + bsize).round(2)}): set grow_bounds and grow the levels' own "
                          f"copies too (mesh_bounds op), or stay inside")
-    ao = V.baked_ao(insts[0]) if bake == "chart" else None
-    blocks, rep, P, T = build_streams(V, seg, P, N, T, UV, tile, bake, ao, LM)
+    SV, sinst, sseg = V, insts[0], seg
+    if bake_from is not None:
+        SV = Visual(bake_from)
+        smesh = SV.find_mesh(name)
+        sseg, sinst = SV.segments(smesh)[segment or 0], SV.instances_of(smesh)[0]
+    ao = SV.baked_ao(sinst) if bake == "chart" else None
+    blocks, rep, P, T = build_streams(V, seg, P, N, T, UV, tile, bake, ao, LM, source=(SV, sseg))
     if len(P) > 65535:
         raise ValueError(f"{len(P)} vertices after tessellation (max_edge {max_edge:g} m) / chart splits: u16 "
                          f"indices allow 65,535; raise max_edge or simplify the shape")
@@ -902,6 +918,75 @@ def replace_mesh(data, name, geo, same_size=False, allow_outside_bounds=False, g
                used=(len(P), len(T) * 3), local_bounds=(lo.round(3).tolist(), hi.round(3).tolist()), inside=inside,
                size=(len(V.b), len(out)))
     return out, rep
+
+
+def segment_count(data, name):
+    V = Visual(data)
+    return len(V.segments(V.find_mesh(name)))
+
+
+def hide_mesh(data, name, segments=None):
+    """Hide a park mesh (or some of its segments): each segment's geometry becomes one 1 mm triangle at the corner of
+    its instance's culling box (smallest legal draw; no object is removed). -> (bytes, report)."""
+    V = Visual(data)
+    mesh = V.find_mesh(name)
+    n = len(V.segments(mesh))
+    insts = V.instances_of(mesh)
+    if len(insts) != 1:
+        raise ValueError(f"mesh {name!r} is placed {len(insts)} times (only a single instance is supported)")
+    R, t = V.matrix(insts[0])
+    bmin, bsize = V.bounds(insts[0])
+    c = R @ (bmin + 0.001 * bsize) + t
+    tri = Geometry([c, c + (0.001, 0, 0), c + (0, 0.001, 0)], [[0, 1, 2]], normals=[(0, 0, 1)] * 3, uv=[(0, 0)] * 3)
+    picks = list(range(n)) if segments is None else list(segments)
+    out, reps = data, []
+    for k in picks:
+        out, r = replace_mesh(out, name, tri, max_edge=0, bake="vertex", segment=k if n > 1 else None)
+        reps.append(r)
+    return out, dict(segments=picks, of=n, size=(len(data), len(out)), vertices=[r["vertices"] for r in reps])
+
+
+def in_region(W, region):
+    """W (n,3) world points -> bool: inside region {"angles": [a0, a1] (game degrees, 0 = RF line), "r": [r0, r1]
+    (metres from home), "z": [z0, z1]}; a missing key = no limit."""
+    a = np.degrees(np.arctan2(W[:, 1], W[:, 0]))
+    r = np.hypot(W[:, 0], W[:, 1])
+    ok = np.ones(len(W), bool)
+    for v, key in ((a, "angles"), (r, "r"), (W[:, 2], "z")):
+        if key in region:
+            lo, hi = region[key]
+            ok &= (v >= lo) & (v <= hi)
+    return ok
+
+
+def cut_mesh(data, name, region, segments=None):
+    """Remove a park mesh's triangles whose centre lies inside `region` (see in_region), computed from the player's
+    own file: vertex data stays as it is, only the index block shrinks (a segment left empty keeps one degenerate
+    triangle). -> (bytes, report)."""
+    V = Visual(data)
+    mesh = V.find_mesh(name)
+    insts = V.instances_of(mesh)
+    if len(insts) != 1:
+        raise ValueError(f"mesh {name!r} is placed {len(insts)} times (only a single instance is supported)")
+    nseg = len(V.segments(mesh))
+    picks = list(range(nseg)) if segments is None else list(segments)
+    out, cut = data, []
+    for k in picks:
+        V = Visual(out)
+        seg = V.segments(mesh)[k]
+        R, t = V.matrix(insts[0])
+        st, idx = V.read(seg)
+        W = st[("Vertex", 0)] @ R.T + t
+        T = idx.reshape(-1, 3)
+        gone = in_region(W[T].mean(1), region)
+        keep = T[~gone]
+        if not len(keep):
+            keep = np.zeros((1, 3), np.int64)
+        blocks = [bytes(V.b[V.vb0 + bl["off"]: V.vb0 + bl["off"] + bl["size"]]) for bl in seg["blocks"]]
+        nv = seg["blocks"][0]["count"]
+        out = _splice(V, seg, blocks, keep.reshape(-1).astype("<u2").tobytes(), nv, keep.size)
+        cut.append((k, int(gone.sum()), len(T)))
+    return out, dict(segments=cut, size=(len(data), len(out)))
 
 
 def _splice(V, seg, new_blocks, new_idx, nv, ni):

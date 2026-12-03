@@ -201,3 +201,15 @@ Generic cluster layout: [cluster.md](cluster.md). Facts below are from Motor Yar
 - Open: the pedestal (StatueGarden, lightmap 104) still carries the old statue's baked shadow; Enlighten GI (ST 5)
   is still borrowed from the statue; the 05B model is approximate (corr 0.95); whether the game reads BakedAO from
   the DAE or the level copy is unknown (both written).
+
+## Stand dimensions (Motor Yard reference) 🔬 (2026-12-02)
+Measured on a phyre2gltf export of Stadium05 in Blender (`tools/blender/import_park_gltf.py`); numbers in
+`lab/stadium/ref/motoryard_stands.json`. Frame: metres, Z up, home = origin, LF line = +Y, RF line = +X.
+- Parts are named by role: `StandSeating*` (stepped seat strips), `StandSeatingMid_*Mid/Upper`, `StairsLower/Upper_*`
+  (aisles), `Railings_*`, `Default_Roof*`, `WallLow` (front wall), `FoulPole_0N`, `LightStand_0NN`, `Dugout_*`, `Bullpen*`.
+- Rows: tread **1.333 m** everywhere; riser **0.444 m** (lower bowl, mid tier, ~18 deg) or **1.0 m** (upper deck, ~37 deg).
+  Seats are one stepped strip per row (seat at +0.26 m, back +0.44 m, 0.65-1.53 m back from the tread front) with a
+  seat texture; no single-seat meshes. The crowd is not part of these meshes.
+- LF side: front wall 1.2 m tall, 16.2 m off the line; lower bowl 17 rows (z 0.5 -> 7.6); mid tier 9 rows from
+  u 43.5 / z 9.5; upper deck 12 rows from u 43 / z 19 (overhangs the mid tier), cross-aisle at z 25; roof z 31-37.
+- Aisles 2 m wide; lower-bowl sections 11-13 m, upper 20-26 m. Foul poles 33.8 m tall at 106.5 m; light stands 14.4 m.

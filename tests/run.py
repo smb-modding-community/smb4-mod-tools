@@ -21,6 +21,12 @@ def lab(p):
     if not os.path.exists(q):
         raise Skip(f'{p} missing (run: python -I tools/setup_lab.py)')
     return q
+def lab_pkg(p):
+    """A file of a private lab package (mods/packages/lab-*): not in the public copy -> skip."""
+    q = os.path.join(ROOT, p)
+    if not os.path.exists(q):
+        raise Skip(f'{p} missing (private lab package, not in the public copy)')
+    return q
 def need_game():
     if not smb4paths.ASSETS or not os.path.isdir(smb4paths.ASSETS):
         raise Skip('game not found (set SMB4_GAME)')
@@ -813,6 +819,153 @@ def fence_edit_matches_proven_motor_yard():
     assert 0.75 <= S.coverage(r['vis_after']) <= 0.8
 
 @test
+def fence_profile_outline():
+    # P1 (2026-12-02): fence "profile_ft" = a whole outline. Motor Yard's home-run line has only a few corner
+    # columns, so they are re-placed on the outline (same counts, same order); walls follow the fitted line.
+    import json
+    import site; sys.path.append(site.getusersitepackages())
+    import numpy as np, phyrephys
+    from smb4 import stadium as S
+    p = open(lab('lab/stadium/geo/phys05.phyre'), 'rb').read()
+    v = open(lab('lab/stadium/fence/vis05.phyre'), 'rb').read()
+    op = json.load(open(lab_pkg('mods/packages/lab-fenway-shape/mod.json')))['ops'][0]
+    r = S.edit_park(p, None, v, {'profile_ft': op['profile_ft'], 'wall_ft': op['wall_ft']})
+    assert len(r['phys']) == len(p) and len(r['vis']) == len(v)
+    assert S.profile_error_ft(r['R_after'], op) < 12, S.profile_error_ft(r['R_after'], op)
+    # P2: 37 ft Monster from 54 deg to the LF pole: padded wall + visible wall 3.2 -> 11.28 m, home-run trigger's low
+    # edge 0.52 m under the new top there, center field keeps Motor Yard's 2.7 m; columns forced at 54 and 55 deg
+    (a, b, new, old), = r['walls']
+    assert (a, b) == (54, 90) and abs(new - 37 / S.FEET) < 1e-6 and abs(old - 3.2) < 0.05, r['walls']
+    Wv = r['vis_after']; dv = np.degrees(np.arctan2(Wv[:, 1], Wv[:, 0]))
+    assert abs(Wv[(dv > 56) & (dv < 85), 2].max() - new) < 0.05 and Wv[(dv > 38) & (dv < 52), 2].max() < 3.3
+    hv = np.asarray([m for m in phyrephys.parse(r['phys'])['meshes'] if m['name'] == 'P_Homerun'][0]['verts'])
+    hd = np.degrees(np.arctan2(hv[:, 1], hv[:, 0]))
+    assert any(abs(hd - 54) < 0.1) and any(abs(hd - 55) < 0.1)
+    assert abs(hv[hd > 56, 2].min() - (2.68 + new - old)) < 0.05 and abs(hv[(hd > 30) & (hd < 54.5), 2].min() - 2.7) < 0.1
+    assert r['hr_chord_err_ft'] < 12 and r['vis_vertices'] == 9074 and S.coverage(r['vis_after']) >= 0.75
+    hr = [m for m in phyrephys.parse(r['phys'])['meshes'] if m['name'] == 'P_Homerun'][0]
+    assert len(hr['verts']) == 28
+    # the visible wall stands on the new home-run line (within the band) wherever it was moved
+    W = r['vis_after']
+    deg = np.degrees(np.arctan2(W[:, 1], W[:, 0]))
+    off = np.hypot(W[:, 0], W[:, 1]) - S.r_at(r['R_after'], deg)
+    assert np.percentile(np.abs(off), 95) < 2.0, np.percentile(np.abs(off), 95)
+
+@test
+def mesh_hide_and_segment():
+    # P3a (2026-12-02): hide_mesh turns every segment of a multi-segment park mesh into one 1 mm triangle; the
+    # cluster still parses (all 299 Motor Yard meshes readable), and replace_mesh refuses a multi-segment mesh
+    # without 'segment' but takes one with it.
+    import site; sys.path.append(site.getusersitepackages())
+    import numpy as np
+    from smb4 import stadiumvis as SV
+    b = open(lab('lab/stadium/fence/vis05.phyre'), 'rb').read()
+    b2, r = SV.hide_mesh(b, 'Railings_RailingsR005')
+    assert r['segments'] == [0, 1, 2] and len(b2) < len(b)
+    V = SV.Visual(b2)
+    m = V.find_mesh('Railings_RailingsR005')
+    assert [sg['icount'] for sg in V.segments(m)] == [3, 3, 3]
+    for nm in V.mesh_names():
+        for sg in V.segments(V.find_mesh(nm)):
+            V.read(sg)
+    tri = SV.Geometry([(110, 30, 8), (111, 30, 8), (110, 31, 8)], [[0, 1, 2]])
+    try:
+        SV.replace_mesh(b, 'StairsLower_StairsLowerR004', tri)
+        raise AssertionError('multi-segment mesh accepted without segment')
+    except ValueError as e:
+        assert 'segment' in str(e)
+    b3, r3 = SV.replace_mesh(b, 'StairsLower_StairsLowerR004', tri, segment=1, max_edge=0, bake='vertex')
+    assert r3['segment'] == SV.Visual(b).segment_ids(SV.Visual(b).find_mesh('StairsLower_StairsLowerR004'))[1]
+    # P4 (2026-12-03): a mesh hidden by an earlier package (blank park template) is replaced with lighting borrowed
+    # from the ORIGINAL cluster (bake_from): same UVs as replacing the untouched mesh; chart bake on the hidden
+    # 1 mm triangle instead splits every triangle into its own chart.
+    sq = SV.Geometry([(110, 30, 8), (114, 30, 8), (114, 34, 8), (110, 34, 8)], [[0, 1, 2], [0, 2, 3]])
+    bh, _ = SV.hide_mesh(b, 'StairsLower_StairsLowerR004')
+    want, rw = SV.replace_mesh(b, 'StairsLower_StairsLowerR004', sq, segment=0, grow_bounds=True)
+    got, rg = SV.replace_mesh(bh, 'StairsLower_StairsLowerR004', sq, segment=0, grow_bounds=True, bake_from=b)
+    assert rg['sampled_triangles'] == rw['sampled_triangles'] and rg['used'] == rw['used']
+    Vw, Vg = SV.Visual(want), SV.Visual(got)
+    sw = Vw.read(Vw.segments(Vw.find_mesh('StairsLower_StairsLowerR004'))[0])[0]
+    sg0 = Vg.read(Vg.segments(Vg.find_mesh('StairsLower_StairsLowerR004'))[0])[0]
+    assert all(np.array_equal(sw[k], sg0[k]) for k in sw)
+    assert [s['icount'] for s in Vg.segments(Vg.find_mesh('StairsLower_StairsLowerR004'))][1] == 3   # seg 1 stays hidden
+
+@test
+def crowd_seats_decode_and_edit():
+    # P3d (2026-12-03): the park crowd = Seat list in StadiumNNExtras.agx (Motor Yard 14,467 seats, 100 B each:
+    # position at tread height, back direction away from the field) + 417 light-cull cubes of 8 m. The crowd op
+    # parks removed seats 500 m down, fills parked slots, rebuilds the cubes; same size; every seat in its cube.
+    import site; sys.path.append(site.getusersitepackages())
+    import numpy as np
+    from smb4 import crowd as CR
+    b = open(lab('lab/stadium/crowd/extras05.phyre'), 'rb').read()
+    C = CR.Crowd(b)
+    assert len(C.pos) == 14467 and len(C.vmin) == 417 and not C.parked.any()
+    assert np.allclose(np.linalg.norm(C.back, axis=1), 1, atol=1e-4) and np.all(C.back[:, 2] == 0)
+    to_home = -C.pos[:, :2] / np.linalg.norm(C.pos[:, :2], axis=1)[:, None]
+    assert np.median((to_home * C.back[:, :2]).sum(1)) < -0.8          # backs point away from the field
+    assert np.all((C.pos >= C.vmin[C.vol] - 1e-3) & (C.pos <= C.vmax[C.vol] + 1e-3))
+    seats = CR.read_seats(lab_pkg('mods/packages/lab-fenway-bleachers/crowd/seats.json'))
+    out, r = CR.edit(b, remove={'angles': [-45, 60], 'r': [45, 200]}, add=seats)
+    assert len(out) == len(b) and r['removed'] == 3818 and r['added'] == len(seats) == 3221
+    D = CR.Crowd(out)
+    u = ~D.parked
+    assert u.sum() == 14467 - 3818 + 3221
+    assert np.all((D.pos[u] >= D.vmin[D.vol[u]] - 1e-3) & (D.pos[u] <= D.vmax[D.vol[u]] + 1e-3))
+    assert np.all(D.pos[D.parked, 2] == CR.PARK_Z)
+    try:
+        CR.edit(b, add=seats)
+        raise AssertionError('seats added without free slots')
+    except ValueError as e:
+        assert 'free slots' in str(e)
+    out2, r2 = CR.edit(out, remove='all')
+    assert r2['after'] == 0 and CR.Crowd(out2).parked.all()
+
+@test
+def physics_shape_replace_and_hide():
+    # P3b (2026-12-02): one collision shape replaced in place (fits its counts: padding = copies of vertex 0 and
+    # triangle 0) or hidden (dropped 500 m); cluster size and every other shape unchanged.
+    import site; sys.path.append(site.getusersitepackages())
+    import numpy as np, phyrephys
+    from smb4 import stadium as S, stadiumvis as SV
+    p = open(lab('lab/stadium/geo/phys05.phyre'), 'rb').read()
+    geo = SV.read_obj(lab_pkg('mods/packages/lab-fenway-bleachers/geo/collision.obj'))
+    name = 'P_StandSeatingOutfield01_P_StandSeatingOutfield004'
+    b, r = S.edit_physics_shape(p, name, geo.P, geo.T)
+    assert len(b) == len(p) and r['vertices'] == (135, 228) and r['triangles'] == (176, 190)
+    P0, P1 = phyrephys.parse(p)['meshes'], phyrephys.parse(b)['meshes']
+    m = [x for x in P1 if x['name'] == name][0]
+    assert np.allclose(np.asarray(m['verts'])[:135], geo.P, atol=1e-4)
+    assert list(m['indices'][:3 * 176]) == geo.T.reshape(-1).tolist()
+    assert all(a['verts'] == c['verts'] for a, c in zip(P0, P1) if a['name'] != name)
+    b2, r2 = S.edit_physics_shape(b, 'P_RailingsR3_P_RailingsR004', hide=True)
+    h0 = [x for x in P1 if x['name'] == 'P_RailingsR3_P_RailingsR004'][0]
+    h1 = [x for x in phyrephys.parse(b2)['meshes'] if x['name'] == 'P_RailingsR3_P_RailingsR004'][0]
+    assert np.allclose(np.asarray(h1['verts'])[:, 2], np.asarray(h0['verts'])[:, 2] - 500, atol=1e-3)
+    assert h1['indices'] == h0['indices']
+
+@test
+def mesh_and_physics_cut():
+    # P3b (2026-12-02): cut a sector out of Motor Yard's stadium shell (visual: index block only, vertices kept) and
+    # out of its collision P_Structure (cut triangles -> copies of a kept one, same size).
+    import site; sys.path.append(site.getusersitepackages())
+    import numpy as np, phyrephys
+    from smb4 import stadium as S, stadiumvis as SV
+    rg = {'angles': [0.5, 40], 'r': [100, 170]}
+    v = open(lab('lab/stadium/fence/vis05.phyre'), 'rb').read()
+    v2, r = SV.cut_mesh(v, 'StadiumShellGeo', rg)
+    assert r['segments'] == [(0, 130, 1696), (1, 10, 14)], r
+    V = SV.Visual(v2)
+    P, T = V.world(V.find_mesh('StadiumShellGeo'))
+    assert not SV.in_region(P[T].mean(1), rg).any() and len(T) == 1696 - 130 + 4
+    p = open(lab('lab/stadium/geo/phys05.phyre'), 'rb').read()
+    p2, rp = S.edit_physics_shape(p, 'P_Structure', cut=rg)
+    assert len(p2) == len(p) and rp['cut'] == (157, 529)
+    m = [x for x in phyrephys.parse(p2)['meshes'] if x['name'] == 'P_Structure'][0]
+    Vp, Ip = np.asarray(m['verts']), np.asarray(m['indices']).reshape(-1, 3)
+    assert not SV.in_region(Vp[Ip].mean(1), rg).any()
+
+@test
 def modmgr_fence_op():
     # F3: smb4mm "fence" op on a copy of Stadium05: distances_ft lands within 1.5 ft at the three anchors, the
     # physics duplicate gets the same edit, the visible wall moves, restore = original bytes.
@@ -879,7 +1032,7 @@ def stadium_visual_mesh_graph_and_replace():
     assert SV._splice(V, seg, blocks, b[V.ib0 + seg['ioff']:V.ib0 + seg['ioff'] + seg['isize']], 215, 264) == b
     W0 = W.decode(b)
     for v, same, nv, ni in (('v1', True, 215, 264), ('v2', False, 1223, 6624)):
-        obj = os.path.join(ROOT, 'mods', 'packages', f'lab-jumbotron-{v}', 'geo', 'jumbotron.obj')
+        obj = lab_pkg(f'mods/packages/lab-jumbotron-{v}/geo/jumbotron.obj')
         g = SV.read_obj(obj)
         try:
             SV.replace_mesh(b, 'JumbotronBigSurface', g, same_size=same, max_edge=0, bake='vertex')
@@ -947,7 +1100,7 @@ def stadium_visual_lighting_fix():
     assert abs(np.linalg.norm(fn, axis=1).sum() / 2 - 600) < 1e-6        # area kept, no flipped triangles
     assert np.all((fn * (P2[T2].mean(1) - 5)).sum(1) > 0)                 # winding kept (outward)
     # T4 package: statue -> baseball on a plinth
-    pk = os.path.join(ROOT, 'mods', 'packages', 'lab-t4-statue-ball')
+    pk = os.path.dirname(lab_pkg('mods/packages/lab-t4-statue-ball/mod.json'))
     ops = json.load(open(os.path.join(pk, 'mod.json')))['ops']
     assert [(o['op'], o['archive']) for o in ops] == [('mesh', 'Stadium05'), ('mesh_bounds', 'Stadium05A'),
                                                        ('mesh_bounds', 'Stadium05B'), ('mesh_bounds', 'Stadium05C')]
@@ -972,7 +1125,7 @@ def stadium_visual_lighting_fix():
     assert inside['chart'] == 1.0 and inside['vertex'] < 0.7, inside
     # the jumbotron lab packages pin the T3 rule; v1fix uses the defaults
     for v, pinned in (('v1', True), ('v2', True), ('v1fix', False)):
-        op = json.load(open(os.path.join(ROOT, 'mods', 'packages', f'lab-jumbotron-{v}', 'mod.json')))['ops'][0]
+        op = json.load(open(lab_pkg(f'mods/packages/lab-jumbotron-{v}/mod.json')))['ops'][0]
         assert (op.get('max_edge') == 0 and op.get('bake') == 'vertex') == pinned, v
 
 @test

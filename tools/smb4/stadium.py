@@ -11,7 +11,8 @@ What moves (every vertex by a factor s(angle) of its distance from home plate; z
   visual (`StadiumNN.DAE`): every connected piece whose vertices all lie on that band (stands, track and anything
     that also reaches elsewhere stay put, so nothing is stretched).
 Target: {"scale": k} or {"distances_ft": {"left": ft, "center": ft, "right": ft}} -> factors at 0.5/45/89.5 deg,
-linear in angle between them.
+linear in angle between them; or {"profile_ft": [[deg, ft], ...]} -> a whole outline (any number of points, game
+angles, linear between them), factor per degree.
 """
 import math
 import site
@@ -77,11 +78,31 @@ def distances_ft(R):
     return {k: float(r_at(R, a)) * FEET for k, a in ANCHORS}
 
 
+PROFILE_STEP = 1.0                  # profile_ft: factor grid, degrees
+
+
+def want_profile_m(target):
+    """profile_ft [[deg, ft], ...] (game angles: 0 = right-field line) -> (grid deg, wanted metres on the grid)."""
+    pts = sorted((float(a), float(ft)) for a, ft in target["profile_ft"])
+    g = np.arange(0, 90 + 1e-9, PROFILE_STEP)
+    return g, np.interp(g, [a for a, _ in pts], [ft for _, ft in pts]) / FEET
+
+
+def profile_error_ft(R, target):
+    """Largest |home-run line - wanted| in feet over the profile grid."""
+    g, w = want_profile_m(target)
+    return float(np.abs(r_at(R, g) - w).max()) * FEET
+
+
 def factor_fn(R, target):
-    """-> f(deg array) -> scale factor. target: {"scale": k} | {"distances_ft": {...}}."""
+    """-> f(deg array) -> scale factor. target: {"scale": k} | {"distances_ft": {...}} | {"profile_ft": [...]}."""
     if "scale" in target:
         k = float(target["scale"])
         return lambda deg: np.full(np.shape(deg), k)
+    if "profile_ft" in target:
+        g, w = want_profile_m(target)
+        ys = w / r_at(R, g)
+        return lambda deg: np.interp(np.clip(deg, 0, 90), g, ys)
     cur = distances_ft(R)
     xs = [a for _, a in ANCHORS]
     ys = [float(target["distances_ft"][k]) / cur[k] for k, _ in ANCHORS]
@@ -107,7 +128,91 @@ def _scaled(W, f):
     return out
 
 
-def edit_physics(b, R, f):
+def wall_ranges(target, P, R):
+    """target["wall_ft"] = [{"from": deg, "to": deg, "height": ft}, ...] -> [(from, to, new m, old m)]. The old height
+    is the top of the park's own padded wall (physics shapes on the fence line) inside that range."""
+    out = []
+    for w in target.get("wall_ft", []):
+        a, b = float(w["from"]), float(w["to"])
+        top = 0.0
+        for m in P["meshes"]:
+            nm = m["name"]
+            if phyrephys.HOMERUN.search(nm) or "FoulPole" in nm or SKIP_NAMES.search(nm) or not len(m["verts"]):
+                continue
+            V = np.asarray(m["verts"], np.float64)
+            ok = in_band(V, R)
+            if ok.mean() < SHAPE_SHARE:
+                continue
+            d = np.degrees(np.arctan2(V[:, 1], V[:, 0]))
+            k = ok & (d >= a) & (d <= b) & (V[:, 2] <= ZMAX)
+            if k.any():
+                top = max(top, float(V[k, 2].max()))
+        if top < 1.0:
+            raise ValueError(f"no padded wall found between {a:g} and {b:g} degrees")
+        out.append((a, b, float(w["height"]) / FEET, top))
+    return out
+
+
+def _zscale(W, walls):
+    """Raise wall points (world [n,3]) inside each wall range: z * new/old for points up to the old wall top."""
+    if not walls:
+        return W
+    out = W.copy()
+    deg = np.degrees(np.arctan2(W[:, 1], W[:, 0]))
+    for a, b, new, old in walls:
+        k = (deg >= a - 1e-6) & (deg <= b + 1e-6) & (W[:, 2] <= old * 1.3 + 0.05)
+        out[k, 2] = W[k, 2] * new / old
+    return out
+
+
+def _columns(V):
+    """Home-run shape vertices -> (columns: lists of vertex ids sharing one angle, their angles)."""
+    deg = np.degrees(np.arctan2(V[:, 1], V[:, 0]))
+    order = np.argsort(deg)
+    cols, cur = [], [order[0]]
+    for a, b_ in zip(order[:-1], order[1:]):
+        if deg[b_] - deg[a] > 0.5:
+            cols.append(cur); cur = []
+        cur.append(b_)
+    cols.append(cur)
+    return cols, np.array([np.median(deg[c]) for c in cols])
+
+
+STEP_IN = 1.0                       # degrees: second column inside a raised wall range
+LIP_M = 0.25                        # height of the home-run trigger's flattened lip band
+
+
+def set_homerun_lows(b, orig, walls, tol=0.3, pin_deg=2.0):
+    """Give each home-run column the low edge the park's own line had at its (new) angle, plus the wall raise inside
+    a wall range (a column on a range's inner end stays low: the panel behind the tall wall then slopes up, still
+    behind the wall, and the panel on the other side keeps the normal height). Tops (100 m) stay."""
+    Po, P = phyrephys.parse(orig), phyrephys.parse(b)
+    nb = bytearray(b)
+    for mo, m in zip(Po["meshes"], P["meshes"]):
+        if not phyrephys.HOMERUN.search(m["name"]):
+            continue
+        Vo, V = np.asarray(mo["verts"], np.float64), np.asarray(m["verts"], np.float64)
+        co, ao = _columns(Vo)
+        lo = np.array([Vo[c, 2].min() for c in co])    # Motor Yard: 6.64 m (RF, tall wall) .. 2.68 m (LF)
+        cols, ang = _columns(V)
+        for c, a in zip(cols, ang):
+            want = float(np.interp(a, ao, lo))
+            for wa, wb, new, old in walls:
+                inner_a = wa > pin_deg and abs(a - wa) <= tol
+                inner_b = wb < 90 - pin_deg and abs(a - wb) <= tol
+                if wa - tol <= a <= wb + tol and not inner_a and not inner_b:
+                    want += new - old
+            k = np.array(c)[V[c, 2] < 50]
+            z = V[k, 2]
+            span = z.max() - z.min()
+            # the lower vertices (lip and panel bottoms) go into a thin band at `want`, order kept, so every panel's
+            # low edge follows the wall (Motor Yard's own line has an 8.9 m gap behind its RF ad panel otherwise)
+            V[k, 2] = want + (LIP_M * (z - z.min()) / span if span > 1e-6 else 0.0)
+        nb[m["vtx_off"]: m["vtx_off"] + 12 * len(V)] = V.astype("<f4").tobytes()
+    return bytes(nb)
+
+
+def edit_physics(b, R, f, walls=None):
     """-> (new bytes, [moved shape names]). Same size, vertices rewritten in place."""
     P = phyrephys.parse(b)
     nb = bytearray(b)
@@ -120,9 +225,103 @@ def edit_physics(b, R, f):
             take = float(in_band(V, R).mean()) >= SHAPE_SHARE   # walls may wrap past the pole (Motor Yard 79-84%)
         if not take:
             continue
-        nb[m["vtx_off"]: m["vtx_off"] + 12 * len(V)] = _scaled(V, f).astype("<f4").tobytes()
+        W = _scaled(V, f)
+        if walls and not phyrephys.HOMERUN.search(nm) and "FoulPole" not in nm:
+            W = _zscale(W, walls)
+        nb[m["vtx_off"]: m["vtx_off"] + 12 * len(V)] = W.astype("<f4").tobytes()
         moved.append(nm)
     return bytes(nb), moved
+
+
+def _chord_err(g, w):
+    """E[i, j] (i < j): largest |chord - outline| in metres between grid angles g[i] and g[j], where the chord is the
+    straight line (in plan) from the outline point at g[i] to the one at g[j]."""
+    n = len(g)
+    rad = np.radians(g)
+    X, Y = w * np.cos(rad), w * np.sin(rad)
+    E = np.full((n, n), np.inf)
+    for i in range(n - 1):
+        for j in range(i + 1, n):
+            k = np.arange(i, j + 1)
+            ex, ey = X[j] - X[i], Y[j] - Y[i]
+            dx, dy = np.cos(rad[k]), np.sin(rad[k])
+            den = dx * ey - dy * ex
+            with np.errstate(divide="ignore", invalid="ignore"):
+                r = (X[i] * ey - Y[i] * ex) / den
+            r = np.where(np.abs(den) > 1e-12, r, w[k])
+            E[i, j] = float(np.abs(r - w[k]).max())
+    return E
+
+
+def refit_homerun(b, target, pin_deg=2.0, step=0.5, force=()):
+    """profile_ft: the home-run shapes are a few vertical columns joined by flat panels, so scaling per angle keeps
+    their straight panels. Re-place each column (all vertices at one angle) at a new angle on the wanted outline,
+    same order and counts; the columns near the poles (within pin_deg) keep their angle. Angles are picked so the
+    panels (straight chords) follow the outline as closely as possible (minimax). -> (bytes, max chord error ft)."""
+    P = phyrephys.parse(b)
+    nb = bytearray(b)
+    pts = sorted((float(a), float(ft) / FEET) for a, ft in target["profile_ft"])
+    want = lambda deg: np.interp(deg, [a for a, _ in pts], [r for _, r in pts])
+    worst = 0.0
+    for m in P["meshes"]:
+        if not phyrephys.HOMERUN.search(m["name"]):
+            continue
+        V = np.asarray(m["verts"], np.float64)
+        deg = np.degrees(np.arctan2(V[:, 1], V[:, 0]))
+        r = np.hypot(V[:, 0], V[:, 1])
+        order = np.argsort(deg)
+        cols, cur = [], [order[0]]
+        for a, b_ in zip(order[:-1], order[1:]):
+            if deg[b_] - deg[a] > 0.5:
+                cols.append(cur); cur = []
+            cur.append(b_)
+        cols.append(cur)
+        ca = np.array([np.median(deg[c]) for c in cols])
+        free = [k for k in range(len(cols)) if pin_deg < ca[k] < 90 - pin_deg]
+        lo_pin = [k for k in range(len(cols)) if ca[k] <= pin_deg]
+        hi_pin = [k for k in range(len(cols)) if ca[k] >= 90 - pin_deg]
+        if not lo_pin or not hi_pin or len(lo_pin) + len(free) + len(hi_pin) != len(cols):
+            raise ValueError(f"{m['name']}: home-run columns not pinned at both poles ({np.round(ca, 1).tolist()})")
+        a0, a1 = ca[lo_pin[-1]], ca[hi_pin[0]]
+        g = np.concatenate([[a0], np.arange(math.ceil((a0 + step) / step) * step, a1 - step / 2, step), [a1]])
+        fs = sorted({round(F / step) * step for F in force if a0 + step <= F <= a1 - step})
+        if fs:
+            g = np.unique(np.concatenate([g, fs]))
+        E = _chord_err(g, want(g))
+        for F in fs:                       # a column must stand at F (e.g. where a tall wall section ends)
+            E[np.ix_(g < F - 1e-6, g > F + 1e-6)] = np.inf
+        n, K = len(g), len(free)
+        # D[j]: best worst-error so far with the latest free column at grid j; back[k][j]: where column k-1 was
+        if K:
+            D, back = E[0].copy(), []
+            for _ in range(K - 1):
+                M = np.maximum(D[:, None], E)
+                arg = np.argmin(M, axis=0)
+                back.append(arg)
+                D = M[arg, np.arange(n)]
+            M = np.maximum(D, E[:, n - 1])
+            j = int(np.argmin(M[:-1]))
+            best = float(M[j])
+            picks = [j]
+            for arg in reversed(back):
+                j = int(arg[j]); picks.append(j)
+            picks = picks[::-1]
+        else:
+            best = float(E[0, n - 1])
+        new_ang = dict(zip(free, (g[p] for p in picks))) if K else {}
+        for k in range(len(cols)):
+            na = new_ang.get(k, ca[k])
+            for v in cols[k]:
+                rr = r[v] * want(na) / r_at_col(r, cols[k])
+                V[v, 0], V[v, 1] = rr * math.cos(math.radians(na)), rr * math.sin(math.radians(na))
+        nb[m["vtx_off"]: m["vtx_off"] + 12 * len(V)] = V.astype("<f4").tobytes()
+        worst = max(worst, best * FEET)
+    return bytes(nb), worst
+
+
+def r_at_col(r, col):
+    """A column's reference radius: its most common (median) distance from home."""
+    return float(np.median(r[col]))
 
 
 # ---------------------------------------------------------------- visual
@@ -186,7 +385,7 @@ def _components(n, idx):
     return [np.flatnonzero(roots == r) for r in np.unique(roots)]
 
 
-def edit_visual(b, R, f):
+def edit_visual(b, R, f, walls=None):
     """-> (new bytes, moved vertex count, list of moved world points before/after for checks)."""
     V = load_visual(b)
     nb = bytearray(b)
@@ -227,13 +426,61 @@ def edit_visual(b, R, f):
             continue
         sel = np.fromiter(sel, int)
         W2 = W.copy()
-        W2[sel] = _scaled(W[sel], f)
+        W2[sel] = _zscale(_scaled(W[sel], f), walls)
         local = (W2 - t) @ np.linalg.inv(Rm).T
         nb[o: o + 12 * n] = local.astype("<f4").tobytes()
         moved += len(sel)
         before.append(W[sel]); after.append(W2[sel])
     return bytes(nb), moved, (np.concatenate(before) if before else np.zeros((0, 3)),
                               np.concatenate(after) if after else np.zeros((0, 3)))
+
+
+# ---------------------------------------------------------------- one physics shape
+HIDE_DROP_M = 500.0                 # a hidden shape keeps its geometry, this far under the park
+
+
+def edit_physics_shape(b, name, P=None, T=None, hide=False, cut=None):
+    """Replace (P world metres (n,3), T (m,3)) or hide one collision shape, in place (same cluster size): the shape
+    keeps its vertex and index counts, the new geometry must fit (unused vertices = copies of vertex 0, unused
+    triangles = copies of triangle 0). hide: every vertex drops HIDE_DROP_M (no degenerate triangles).
+    -> (bytes, report)."""
+    Pp = phyrephys.parse(b)
+    hits = [m for m in Pp["meshes"] if m["name"] == name]
+    if len(hits) != 1:
+        raise ValueError(f"physics shape {name!r} found {len(hits)} times")
+    m = hits[0]
+    nv, ni = m["count"], len(m["indices"])
+    nb = bytearray(b)
+    if cut is not None:
+        from .stadiumvis import in_region
+        V = np.asarray(m["verts"], np.float64)
+        I = np.asarray(m["indices"], np.int64).reshape(-1, 3)
+        gone = in_region(V[I].mean(1), cut)
+        if gone.all():
+            raise ValueError(f"{name}: the cut region holds the whole shape (use hide)")
+        I[gone] = I[np.flatnonzero(~gone)[0]]          # cut triangles become copies of a kept one
+        nb[m["idx_off"]: m["idx_off"] + I.size * (2 if m["idx_fmt"] == "H" else 4)] = I.reshape(-1).astype(
+            "<u2" if m["idx_fmt"] == "H" else "<u4").tobytes()
+        return bytes(nb), dict(shape=name, hidden=False, cut=(int(gone.sum()), len(I)))
+    if hide:
+        V = np.asarray(m["verts"], np.float64)
+        V[:, 2] -= HIDE_DROP_M
+        nb[m["vtx_off"]: m["vtx_off"] + 12 * nv] = V.astype("<f4").tobytes()
+        return bytes(nb), dict(shape=name, hidden=True, vertices=nv, triangles=ni // 3)
+    P = np.asarray(P, np.float64)
+    T = np.asarray(T, np.int64).reshape(-1, 3)
+    if len(P) > nv or 3 * len(T) > ni:
+        raise ValueError(f"{name}: new shape has {len(P)} vertices / {len(T)} triangles, room for {nv} / {ni // 3}")
+    if T.min() < 0 or T.max() >= len(P):
+        raise ValueError(f"{name}: triangle index out of range")
+    V = np.concatenate([P, np.repeat(P[:1], nv - len(P), 0)])
+    I = np.concatenate([T, np.repeat(T[:1], ni // 3 - len(T), 0)]).reshape(-1)
+    if m["idx_fmt"] == "H" and nv > 65535:
+        raise ValueError(f"{name}: too many vertices for 16-bit indices")
+    nb[m["vtx_off"]: m["vtx_off"] + 12 * nv] = V.astype("<f4").tobytes()
+    nb[m["idx_off"]: m["idx_off"] + ni * (2 if m["idx_fmt"] == "H" else 4)] = I.astype(
+        "<u2" if m["idx_fmt"] == "H" else "<u4").tobytes()
+    return bytes(nb), dict(shape=name, hidden=False, vertices=(len(P), nv), triangles=(len(T), ni // 3))
 
 
 # ---------------------------------------------------------------- whole park
@@ -249,9 +496,14 @@ def cluster_names(stadium, names):
 
 def edit_park(phys_b, dup_b, vis_b, target):
     """target as in the op. -> dict(phys=bytes, dup=bytes|None, vis=bytes|None, before/after ft, stats)."""
-    R = profile(phyrephys.parse(phys_b))
+    P0 = phyrephys.parse(phys_b)
+    R = profile(P0)
+    walls = wall_ranges(target, P0, R)
+    # a column on each inner end of a wall range, plus one STEP_IN inside it (raised), so the home-run trigger steps
+    # up there instead of sloping across a whole panel
+    force = sorted({x for a, b, _, _ in walls for x in ((a, a + STEP_IN) if a > 2 else ()) + ((b - STEP_IN, b) if b < 88 else ())})
     f = factor_fn(R, target)
-    p2, moved_p = edit_physics(phys_b, R, f)
+    p2, moved_p = edit_physics(phys_b, R, f, walls)
     if "distances_ft" in target:
         # long HR-line triangles span several angles, so the line at an anchor moves a little less or more than
         # its factor: measure and correct the anchor factors (converges in 2-3 rounds, physics only, ms each)
@@ -265,11 +517,27 @@ def edit_park(phys_b, dup_b, vis_b, target):
                 break
             ys = {k: ys[k] * want[k] / got[k] for k in ys}
             f = (lambda yv: (lambda deg: np.interp(np.clip(deg, 0, 90), xs, yv)))([ys[k] for k, _ in ANCHORS])
-            p2, moved_p = edit_physics(phys_b, R, f)
-    d2, moved_d = edit_physics(dup_b, R, f) if dup_b else (None, [])
-    v2, moved_v, (wb, wa) = edit_visual(vis_b, R, f) if vis_b else (None, 0, (None, None))
-    after = distances_ft(profile(phyrephys.parse(p2)))
-    return dict(phys=p2, dup=d2, vis=v2, before=distances_ft(R), after=after, shapes=moved_p, dup_shapes=moved_d,
+            p2, moved_p = edit_physics(phys_b, R, f, walls)
+    hr_err = None
+    if "profile_ft" in target:
+        # the home-run panels can only bend at their columns: fit them first, then move the walls (physics and
+        # visible) onto the fitted line, so the wall you see and the home-run line agree everywhere
+        p2, hr_err = refit_homerun(phys_b, target, force=force)
+        grid = np.arange(len(R)) * STEP
+        k = profile(phyrephys.parse(p2)) / R
+        f = (lambda kk: (lambda deg: np.interp(np.clip(deg, 0, 90), grid, kk)))(k)
+        p2, moved_p = edit_physics(phys_b, R, f, walls)
+        p2, _ = refit_homerun(p2, target, force=force)
+    d2, moved_d = edit_physics(dup_b, R, f, walls) if dup_b else (None, [])
+    if "profile_ft" in target and d2 is not None:
+        d2, _ = refit_homerun(d2, target, force=force)
+    if walls or "profile_ft" in target:
+        p2 = set_homerun_lows(p2, phys_b, walls)
+        d2 = set_homerun_lows(d2, dup_b, walls) if d2 is not None else None
+    v2, moved_v, (wb, wa) = edit_visual(vis_b, R, f, walls) if vis_b else (None, 0, (None, None))
+    R2 = profile(phyrephys.parse(p2))
+    after = distances_ft(R2)
+    return dict(phys=p2, dup=d2, vis=v2, before=distances_ft(R), after=after, R_after=R2, hr_chord_err_ft=hr_err, walls=walls, shapes=moved_p, dup_shapes=moved_d,
                 vis_vertices=moved_v, vis_before=wb, vis_after=wa, R=R)
 
 
