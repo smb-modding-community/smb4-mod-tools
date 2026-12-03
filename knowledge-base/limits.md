@@ -10,6 +10,8 @@
   reachable via saves), not add. smb4mm refuses the `logo` op unless `research_only`.
   ✅ **Replacing a picker component works** (2026-11-28): op `logo_component` puts full-colour art into an existing
   Mascot/Prop/Shape (first layer, team tint off, other layers transparent), pickable in the editor, no crash.
+- 🔬 **Stats screens: columns are chosen and filled by code** (2026-11-29). Layouts only have numbered text slots
+  (`knowledge-base/formats/gui_layouts.md`); data mods can rename column labels (`Stats/*Header` text keys), not add new stats.
 - ❓ Editor slot counts (hairstyles, heads, jerseys) are probably compiled too; replacing existing slots is the route.
 - Rules: the exe is never modified; Denuvo and DLC entitlements are never touched. Runtime add-ons are allowed offline
   only, prefer OS-level hooks.

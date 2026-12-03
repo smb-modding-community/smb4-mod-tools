@@ -5,7 +5,8 @@ Errors (not shareable):
   - a file type outside the allowlist, or a file carrying game data (Phyre cluster, Wwise bank, SQLite save)
   - personal data in text files (a Windows user folder path, a Steam ID)
   - a texture/sound that copies the game's own (>= 50% of pixels identical to the original it replaces, an overlay
-    whose opaque pixels are mostly the game's own, or a WAV that contains the original sound (correlation >= 0.25)).
+    whose opaque pixels are mostly the game's own, or a WAV that contains the original sound (correlation >= 0.25),
+    or a mesh OBJ whose vertices are mostly the original mesh's own).
     Use "edit" steps instead: they rebuild the result from the player's own install.
   - ops that are personal-use only: "cluster" (ships a game cluster), "logo" (research only, crashes the game)
 Warnings: unreferenced files, e-mail addresses, very large files, checks skipped because the game wasn't found.
@@ -17,7 +18,8 @@ import re
 from . import edits
 from .modmgr import ModError, load_mod, parse_index
 
-ALLOWED = {".json", ".png", ".wav", ".md", ".txt"}
+ALLOWED = {".json", ".png", ".wav", ".md", ".txt", ".obj"}
+SAME_VERTS = 0.5    # mesh op: an OBJ whose vertices are mostly the game mesh's own (within 1 mm) is a copy
 DOCS = re.compile(r"^(readme|license|licence|changelog|credits|preview)", re.I)
 GAME_MAGIC = {b"RYHP": "a Phyre cluster (game data)", b"BKHD": "a Wwise sound bank (game data)",
               b"SQLite format 3": "a save/database file"}
@@ -60,7 +62,7 @@ def check(folder, manager=None):
         return r
     used = {"mod.json"}
     for op in m["ops"]:
-        for k in ("png", "wav", "file"):
+        for k in ("png", "wav", "file", "obj", "lightmap_uv", "direct", "ao"):
             if k in op:
                 used.add(op[k].replace("\\", "/"))
         used.update(f.replace("\\", "/") for f in edits.files_of(op.get("edit", [])))
@@ -78,7 +80,7 @@ def check(folder, manager=None):
             r.warnings.append(f"{rel}: {os.path.getsize(p) >> 20} MB is very large")
         if rel not in used and not DOCS.match(os.path.basename(rel)):
             r.warnings.append(f"{rel}: not used by any op")
-        if ext in (".json", ".md", ".txt"):
+        if ext in (".json", ".md", ".txt", ".obj"):
             t = open(p, encoding="utf-8", errors="replace").read()
             for rx, label in PERSONAL:
                 for hit in rx.findall(t):
@@ -128,6 +130,16 @@ def _copy_checks(m, folder, mm, r):
                             same = (np.abs(o[..., :3] - g[..., :3]) <= 3).all(-1)[opaque].mean()
                             if same >= SAME_PIXELS:
                                 r.errors.append(f"op {i}: overlay {st['overlay']} is {same:.0%} the game's own pixels")
+            elif op["op"] == "mesh":
+                s = _mesh_copy_share(mm, op, folder, cache)
+                if s >= SAME_VERTS:
+                    r.errors.append(f"op {i}: {op['obj']} is {s:.0%} the game's own {op['mesh']} vertices; ship only "
+                                    f"your own geometry")
+            elif op["op"] == "lightmap":
+                for k, s in _lightmap_copy_share(mm, op, folder, cache).items():
+                    if s >= SAME_PIXELS:
+                        r.errors.append(f"op {i}: {op[k]} is {s:.0%} the game's own {k} lightmap of {op['mesh']}; "
+                                        f"ship only your own bake")
             elif op["op"] in ("wwise", "stream"):
                 srcs = [op["wav"]] if "wav" in op else [s["mix"] for s in op["edit"] if "mix" in s]
                 if not srcs:
@@ -146,6 +158,59 @@ def _copy_checks(m, folder, mm, r):
             r.warnings.append(f"op {i}: copy check skipped ({e})")
         except (OSError, ValueError, KeyError) as e:
             r.warnings.append(f"op {i}: copy check skipped (original not readable: {e})")
+
+
+def _mesh_copy_share(mm, op, folder, cache):
+    """Share of the OBJ's vertices that sit (within 1 mm) on a vertex of the original mesh."""
+    import numpy as np
+    from . import stadiumvis as SV
+    V = SV.Visual(_orig_asset(mm, op["archive"], op["asset"], cache))
+    W, _ = V.world(V.find_mesh(op["mesh"]))
+    P = SV.read_obj(os.path.join(folder, op["obj"])).P
+    if len(P) < 8:
+        return 0.0
+    d = np.min(np.linalg.norm(P[:, None, :] - W[None, :, :], axis=2), axis=1) if len(P) * len(W) < 4e7 else         np.array([np.min(np.linalg.norm(W - p, axis=1)) for p in P])
+    return float((d < 1e-3).mean())
+
+
+def _lightmap_copy_share(mm, op, folder, cache):
+    """Per shipped lightmap PNG: share of the original's lit texels it reproduces (within 2 %)."""
+    import numpy as np
+    from . import bc6h, lightmap as LMP
+    from . import stadiumvis as SV
+    b = _orig_asset(mm, op["archive"], op["asset"], cache)
+    found = LMP.find_lightmaps(b, LMP.lightmap_id(b, op["mesh"]))
+    out = {}
+    for k in ("direct", "ao"):
+        t = found.get(k)
+        if k not in op or t is None:
+            continue
+        a = LMP.from_blender_rows(LMP.read_png(os.path.join(folder, op[k])))
+        top = b[t["off"]:t["off"] + SV.chain_size(t["fmt"], t["w"], t["h"], 1)]
+        if k == "direct":
+            g = bc6h.decode(top, t["w"], t["h"]).mean(-1)
+            a = a[..., :3].mean(-1) * float(op.get("direct_scale", 1.0))
+        else:
+            g = LMP.bc4_decode_chain(top, t["w"], t["h"], 1)[0]
+            a = a[..., 0]
+        if a.shape != g.shape:
+            continue
+        lit = g > 0.02 * max(float(g.max()), 1e-9)
+        out[k] = float((np.abs(a - g)[lit] <= 0.02 * np.maximum(g[lit], 1e-3) + 1 / 255).mean()) if lit.any() else 0.0
+    return out
+
+
+def _orig_asset(mm, a, asset, cache):
+    import mtarchive
+    if a not in cache:
+        names = parse_index(mm.original_readonly(f"{a}.mt.index"))
+        import zlib
+        d = zlib.decompressobj(-15)
+        blob = b"".join(d.decompress(open(mm.game(n), "rb").read()) for n in names) + d.flush()
+        cache[a] = {nm: (o, n) for o, n, nm in mtarchive.clusters(blob)}, blob
+    where, blob = cache[a]
+    o, n = where[asset]
+    return blob[o:o + n]
 
 
 def _orig_texture(mm, op, cache):

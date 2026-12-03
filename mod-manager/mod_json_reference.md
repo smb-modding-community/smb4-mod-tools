@@ -146,9 +146,68 @@ Japanese, music, longer UI sounds). smb4mm writes our PCM `.wem` and points ever
   ticks that played (0.4 s each, at the exact times the add-on log shows them opening) and the UI music track's
   0.3/0.2 s pulses. Test `modmgr_stream_op`.
 
+### `mesh` + `mesh_bounds`: new geometry for a park mesh ✅ (2026-11-30; loads in game 2026-12-01, jumbotron V1/V2)
+```json
+{"op": "mesh", "archive": "Stadium05", "asset": "assets/scenes/baseball/Stadium05/export/Stadium05.DAE",
+ "mesh": "JumbotronBigSurface", "obj": "geo/shape.obj", "grow_bounds": true}
+{"op": "mesh_bounds", "archive": "Stadium05A", "asset": "assets/LevelEditor/baseball/Levels/Stadium05A.plv",
+ "mesh": "JumbotronBigSurface", "obj": "geo/shape.obj"}
+```
+`mesh`: the mod's own OBJ (world metres, our export convention: Y up, `v x z -y`; faces counter-clockwise seen from
+outside; optional `vt`/`vn`) replaces one park mesh's geometry, **any vertex/index count** (u16 indices: up to
+65,535 vertices). Built at apply time from the player's own `StadiumNN.DAE` by `tools/smb4/stadiumvis.py`
+(format: [../knowledge-base/formats/stadium_visual.md](../knowledge-base/formats/stadium_visual.md)): the mesh keeps its material and streams; normals
+from `vn` (else smooth from the faces), material UVs from `vt` (else a 4 m planar projection), tangents from the UVs,
+**baked-lighting UVs (lightmap/AO and Enlighten sets) sampled from the closest point of the original mesh** facing the
+same way. The vertex/index blocks grow or shrink in the GPU buffers and every later offset shifts; no object is added,
+so instance lists and fixup tables stay identical. Single-segment, single-instance meshes only for now.
+- `"same_size": true`: keep every count (padding with degenerate vertices/triangles); the cluster keeps its size.
+- **Culling box:** each mesh instance has local bounds, in the park cluster AND a copy in every level
+  (`StadiumNNA/B/C` archives, `Levels/StadiumNNx.plv`). A shape that leaves the box is refused unless
+  `"grow_bounds": true` (grows the park cluster's box); then add one `mesh_bounds` op per level archive (same-size
+  edit of that level: box = union of old and new). Without them the shape may vanish when the old box is off screen.
+- The OBJ is the mod's own geometry, so the package is shareable; `smb4mm check` refuses an OBJ whose vertices are
+  mostly the original mesh's (>= 50% within 1 mm). Tests `stadium_visual_mesh_graph_and_replace`, `modmgr_mesh_op`.
+- **Baked lighting (2026-12-01, offline 🔬):** `"max_edge"` (metres, default = 1/24 of the shape's box diagonal
+  within 0.25-2 m; `0` = off; ignored with `same_size`) splits longer edges first; `"bake"`: `"chart"` (default:
+  each triangle borrows from one chart of the original's lightmap, skipping AO-dark parts) or `"vertex"` (the T3
+  rule that banded big faces). Details: [../knowledge-base/formats/stadium_visual.md](../knowledge-base/formats/stadium_visual.md). Test
+  `stadium_visual_lighting_fix`. Older smb4mm builds ignore both keys (they build the T3 rule).
+- Lab packages: `mods/packages/lab-jumbotron-v1` (pyramid, same size) and `-v2` (ball, grown) pin the T3 rule
+  (`"max_edge": 0, "bake": "vertex"`, = the bytes tested in game); `-v1fix` = the pyramid with the fix; generator
+  `mods/packages/make_lab_jumbotron.py`. `mods/packages/lab-t4-statue-ball` (Motor Yard statue -> Blender-made
+  baseball on a plinth), generator `mods/packages/make_lab_t4.py`.
+
+### `lightmap` + `"lightmap_uv"`: own baked lighting for a new mesh 🔬 (T5, 2026-12-01; not yet seen in game)
+```json
+{"op": "mesh", "archive": "Stadium05", "asset": "assets/scenes/baseball/Stadium05/export/Stadium05.DAE",
+ "mesh": "Statue", "obj": "geo/shape.obj", "lightmap_uv": "geo/shape_lm.obj", "grow_bounds": true}
+{"op": "lightmap", "archive": "Stadium05", "asset": "assets/scenes/baseball/Stadium05/export/Stadium05.DAE",
+ "mesh": "Statue", "ao": "light/ao.png"}
+{"op": "lightmap", "archive": "Stadium05A", "asset": "assets/LevelEditor/baseball/Levels/Stadium05A.plv",
+ "mesh": "Statue", "direct": "light/direct_A.png", "direct_scale": 0.76, "ao": "light/ao.png"}
+```
+- `"lightmap_uv"` (mesh op): a second OBJ of the **same mesh** (same faces in the same order, same positions; export
+  both from one Blender mesh) whose `vt` are the mesh's own lightmap UVs: non-overlapping islands inside 0..1 (Smart
+  UV Project / Lightmap Pack with a margin). They become the lightmap UV set (ST 2) instead of UVs borrowed from the
+  old mesh; the Enlighten GI set is still borrowed (`bake` rules). Mismatched faces are refused.
+- `lightmap`: re-encodes the textures the mesh instance's `m_enlightenLightmapId` (NNNN) points at, in place and at
+  the same byte size: `BakedDirect_NNNN` (BC6H HDR, one per level: day/night/evening differ) from `direct`, and
+  `BakedAO_NNNN` (BC4) from `ao`. A park `.DAE` holds only BakedAO; every level holds both (its BakedAO is a copy:
+  give each level the same `ao`). PNGs: 8- or 16-bit grey/RGB, the texture's size (e.g. 512x512), rows **as Blender
+  saves a bake of that UV map** (top row = v 1; smb4mm flips them), linear values; BakedDirect texel = PNG value x
+  `direct_scale` (16-bit RGB keeps the HDR precision; night lightmaps are ~40x darker than day). Mips are rebuilt
+  (coverage-weighted, like the game's own chains).
+- `smb4mm check`: refuses a lightmap PNG that is >= 50% the game's own lightmap texels (within 2%).
+- How to bake values that match the park: calibrated light model per level in
+  [../knowledge-base/formats/stadium_visual.md](../knowledge-base/formats/stadium_visual.md) ("Own lightmaps (T5)"). Lab package
+  `mods/packages/lab-t5-statue-ball-lit` (generator `mods/packages/make_lab_t5.py`). Tests
+  `bc6h_bc4_lightmap_codecs`, `own_lightmap_package_t5`.
+- An older smb4mm refuses the package (unknown op `lightmap`), so no `format` bump was needed.
+
 ### `smb4mm check <folder>`: valid and shareable? 🔬 (F2, 2026-11-27)
 `tools/smb4/modcheck.py`; test `modcheck_shareability`. Exit 1 = not shareable. Errors: invalid mod.json; a file type
-outside .json/.png/.wav/.md/.txt; game data inside a file (Phyre cluster, Wwise bank, SQLite); a Windows user path or
+outside .json/.png/.wav/.md/.txt/.obj; game data inside a file (Phyre cluster, Wwise bank, SQLite); a Windows user path or
 Steam ID in text; `cluster` / `logo` ops; **copies of the game's own content**: a PNG reproducing >= 50% of the original
 texture's detail (pixels off its background colour, so blank/flat images of your own pass), an overlay whose opaque
 pixels are mostly the game's, a WAV correlating >= 0.25 with the original sound. Warnings: unused files, e-mail

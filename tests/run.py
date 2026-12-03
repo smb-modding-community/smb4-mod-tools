@@ -854,6 +854,321 @@ def modmgr_fence_op():
         shutil.rmtree(tmp, ignore_errors=True)
 
 @test
+def stadium_visual_mesh_graph_and_replace():
+    # 2026-11-30 (offline 🔬): Stadium05.DAE mesh graph through the fixup tables; the jumbotron body
+    # (JumbotronBigSurface) = mesh 10, one segment, 8 streams; replacing it keeps every other mesh's data
+    # byte-identical: same-size (V1) and grown (V2, more vertices/indices; GPU offsets shift, no object added).
+    import site; sys.path.append(site.getusersitepackages())
+    import numpy as np
+    from smb4 import stadiumvis as SV, clusterwrite as W
+    b = open(lab('lab/stadium/fence/vis05.phyre'), 'rb').read()
+    V = SV.Visual(b)
+    m = V.find_mesh('JumbotronBigSurface')
+    assert m == 10 and V.instances_of(m) == [10] and len(V.mesh_names()) == 299
+    seg, = V.segments(m)
+    assert [(bl['semantic'], bl['set'], bl['type'], bl['stride']) for bl in seg['blocks']] == [
+        ('Vertex', 0, 2, 12), ('Normal', 0, 7, 8), ('ST', 1, 7, 8), ('ST', 2, 7, 8), ('Tangent', 1, 7, 8),
+        ('Tangent', 2, 7, 8), ('Binormal', 2, 2, 12), ('ST', 5, 5, 4)], seg['blocks']
+    assert seg['blocks'][0]['count'] == 215 and seg['icount'] == 264 and seg['nvd'] == 8 and SV.material_uv_set(seg) == 1
+    s, idx = V.read(seg)
+    P = s[('Vertex', 0)]
+    T = idx.reshape(-1, 3)
+    fn = SV._unit(np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]))
+    assert np.allclose((fn * s[('Normal', 0)][T[:, 0], :3]).sum(1), 1, atol=0.01)   # CCW = front, normals = faces
+    blocks = [b[V.vb0 + bl['off']:V.vb0 + bl['off'] + bl['size']] for bl in seg['blocks']]
+    assert SV._splice(V, seg, blocks, b[V.ib0 + seg['ioff']:V.ib0 + seg['ioff'] + seg['isize']], 215, 264) == b
+    W0 = W.decode(b)
+    for v, same, nv, ni in (('v1', True, 215, 264), ('v2', False, 1223, 6624)):
+        obj = os.path.join(ROOT, 'mods', 'packages', f'lab-jumbotron-{v}', 'geo', 'jumbotron.obj')
+        g = SV.read_obj(obj)
+        try:
+            SV.replace_mesh(b, 'JumbotronBigSurface', g, same_size=same, max_edge=0, bake='vertex')
+            raise AssertionError('leaving the culling box must be refused without grow_bounds')
+        except ValueError as e:
+            assert 'bounds' in str(e)
+        out, rep = SV.replace_mesh(b, 'JumbotronBigSurface', g, same_size=same, grow_bounds=True, max_edge=0,
+                                   bake='vertex')         # the T3 rule (tested in game 2026-12-01)
+        assert SV.check(b, out, 'JumbotronBigSurface') == [], v
+        assert rep['vertices'] == (215, nv) and rep['indices'] == (264, ni), rep
+        assert (len(out) == len(b)) == same
+        B = SV.Visual(out)
+        Wp, Tn = B.world(B.find_mesh('JumbotronBigSurface'))
+        assert np.abs(Wp[:len(g.P)] - g.P).max() < 1e-3
+        bmin, bsize = B.bounds(10)
+        assert np.all(bmin - 1e-3 <= (g.P - B.matrix(10)[1]) @ np.linalg.inv(B.matrix(10)[0]).T) and \
+            np.all((g.P - B.matrix(10)[1]) @ np.linalg.inv(B.matrix(10)[0]).T <= bmin + bsize + 1e-3)
+        diffs = W.compare(W0, W.decode(out))
+        allowed = {'gpu', 'list 9 objects'} | (set() if same else {'header[0x48] 3696152 != 3708872',
+                                                                   'header[0x4c] 140516280 != 140584824',
+                                                                   'list 2 objects', 'list 12 objects'})
+        assert set(diffs) <= allowed, diffs
+    lv = open(lab('lab/stadium/fence/lvl05A.phyre'), 'rb').read()
+    (k, bo, R, t, (bmin, bsize)), = SV.level_instances(lv, 'JumbotronBigSurface')
+    assert k == 10 and np.allclose(bmin, V.bounds(10)[0]) and np.allclose(R, V.matrix(10)[0])
+    out, rep = SV.grow_level_bounds(lv, 'JumbotronBigSurface', g)
+    assert len(out) == len(lv) and sum(x != y for x, y in zip(lv[bo:bo + 26], out[bo:bo + 26])) > 0
+    assert out[:bo] == lv[:bo] and out[bo + 26:] == lv[bo + 26:]
+    (_, _, _, _, (nmin, nsize)), = SV.level_instances(out, 'JumbotronBigSurface')
+    assert np.allclose(nmin + nsize, rep[0]['new'][1], atol=1e-3)
+
+@test
+def stadium_visual_lighting_fix():
+    # 2026-12-01 (offline 🔬): T4 + the lighting fix. Texture region of a park cluster = full mip chains in
+    # PTexture2D order (sizes add up); BakedAO_<m_enlightenLightmapId> is the instance's AO lightmap. subdivide() is
+    # crack-free (closed box stays closed) and keeps every edge <= max_edge. On the Statue (T4 baseball package),
+    # chart sampling keeps every new triangle's lightmap footprint on the original's islands; the T3 per-vertex rule
+    # smears about 40% of them across gutter. The jumbotron packages pin the T3 rule and rebuild what was tested.
+    import json
+    import site; sys.path.append(site.getusersitepackages())
+    import numpy as np
+    from smb4 import stadiumvis as SV
+    b = open(lab('lab/stadium/fence/vis05.phyre'), 'rb').read()
+    tx = SV.textures(b)
+    assert len(tx) == 654 and tx['BakedAO_0103_512x512']['fmt'] == 'BC4' and tx['BakedAO_0103_512x512']['levels'] == 10
+    V = SV.Visual(b)
+    m = V.find_mesh('Statue')
+    assert m == 111 and V.instances_of(m) == [111] and V.lightmap_id(111) == 103
+    ao = V.baked_ao(111)
+    assert ao.shape == (512, 512) and 0.2 < ao.mean() < 0.6
+    # subdivide: a closed 10 m box, max_edge 1 m -> still closed (every edge shared by exactly 2 triangles)
+    P = np.array([[x, y, z] for x in (0, 10) for y in (0, 10) for z in (0, 10)], float)
+    T = np.array([[0, 1, 3], [0, 3, 2], [4, 6, 7], [4, 7, 5], [0, 4, 5], [0, 5, 1], [2, 3, 7], [2, 7, 6],
+                  [0, 2, 6], [0, 6, 4], [1, 5, 7], [1, 7, 3]])
+    P2, T2, _, _ = SV.subdivide(P, T, 1.0)
+    E = np.concatenate([np.linalg.norm(P2[T2[:, i]] - P2[T2[:, (i + 1) % 3]], axis=1) for i in range(3)])
+    assert E.max() <= 1.0 + 1e-9 and len(T2) > 12 * 100
+    edges = {}
+    for t in T2:
+        for i in range(3):
+            k = tuple(sorted((tuple(P2[t[i]].round(6)), tuple(P2[t[(i + 1) % 3]].round(6)))))
+            edges[k] = edges.get(k, 0) + 1
+    assert set(edges.values()) == {2}
+    fn = np.cross(P2[T2[:, 1]] - P2[T2[:, 0]], P2[T2[:, 2]] - P2[T2[:, 0]])
+    assert abs(np.linalg.norm(fn, axis=1).sum() / 2 - 600) < 1e-6        # area kept, no flipped triangles
+    assert np.all((fn * (P2[T2].mean(1) - 5)).sum(1) > 0)                 # winding kept (outward)
+    # T4 package: statue -> baseball on a plinth
+    pk = os.path.join(ROOT, 'mods', 'packages', 'lab-t4-statue-ball')
+    ops = json.load(open(os.path.join(pk, 'mod.json')))['ops']
+    assert [(o['op'], o['archive']) for o in ops] == [('mesh', 'Stadium05'), ('mesh_bounds', 'Stadium05A'),
+                                                       ('mesh_bounds', 'Stadium05B'), ('mesh_bounds', 'Stadium05C')]
+    g = SV.read_obj(os.path.join(pk, 'geo', 'shape.obj'))
+    s, idx = V.read(V.segments(m)[0])
+    OUVT = s[('ST', 2)][:, :2][idx.reshape(-1, 3)]
+    inside = {}
+    for me, bake in ((0, 'vertex'), (None, 'chart')):
+        out, rep = SV.replace_mesh(b, 'Statue', g, grow_bounds=True, max_edge=me, bake=bake)
+        assert SV.check(b, out, 'Statue') == [], bake
+        B = SV.Visual(out)
+        ns, nidx = B.read(B.segments(B.find_mesh('Statue'))[0])
+        UV, Tn = ns[('ST', 2)][:, :2], nidx.reshape(-1, 3)
+        Q = (SV._PROBE[None, :, :, None] * UV[Tn][:, None, :, :]).sum(2).reshape(-1, 2)
+        inside[bake] = SV._in_uv_tris(Q, OUVT, eps=0.2).reshape(-1, 7).all(1).mean()   # eps: half-float UVs
+        if bake == 'chart':
+            Pn = ns[('Vertex', 0)]
+            E = np.concatenate([np.linalg.norm(Pn[Tn[:, i]] - Pn[Tn[:, (i + 1) % 3]], axis=1) for i in range(3)])
+            assert E.max() <= rep['max_edge'] + 1e-3 and 0.6 < rep['max_edge'] < 0.65, (E.max(), rep['max_edge'])
+            assert rep['vertices'] == (15510, 11517) and rep['indices'] == (51894, 30144), rep
+            assert len(out) - len(b) == -538632 and rep['bounds_grown']
+    assert inside['chart'] == 1.0 and inside['vertex'] < 0.7, inside
+    # the jumbotron lab packages pin the T3 rule; v1fix uses the defaults
+    for v, pinned in (('v1', True), ('v2', True), ('v1fix', False)):
+        op = json.load(open(os.path.join(ROOT, 'mods', 'packages', f'lab-jumbotron-{v}', 'mod.json')))['ops'][0]
+        assert (op.get('max_edge') == 0 and op.get('bake') == 'vertex') == pinned, v
+
+@test
+def bc6h_bc4_lightmap_codecs():
+    # T5 (2026-12-01, offline 🔬): our BC6H_UF16 decoder (all 14 modes) equals Pillow's (8-bit, clipped) on the
+    # park's own lightmaps; our encoder (one-region modes 11-14 + two-region 1/2/10) round-trips the statue's
+    # BakedDirect_0103 within 0.2 % RMS, keeps the chain size, and Pillow decodes what we write. BC4 AO chain too.
+    import io
+    import site; sys.path.append(site.getusersitepackages())
+    import numpy as np, phyretex
+    from PIL import Image
+    from smb4 import stadiumvis as SV, bc6h, lightmap as LMP
+    b = open(lab('lab/stadium/fence/lvl05A.phyre'), 'rb').read()
+    tx = SV.textures(b)
+    seen = np.zeros(15, np.int64)
+    for i, (n, t) in enumerate((n, t) for n, t in tx.items() if t['fmt'] == 'BC6'):
+        if i >= 40 and n != 'BakedDirect_0103_512x512':
+            continue
+        top = b[t['off']:t['off'] + SV.chain_size('BC6', t['w'], t['h'], 1)]
+        seen += np.bincount(bc6h.modes(top), minlength=15)
+        ours = (np.clip(bc6h.decode(top, t['w'], t['h']), 0, 1) * 255).astype(int)
+        ref = np.asarray(Image.open(io.BytesIO(phyretex._dds_header(t['w'], t['h'], 95, len(top)) + top)).convert('RGB'))
+        assert np.abs(ours - ref.astype(int)).max() <= 1, n
+    assert (seen[1:] > 0).all(), seen          # every BC6H mode occurs (and decodes like Pillow)
+    t = tx['BakedDirect_0103_512x512']
+    assert t['size'] == 349552 and t['levels'] == 10
+    lv = bc6h.decode_chain(b[t['off']:t['off'] + t['size']], 512, 512, 10)
+    enc = bc6h.encode_chain(lv[0], 10)
+    assert len(enc) == t['size']
+    back = bc6h.decode_chain(enc, 512, 512, 10)
+    rms = float(np.sqrt(((back[0] - lv[0]) ** 2).mean()))
+    assert rms < 2e-3 and lv[0].mean() > 0.1, rms
+    pil = np.asarray(Image.open(io.BytesIO(phyretex._dds_header(512, 512, 95, 262144) + enc[:262144])).convert('RGB'))
+    assert np.abs(pil.astype(int) - (np.clip(back[0], 0, 1) * 255).astype(int)).max() <= 1
+    # mips: coverage-weighted (non-zero texels only) matches the game's mip 1 far better than a plain box filter
+    m1 = np.sqrt(((bc6h.downsample(lv[0], masked=True) - lv[1]) ** 2).mean())
+    b1 = np.sqrt(((bc6h.downsample(lv[0], masked=False) - lv[1]) ** 2).mean())
+    assert m1 < 0.5 * b1, (m1, b1)
+    a = tx['BakedAO_0103_512x512']
+    ao = LMP.bc4_decode_chain(b[a['off']:a['off'] + a['size']], 512, 512, 10)
+    enc4 = LMP.bc4_chain(ao[0], 10)
+    assert len(enc4) == a['size'] == 174776
+    assert np.abs(LMP.bc4_decode_chain(enc4, 512, 512, 10)[0] - ao[0]).mean() < 0.01
+
+@test
+def own_lightmap_package_t5():
+    # T5 (2026-12-01, offline 🔬): a mesh gets its OWN lightmap. Package lab-t5-statue-ball-lit: the T4 shape with a
+    # second OBJ of the same mesh whose vt are non-overlapping lightmap UVs (mesh op "lightmap_uv" -> ST 2) and its
+    # Cycles bakes as PNGs (lightmap op -> BakedDirect_0103 BC6H in 05A/B/C, BakedAO_0103 BC4 in the DAE + levels).
+    # PMeshInstance.m_enlightenLightmapId is 103 in the DAE and in every level; levels keep a copy of BakedAO.
+    # smb4mm builds it into a temp folder (game untouched): every texture keeps its size and order, the levels keep
+    # their size, only the two lightmaps (+ culling box) change, and the built textures decode back to the PNGs.
+    import json, shutil, tempfile, zlib, mtarchive
+    import site; sys.path.append(site.getusersitepackages())
+    import numpy as np
+    from smb4 import stadiumvis as SV, lightmap as LMP, bc6h, modcheck
+    from smb4.modmgr import Manager, parse_index, load_mod, ModError
+    pk = os.path.join(ROOT, 'mods', 'packages', 'lab-t5-statue-ball-lit')
+    if not os.path.exists(os.path.join(pk, 'mod.json')):
+        raise Skip("lab-t5-statue-ball-lit package not present (author's lab only: not in the public copy)")
+    m = load_mod(pk)
+    assert [(o['op'], o['archive']) for o in m['ops']] == [('mesh', 'Stadium05'), ('lightmap', 'Stadium05')] + \
+        [(op, f'Stadium05{L}') for L in 'ABC' for op in ('mesh_bounds', 'lightmap')]
+    assert modcheck.check(pk).shareable, modcheck.check(pk).lines()
+    g = SV.read_obj(os.path.join(pk, 'geo', 'shape.obj'), lightmap=os.path.join(pk, 'geo', 'shape_lm.obj'))
+    rep = LMP.uv_report(g.LM, g.T, 512)
+    assert rep['inside_0_1'] and rep['overlap'] == 0 and rep['covered'] > 0.3, rep
+    vis = open(lab('lab/stadium/fence/vis05.phyre'), 'rb').read()
+    lv = open(lab('lab/stadium/fence/lvl05A.phyre'), 'rb').read()
+    assert LMP.lightmap_id(vis, 'Statue') == 103 == LMP.lightmap_id(lv, 'Statue')
+    new, r = SV.replace_mesh(vis, 'Statue', g, grow_bounds=True)
+    B = SV.Visual(new)
+    s, idx = B.read(B.segments(B.find_mesh('Statue'))[0])
+    assert r['own_lightmap_set'] == 2 and len(new) == 291120224 and SV.check(vis, new, 'Statue') == []
+    assert LMP.uv_report(s[('ST', 2)][:, :2], idx.reshape(-1, 3), 512)['covered'] > 0.3
+    # a lightmap OBJ of another mesh is refused
+    tmp = tempfile.mkdtemp(prefix='smb4_t5_')
+    try:
+        bad = os.path.join(tmp, 'bad.obj')
+        lines = open(os.path.join(pk, 'geo', 'shape_lm.obj')).read().splitlines()
+        open(bad, 'w').write('\n'.join(l for l in lines if not l.startswith('f ')) + '\nf 1/1/1 2/2/2 3/3/3\n')
+        try:
+            SV.read_obj(os.path.join(pk, 'geo', 'shape.obj'), lightmap=bad); assert False
+        except ValueError:
+            pass
+        # load_mod: a lightmap op needs direct and/or ao, PNGs, a positive scale
+        md = os.path.join(tmp, 'lm-bad'); shutil.copytree(pk, md)
+        for o in ({'direct_scale': 0}, {'direct': 'light/x.png'}, {'ao': 'geo/shape.obj'}):
+            mj = json.load(open(os.path.join(pk, 'mod.json')))
+            mj['ops'][3].update(o)
+            json.dump(mj, open(os.path.join(md, 'mod.json'), 'w'))
+            try:
+                load_mod(md); assert False, o
+            except ModError:
+                pass
+        # PNG 16-bit RGB round trip (own writer/reader)
+        a = np.random.default_rng(5).random((8, 12, 3))
+        LMP.write_png(os.path.join(tmp, 'x.png'), a, 16)
+        assert np.abs(LMP.read_png(os.path.join(tmp, 'x.png')) - a).max() <= 0.5 / 65535 + 1e-12
+        need_game()
+        mm = Manager(home=os.path.join(tmp, 'home'), check_running=False, on_log=lambda s: None, saves=False)
+        mm.add(pk); mm.enable('lab-t5-statue-ball-lit')
+        files, added = mm.apply(out_dir=os.path.join(tmp, 'out'))
+        A = mm.assets
+
+        def built(arch, asset):
+            names = parse_index(files[f'{arch}.mt.index'])
+            dz = zlib.decompressobj(-15)
+            blob = b''.join(dz.decompress(added[n] if n in added else open(os.path.join(A, n), 'rb').read())
+                            for n in names) + dz.flush()
+            (o, n), = [(o, n) for o, n, nm in mtarchive.clusters(blob) if nm == asset]
+            return blob[o:o + n]
+        dae = built('Stadium05', 'assets/scenes/baseball/Stadium05/export/Stadium05.DAE')
+        assert len(dae) == 291120224
+        ta, tb = SV.textures(vis), SV.textures(dae)
+        assert [(n, t['size']) for n, t in ta.items()] == [(n, t['size']) for n, t in tb.items()]
+        ao_png = LMP.from_blender_rows(LMP.read_png(os.path.join(pk, 'light', 'ao.png'))[..., 0])
+        t = tb['BakedAO_0103_512x512']
+        assert np.abs(LMP.bc4_decode_chain(dae[t['off']:t['off'] + t['size']], 512, 512, 1)[0] - ao_png).mean() < 0.01
+        b2 = built('Stadium05A', 'assets/LevelEditor/baseball/Levels/Stadium05A.plv')
+        assert len(b2) == len(lv)
+        tl, tn = SV.textures(lv), SV.textures(b2)
+        changed = {n for n, t in tl.items() if lv[t['off']:t['off'] + t['size']] != b2[t['off']:t['off'] + t['size']]}
+        assert changed == {'BakedDirect_0103_512x512', 'BakedAO_0103_512x512'}, changed
+        diff = np.nonzero(np.frombuffer(lv, np.uint8) != np.frombuffer(b2, np.uint8))[0]
+        outside = [x for x in diff if not any(tn[n]['off'] <= x < tn[n]['off'] + tn[n]['size'] for n in changed)]
+        assert 0 < len(outside) <= 24, len(outside)                   # the culling box (mesh_bounds) only
+        op = [o for o in m['ops'] if o['op'] == 'lightmap' and o['archive'] == 'Stadium05A'][0]
+        want = LMP.from_blender_rows(LMP.read_png(os.path.join(pk, op['direct'])))[..., :3] * op['direct_scale']
+        t = tn['BakedDirect_0103_512x512']
+        got = bc6h.decode(b2[t['off']:t['off'] + 262144], 512, 512)
+        lit = want.max(-1) > 1e-3
+        assert np.abs(got - want)[lit].mean() < 0.01 * want[lit].mean() + 1e-3
+        # smb4mm check refuses a package that ships the game's own lightmap (here: 05A BakedDirect_0103 itself)
+        md = os.path.join(tmp, 'lm-copy'); shutil.copytree(pk, md)
+        own = bc6h.decode(lv[tl['BakedDirect_0103_512x512']['off']:][:262144], 512, 512)
+        LMP.write_png(os.path.join(md, op['direct']), own[::-1] / op['direct_scale'], 16)
+        r = modcheck.check(md, manager=mm)
+        assert not r.shareable and any("game's own direct lightmap" in e for e in r.errors), r.lines()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def modmgr_mesh_op():
+    # smb4mm "mesh" op (2026-11-30, offline 🔬): an OBJ replaces a park mesh with MORE vertices; the archive is
+    # rebuilt around the grown cluster, the result equals stadiumvis.replace_mesh, restore = original bytes.
+    import json, shutil, tempfile, mtarchive
+    import site; sys.path.append(site.getusersitepackages())
+    from smb4.modmgr import Manager, parse_index, load_mod
+    from smb4 import stadiumvis as SV, modcheck
+    need_game()
+    if not os.path.exists(os.path.join(ROOT, 'mods', 'packages', 'lab-jumbotron-v2', 'mod.json')):
+        raise Skip("lab-jumbotron packages not present (author's lab only: not in the public copy)")
+    for v in ('v1', 'v2'):
+        pk = os.path.join(ROOT, 'mods', 'packages', f'lab-jumbotron-{v}')
+        m = load_mod(pk)
+        assert [o['op'] for o in m['ops']] == ['mesh', 'mesh_bounds', 'mesh_bounds', 'mesh_bounds']
+        assert modcheck.check(pk).shareable, modcheck.check(pk).lines()
+    A = os.path.join(smb4.GAME, 'D3D12', 'assets')
+    idx = 'Stadium05.mt.index'
+    tmp = tempfile.mkdtemp(prefix='smb4mm_mesh_')
+    try:
+        fake = os.path.join(tmp, 'assets'); os.makedirs(fake)
+        for rel in [idx] + parse_index(open(os.path.join(A, idx), 'rb').read()):
+            shutil.copyfile(os.path.join(A, rel), os.path.join(fake, rel))
+        before = {f: open(os.path.join(fake, f), 'rb').read() for f in os.listdir(fake)}
+        md = os.path.join(tmp, 'mesh-test'); os.makedirs(os.path.join(md, 'geo'))
+        shutil.copyfile(os.path.join(ROOT, 'mods', 'packages', 'lab-jumbotron-v2', 'geo', 'jumbotron.obj'),
+                        os.path.join(md, 'geo', 'ball.obj'))
+        asset = 'assets/scenes/baseball/Stadium05/export/Stadium05.DAE'
+        json.dump({'id': 'mesh-test', 'name': 'mesh test', 'version': '0', 'format': 1,
+                   'ops': [{'op': 'mesh', 'archive': 'Stadium05', 'asset': asset, 'mesh': 'JumbotronBigSurface',
+                            'obj': 'geo/ball.obj', 'grow_bounds': True, 'max_edge': 0, 'bake': 'vertex'}]},
+                  open(os.path.join(md, 'mod.json'), 'w'))
+        log = []
+        mm = Manager(home=os.path.join(tmp, 'home'), assets=fake, check_running=False, on_log=log.append)
+        mm.add(md); mm.enable('mesh-test'); mm.apply()
+        blob = mtarchive.inflate_archive('Stadium05', fake)
+        (o, n), = [(o, n) for o, n, nm in mtarchive.clusters(blob) if nm == asset]
+        orig = open(lab('lab/stadium/fence/vis05.phyre'), 'rb').read()
+        want, _ = SV.replace_mesh(orig, 'JumbotronBigSurface', SV.read_obj(os.path.join(md, 'geo', 'ball.obj')),
+                                  grow_bounds=True, max_edge=0, bake='vertex')
+        assert blob[o:o + n] == want and n == len(orig) + 81264, (n, len(orig))
+        assert any('215 -> 1223 vertices' in s for s in log), log
+        mm.restore()
+        assert {f: open(os.path.join(fake, f), 'rb').read() for f in os.listdir(fake)} == before
+        # smb4mm check: an OBJ that is the game's own mesh is not shareable; our own geometry is
+        assert modcheck.check(md, manager=mm).shareable
+        Vo = SV.Visual(orig)
+        SV.write_obj(os.path.join(md, 'geo', 'ball.obj'), [('copy',) + Vo.world(Vo.find_mesh('JumbotronBigSurface'))])
+        r = modcheck.check(md, manager=mm)
+        assert not r.shareable and any("game's own JumbotronBigSurface" in e for e in r.errors), r.lines()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
 def modmgr_logo_slot_op():
     # F3: "logo_slot" = the proven logoimport route (2026-11-24) as an op: trim, fit, centre, flip, encode into
     # CreatorLogosNNN. Installed pixels == logoimport's pipeline for the same PNG; upside down as stored; restore exact.

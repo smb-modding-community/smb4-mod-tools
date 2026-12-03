@@ -25,6 +25,8 @@ FILES = {
                                      "ccbaf918503412f337188b7486bd7010200109fd"),
     "lab/stadium/fence/vis05.phyre": ("Stadium05", "assets/scenes/baseball/Stadium05/export/Stadium05.DAE",
                                       "ed47c36c21b3e9811687b6bd34abbb6340c54216"),
+    "lab/stadium/fence/lvl05A.phyre": ("Stadium05A", "assets/LevelEditor/baseball/Levels/Stadium05A.plv",
+                                       "f4db0c16983c7ae31e244bf21378fe3e42349772"),
     "lab/structure/Characters.mac.phyre": ("FrontEndShared", "assets/characters/baseball/Characters.mac",
                                            "2bf58a4123087add2f9c77529e2b886cdbecbdfe"),
     "lab/logo/agx.phyre": ("FrontEndShared", "assets/gui/baseball/logoeditor/TeamLogoComponents.agx",

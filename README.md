@@ -18,6 +18,33 @@ Apply, play offline, and click Restore before you go online.
 
 The code is in `tools/` (Python 3.13; `tools/smb4/` is the format library) and `tests/run.py` checks it.
 
+## Make mods with Claude Code
+
+This repo ships a ready-made [Claude Code](https://claude.com/claude-code) setup in [`.claude/`](.claude/), and
+Claude Code loads it automatically when you open the folder:
+
+| File | What it does |
+|---|---|
+| `.claude/skills/smb4/SKILL.md` | The `smb4` skill: the rules (offline only, no game files in mods, install only through the mod manager), where the facts are, and the mod process |
+| `.claude/agents/smb4-offline.md` | Offline worker: reads the game's formats, builds mods as mod-manager packages (`mod.json` + your own PNG/WAV), extends the tools. Never touches the game |
+| `.claude/agents/smb4-game.md` | Game worker: the only one that installs a mod (through `smb4mm`), launches the game, checks the mod in game and restores. One at a time |
+
+1. Install Python 3.13 and Claude Code (terminal `claude`, or the Claude desktop app's Code tab).
+2. Get this repo and open it:
+   ```powershell
+   git clone https://github.com/smb-modding-community/smb4-mod-tools.git
+   cd smb4-mod-tools
+   claude
+   ```
+   In the desktop app, pick the `smb4-mod-tools` folder as the project instead.
+3. First time only, ask Claude to set up (or run it yourself): `python -I tools/setup_lab.py` reads the test inputs
+   from **your own** install, then `python -I tests/run.py` should pass.
+4. Ask for a mod in plain words, e.g. *"make a mod that turns the Motor Yard outfield wall blue"*. Claude plans it,
+   has `smb4-offline` build the package, and (with your OK) `smb4-game` installs and checks it in game. You get a
+   folder you can zip and share; `python -I tools/smb4mm.py check <folder>` confirms it has no game files.
+
+Click **Restore** in the mod manager (or `smb4mm restore`) before any online or ranked play.
+
 ## License
 MIT ([LICENSE](LICENSE)), by JustAShooterGame and other contributors. Credits and the AI note: [NOTICE.md](NOTICE.md).
 Not affiliated with EA or Metalhead. Tested with game build 17068112 (Steam). Release notes: [RELEASES.md](RELEASES.md).

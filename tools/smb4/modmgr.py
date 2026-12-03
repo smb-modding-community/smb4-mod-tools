@@ -10,6 +10,18 @@ Ops (paths are relative to D3D12/assets, forward slashes):
   {"op": "loose",   "path": "characters/baseball/Props/maps/X.png.mt.stream", "png": "tex/x.png"}
   {"op": "wwise",   "bank": "audio/wwise/sb_sfx_foley.bnk", "media": 75067524, "wav": "audio/75067524.wav"}
   {"op": "cluster", "archive": "StadiumNN", "asset": "assets/...", "file": "x.phyre"}   # same size only
+  {"op": "mesh", "archive": "Stadium05", "asset": "assets/.../Stadium05.DAE", "mesh": "JumbotronBigSurface",
+   "obj": "geo/shape.obj"}   # new geometry (own OBJ, world metres, Y up) for one park mesh, any vertex count
+      # (smb4/stadiumvis.py); optional "same_size": true (pad, keep the cluster size), "grow_bounds": true (the
+      # mesh may leave its old culling box; then add a mesh_bounds op for every level archive of the park):
+  {"op": "mesh_bounds", "archive": "Stadium05A", "asset": "assets/LevelEditor/baseball/Levels/Stadium05A.plv",
+   "mesh": "JumbotronBigSurface", "obj": "geo/shape.obj"}   # grow the level's own culling box for that mesh
+      # mesh op + "lightmap_uv": "geo/shape_lm.obj" (same mesh, vt = own non-overlapping lightmap UVs) writes the
+      # lightmap UV set from it instead of borrowing the old mesh's lighting; then ship the baked textures with:
+  {"op": "lightmap", "archive": "Stadium05A", "asset": "assets/LevelEditor/baseball/Levels/Stadium05A.plv",
+   "mesh": "Statue", "direct": "light/direct_A.png", "direct_scale": 1.0, "ao": "light/ao.png"}
+      # re-encodes that mesh instance's BakedDirect_NNNN (BC6H, levels) / BakedAO_NNNN (BC4, park .DAE + levels)
+      # from the mod's own PNGs (rows as Blender saves a bake; texel = PNG value x direct_scale); same size
   {"op": "strings", "path": "localization/localization.en-US.mt", "set": {"StadiumNames/Stadium05": "New name"}}
       # UI text, any length (cluster writer); "set": {} re-packs the file unchanged through our writer
   {"op": "logo", "name": "My Logo", "type": "prop", "layers": [{"png": "tex/logo.png"}, {"texture": "assets/..."}]}
@@ -217,7 +229,9 @@ FORMAT = 2   # mod.json "format": bump only for changes an older smb4mm would ge
 SOURCE = {"texture": ("png", "edit"), "loose": ("png", "edit"), "wwise": ("wav", "edit"), "stream": ("wav", "edit")}   # exactly one of these
 OPS = {"texture": ("archive", "asset"), "loose": ("path",), "wwise": ("bank", "media"),
        "cluster": ("archive", "asset", "file"), "strings": ("path", "set"), "logo": ("name", "layers"),
-       "fence": ("stadium",), "logo_slot": ("slot", "png"), "stream": ("media",), "logo_component": ("component",)}
+       "fence": ("stadium",), "logo_slot": ("slot", "png"), "stream": ("media",), "logo_component": ("component",),
+       "mesh": ("archive", "asset", "mesh", "obj"), "mesh_bounds": ("archive", "asset", "mesh", "obj"),
+       "lightmap": ("archive", "asset", "mesh")}
 LOGO_ARCHIVE = "FrontEndShared"
 LOGO_LABEL = "LogoEditor/LogoComponent/*/"   # + component name: resolved to its Mascot/Prop/Shape text key
 LOGO_LABEL_ALIAS = {"Baloon": "Balloon"}      # component names whose text key is spelled differently
@@ -315,7 +329,7 @@ def load_mod(folder):
             for f in edits.files_of(op["edit"]):
                 if not os.path.isfile(os.path.join(folder, safe_rel(f))):
                     raise ModError(f"op {i}: file not in mod: {f}")
-        for k in ("png", "wav", "file"):
+        for k in ("png", "wav", "file", "obj", "lightmap_uv", "direct", "ao"):
             if k in op:
                 f = os.path.join(folder, safe_rel(op[k]))
                 if not os.path.isfile(f):
@@ -330,6 +344,31 @@ def load_mod(folder):
             _check_logo(op, i, folder)
         if op["op"] == "fence":
             _check_fence(op, i)
+        if op["op"] in ("mesh", "mesh_bounds"):
+            if not (isinstance(op["mesh"], str) and op["mesh"].strip()):
+                raise ModError(f"op {i} ({op['op']}): 'mesh' must be the mesh's name (e.g. JumbotronBigSurface)")
+            for k in ("same_size", "grow_bounds"):
+                if not isinstance(op.get(k, False), bool):
+                    raise ModError(f"op {i} ({op['op']}): '{k}' must be true or false")
+            me = op.get("max_edge")
+            if me is not None and not (isinstance(me, (int, float)) and not isinstance(me, bool) and 0 <= me <= 100):
+                raise ModError(f"op {i} ({op['op']}): 'max_edge' must be metres from 0 (off) to 100")
+            if op.get("bake", "chart") not in ("chart", "vertex"):
+                raise ModError(f"op {i} ({op['op']}): 'bake' must be \"chart\" or \"vertex\"")
+            if "lightmap_uv" in op and (op["op"] != "mesh" or not str(op["lightmap_uv"]).lower().endswith(".obj")):
+                raise ModError(f"op {i} ({op['op']}): 'lightmap_uv' (mesh op only) must be an OBJ of the same mesh "
+                               f"whose vt are its lightmap UVs")
+        if op["op"] == "lightmap":
+            if not (isinstance(op["mesh"], str) and op["mesh"].strip()):
+                raise ModError(f"op {i} (lightmap): 'mesh' must be the mesh's name (e.g. Statue)")
+            if "direct" not in op and "ao" not in op:
+                raise ModError(f"op {i} (lightmap): needs 'direct' (baked light, RGB PNG) and/or 'ao' (grey PNG)")
+            for k in ("direct", "ao"):
+                if k in op and not (isinstance(op[k], str) and op[k].lower().endswith(".png")):
+                    raise ModError(f"op {i} (lightmap): '{k}' must be a PNG file in the mod")
+            sc = op.get("direct_scale", 1.0)
+            if not (isinstance(sc, (int, float)) and not isinstance(sc, bool) and 0 < sc <= 1000):
+                raise ModError(f"op {i} (lightmap): 'direct_scale' must be a number above 0 (texel = PNG value x scale)")
         if op["op"] == "logo_slot":
             if not (isinstance(op["slot"], int) and 1 <= op["slot"] <= 13):
                 raise ModError(f"op {i} (logo_slot): 'slot' must be 1 .. 13")
@@ -423,6 +462,8 @@ def op_key(op):
         return ("archive", ARCHIVE, "logo:" + op["name"])
     if op["op"] == "fence":
         return ("archive", op["stadium"], "fence")
+    if op["op"] in ("mesh", "mesh_bounds", "lightmap"):
+        return ("archive", op["archive"], op["asset"] + f"#{op['op']}:" + op["mesh"])
     if op["op"] == "stream":
         return ("stream", int(op["media"]))
     if op["op"] == "strings":
@@ -817,6 +858,63 @@ class Manager:
                 out[o] = (n, new)
         return out
 
+    def _mesh_edit(self, op, mid, d, blob, where, edits):
+        """mesh: the mod's OBJ replaces one park mesh's geometry (any vertex count; smb4/stadiumvis.py); mesh_bounds:
+        a level's culling box for that mesh grows to hold it. Built on top of earlier edits of the same cluster."""
+        from . import stadiumvis as SV
+        hit = where.get(op["asset"], [])
+        if len(hit) != 1:
+            raise ModError(f"{mid}: {op['asset']} found {len(hit)} times in {op['archive']}")
+        o, n = hit[0]
+        cur = edits[o][1] if o in edits else bytes(blob[o:o + n])
+        if op["op"] == "lightmap":
+            return {o: (n, self._lightmap_edit(op, mid, d, cur))}   # same size as cur (may already be resized)
+        try:
+            lm = op.get("lightmap_uv")
+            geo = SV.read_obj(os.path.join(d, op["obj"]), lightmap=os.path.join(d, lm) if lm else None)
+            if op["op"] == "mesh_bounds":
+                new, rep = SV.grow_level_bounds(cur, op["mesh"], geo)
+            else:
+                new, rep = SV.replace_mesh(cur, op["mesh"], geo, same_size=op.get("same_size", False),
+                                           grow_bounds=op.get("grow_bounds", False), max_edge=op.get("max_edge"),
+                                           bake=op.get("bake", "chart"))
+        except (KeyError, ValueError, OSError) as e:
+            raise ModError(f"{mid}: {op['op']} {op['mesh']}: {e}") from None
+        if op["op"] == "mesh_bounds":
+            if len(new) != n:
+                raise ModError(f"{mid}: mesh_bounds changed the size of {op['asset']}")
+            self.say(f"{mid}: {op['archive']} culling box of {op['mesh']} ({len(rep)} instance(s)): "
+                     + "; ".join(f"{r['old']} -> {r['new']}" for r in rep))
+            return {o: (n, new)}
+        self.say(f"{mid}: {op['archive']} mesh {op['mesh']}: {rep['vertices'][0]} -> {rep['vertices'][1]} vertices, "
+                 f"{rep['indices'][0]} -> {rep['indices'][1]} indices ({rep['used'][0]} vertices used), cluster "
+                 f"{rep['size'][0]:,} -> {rep['size'][1]:,} bytes")
+        return {o: (n, new)}
+
+    def _lightmap_edit(self, op, mid, d, cur):
+        """lightmap: the mod's baked PNGs -> the mesh instance's BakedDirect/BakedAO chains (same size)."""
+        from . import lightmap as LMP
+        try:
+            direct = ao = None
+            if "direct" in op:
+                a = LMP.read_png(os.path.join(d, op["direct"]))
+                direct = LMP.from_blender_rows(a[..., :3] if a.shape[2] >= 3 else a[..., :1].repeat(3, 2)) \
+                    * float(op.get("direct_scale", 1.0))
+            if "ao" in op:
+                ao = LMP.from_blender_rows(LMP.read_png(os.path.join(d, op["ao"]))[..., 0])
+            new, rep = LMP.replace_lightmaps(cur, op["mesh"], direct=direct, ao=ao)
+        except (KeyError, ValueError, OSError) as e:
+            raise ModError(f"{mid}: lightmap {op['mesh']}: {e}") from None
+        if len(new) != len(cur):
+            raise ModError(f"{mid}: lightmap changed the size of {op['asset']}")
+        missing = rep["skipped"]
+        if missing and not rep["written"]:
+            raise ModError(f"{mid}: {op['archive']} holds no {'/'.join(missing)} lightmap for {op['mesh']} "
+                           f"(a park .DAE holds only BakedAO; levels hold both)")
+        self.say(f"{mid}: {op['archive']} lightmap {rep['lightmap_id']:04d} of {op['mesh']}: "
+                 + "; ".join(rep["written"]) + (f" (not in this file: {', '.join(missing)})" if missing else ""))
+        return new
+
     def _pixels(self, t, png, mid):
         try:
             px = phyretex.from_image(t, png)
@@ -849,7 +947,7 @@ class Manager:
         where = {}
         for o, ln, nm in mtarchive.clusters(bytes(blob)):
             where.setdefault(nm, []).append((o, ln))
-        edits, logo_ops, logo_dirs, comp_ops = {}, [], [], []
+        edits, logo_ops, logo_dirs, comp_ops, mesh_ops = {}, [], [], [], []
         for k, mid, op, d in items:
             if op["op"] == "logo":
                 logo_ops.append(op); logo_dirs.append(d)
@@ -859,6 +957,9 @@ class Manager:
                 continue
             if op["op"] == "fence":
                 edits.update(self._fence_edits(op, mid, archive, blob, where))
+                continue
+            if op["op"] in ("mesh", "mesh_bounds", "lightmap"):
+                mesh_ops.append((mid, op, d))
                 continue
             asset = logo_slot_asset(op["slot"]) if op["op"] == "logo_slot" else op["asset"]
             hit = where.get(asset, [])
@@ -874,6 +975,8 @@ class Manager:
                 t = phyretex.parse(bytes(blob[o : o + n]))
                 px = self._pixels(t, self._tex_source(t, op, d, mid), mid)
                 edits[o + n - len(px)] = (len(px), px)
+        for mid, op, d in mesh_ops:        # after fence edits: they may touch the same visual cluster
+            edits.update(self._mesh_edit(op, mid, d, blob, where, edits))
         if comp_ops:
             if logo_ops:
                 raise ModError(f"{comp_ops[0][0]}: logo_component and the research-only logo op can't be applied together")
