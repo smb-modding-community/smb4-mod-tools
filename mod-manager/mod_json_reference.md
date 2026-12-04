@@ -208,6 +208,10 @@ so instance lists and fixup tables stay identical. Single-segment, single-instan
   keep their geometry. `mesh_hide` turns the mesh (or `"segment": [..]`) into one 1 mm triangle per segment at its
   culling box corner: nothing is removed, so instance lists and fixups stay identical. Runs after `fence` edits on the
   same cluster. Not hidden: the mesh's collision (physics clusters) and anything placed by other data (crowd).
+- ✅ Gotcha (in game 2026-12-03): light beams and flares (PBR_Floodlight-style shaders: StreetlightBeams,
+  FloodLightsBeams*, RoofFlares, CityFlares) build their shape in the vertex shader, so the 1 mm triangle still drew a
+  floating beam. 🔬 Hide those with `mesh_cut` and a region holding everything (`{"z": [-10000, 10000]}`): it leaves
+  one degenerate (0,0,0) triangle, zero area whatever the shader does.
 - Test `mesh_hide_and_segment`.
 
 ### `physics_shape`: replace or remove one collision shape 🔬 (P3b, 2026-12-02; not yet in game)

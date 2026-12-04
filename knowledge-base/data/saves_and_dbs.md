@@ -9,6 +9,11 @@
   `XXXXXXXX`, Legends `XXXXXXXX`, Creators Classic `XXXXXXXX`, empty `league-template` (91 tables, 36 franchise).
 - Team attributes `t_team_attributes(teamLocalID, optionKey, colorKey, optionValueInt/Float/Text, optionType)`:
   ✅ **2 = home park** (B2 in game) (23 = home jersey style; the old "23 = home park" was wrong). Rows with `colorKey` = team
-  colours (ARGB). Full table: [option_keys.md](option_keys.md) (keys = Characters.mac option categories).
+  colours (ARGB). ✅ (H1 2026-12-03) optionType 3 colorKey 0-4 = Uniform Color Scheme #1-#5, 77-80(+81) = Extra
+  Colors; any ARGB value is shown exactly (no palette snapping), byte order ARGB; ✅ stored as linear RGB, shown sRGB-encoded (H2 grey test). In game: middle-click a swatch = free
+  hue x brightness picker + 11-step saturation, no hex field. A pick is
+  committed as u32 floor(linear*255); ✅ H5: replacing every heap copy of that u32 in memory (our runtime add-on, not released publicly) before saving puts an exact
+  hex colour into the save.
+  Full table: [option_keys.md](option_keys.md) (keys = Characters.mac option categories).
 - Player keys: [option_keys.md](option_keys.md). Test league: "Mega Baseball League" (`1A2B3C4D`); never touch
   the user's franchise leagues.

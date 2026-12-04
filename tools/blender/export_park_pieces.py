@@ -3,7 +3,8 @@
 blender -b <park.blend> --python tools/blender/export_park_pieces.py -- <out_dir> <file.obj>=<Obj>[+<Obj>...] ...
 
 - World coordinates (the blockout is built in the game frame: metres, Z up, home = origin) written in our OBJ
-  convention: `v x z -y` (Y up), triangles, counter-clockwise seen from outside, 1-based, no vt (smb4mm then
+  convention: `v x z -y` (Y up), triangles, counter-clockwise seen from outside (closed parts are turned outward
+  with recalc_face_normals; the blockout itself winds by sweep direction), 1-based, no vt (smb4mm then
   box-projects the material UVs).
 - Several objects joined into one file with `+`.
 - `<Obj>@<from>:<to>` keeps only that object's triangles whose centre lies between those game angles (degrees,
@@ -39,6 +40,10 @@ def keep_angles(P, T, a0, a1):
 def tris_world(ob):
     bm = bmesh.new()
     bm.from_mesh(ob.data)
+    # The blockout's lofts wind their faces by sweep direction, so a stand swept the other way round comes out
+    # inside-out (top caps facing down). The game culls back faces: in game 2026-12-03 the RF corner boxes' wall top
+    # showed as a black hole (lab/work/p4f_game/g1c/f06.png). Turn every closed part's faces outward.
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     bmesh.ops.triangulate(bm, faces=bm.faces[:])
     bm.transform(ob.matrix_world)
     bm.verts.ensure_lookup_table()
