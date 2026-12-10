@@ -22,11 +22,11 @@ them. Find a park's textures with `python -I tools/smb4assets.py find "<name>"` 
     (A-D, E-H), so an ad 2-4 cells wide inside one band shows unbroken. Row band 1/2 is used most (it runs A..H
     three times across deep centre). Some panels near the poles are half width.
   - The original art matches this: ads sit inside bands, distance numbers in the odd-row top strip.
-- 🔬 Other Motor Yard candidates (not tested): `Detroit_Adboards_ALB` (billboards: Bro Boom, Engema, Murikan Motors,
-  Gazbro, Banco), `Detroit_BackstopWall01_ALB`, `Detroit_FieldWallShort01_ALB` (probably foul-side walls),
-  `Detroit_Seats01_ALB`, grass/dirt.
+- 🔬 Other Motor Yard candidates: `Detroit_BackstopWall01_ALB`, `Detroit_FieldWallShort01_ALB`
+  (probably foul-side walls), `Detroit_Seats01_ALB`, grass and dirt.
 
 ## Making wall art
+
 Design in the upright 2048x2048 picture: put each ad inside one band (an odd row's lower half + the even row), 1-4
 columns wide, aligned to the 256 px grid. Flip vertically, save PNG, point a `texture` op at it.
 
@@ -39,3 +39,18 @@ columns wide, aligned to the 256 px grid. Flip vertically, save PNG, point a `te
   2026-12-12 T15). All 23 parks (01-23) have maps; 00 Testosto has no ad wall.
 - 🔬 checked offline only: every map painted on its park in Blender (`lab/stadium/texmaps/`); Motor Yard's earlier
   hand map was ✅ in game (one panel repeats on every wall segment tiling that region).
+
+## Ad boards and field masks
+
+✅ **Motor Yard ad boards (2026-11-28).** The 2048-square BC7 sRGB `Detroit_Adboards_ALB` mip chain
+spans two indexed chunks. A single changed BROBOOM tile appeared on two boards. Separating the tile
+into two atlas regions and remapping U in both geometry streams isolated `WallAd` segment 127
+from `Billboard_02` segment 104. The isolated board was confirmed above the 414-foot marker.
+An alpha-only cutout failed to reveal the wall through that board. The stock material on this
+target should be treated as opaque. For method and bounds see [park geometry experiments](stadium_visual.md).
+
+🔬 **Field masks (2026-12-04).** The `FieldDirt` albedo-multiplier alpha complements
+`Detroit_GrassBlend_MSK4.png` on the same first UV set used by `FieldGrass` and `FieldDirt`.
+A visual mound-to-plate path changed DXT5 grass alpha and BC7 dirt alpha at each mip. Package
+verification isolated the edits to the mask payloads, with collision unchanged. Live appearance
+is pending. Test visually at both ends of the path and at distant camera mip levels.

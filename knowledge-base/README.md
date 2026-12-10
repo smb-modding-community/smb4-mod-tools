@@ -26,8 +26,21 @@ First commands in a new checkout: `python -I tools/smb4paths.py` (finds the game
 | [formats/archives.md](formats/archives.md) | `.mt` / `.mt.index` / `.mt.stream` archives, chunk naming, patching |
 | [formats/logo_components.md](formats/logo_components.md) | Logo editor pieces (`TeamLogoComponents.agx`) |
 | [formats/characters_mac.md](formats/characters_mac.md) | `Characters.mac`, the character rulebook |
+| [formats/equipment_baking.md](formats/equipment_baking.md) | Catcher gear, character baking and per-player head textures |
+| [formats/gear_textures.md](formats/gear_textures.md) | Equipment texture packs, zone masks and UV orientation |
+| [formats/portraits.md](formats/portraits.md) | Mugshot cache, full cards and animated main-menu players |
+| [formats/gui_layouts.md](formats/gui_layouts.md) | GUI layouts, stats slots and jumbotron animation |
+| [formats/stadium_visual.md](formats/stadium_visual.md) | Park geometry, instances, lighting UVs and Motor Yard experiments |
+| [formats/stadium_textures.md](formats/stadium_textures.md) | Park textures, ad-board UV targets and field masks |
+| [formats/stadium_lighting.md](formats/stadium_lighting.md) | Scene and sky variants, grading, shaders and particles |
+| [formats/stadium_crowd.md](formats/stadium_crowd.md) | Seats and light cull volumes |
+| [formats/wwise_events.md](formats/wwise_events.md) | Home-run playlists, early crowd reactions and downtime announcements |
 | [data/option_keys.md](data/option_keys.md) | Every player and team option key, named |
 | [data/saves_and_dbs.md](data/saves_and_dbs.md) | Saves (`.sav` = zlib around SQLite), shipped databases, team attributes |
+| [data/franchise.md](data/franchise.md) | Franchise schema, roster consistency, economics, retirement and offseason |
+| [data/ratings_traits_grades.md](data/ratings_traits_grades.md) | Player ratings, traits, grades and valuation inputs |
+| [data/cpu_gameplay.md](data/cpu_gameplay.md) | CPU aggression, throw traits, contact, fielding and catching |
+| [gameplay_telemetry.md](gameplay_telemetry.md) | Offline observations of pitch, hit and throw flight, game state, tracking and HUD |
 | [limits.md](limits.md) | What is compiled into the game and can't be changed by a data mod |
 | [testing_in_game.md](testing_in_game.md) | The safe test loop and menu click points for checking a mod in the game |
 | [terms.md](terms.md) | EA's terms and modding: what is allowed, the account risk |

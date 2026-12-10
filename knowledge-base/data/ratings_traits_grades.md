@@ -21,3 +21,21 @@ C 47-50, C+ 53-55, B- 58-60, B 63-65, B+ 68-73, A- 76, A 78-84, A+ 86-89, S >=91
 Three tiers per trait, picked by Team Chemistry (count of teammates of the trait's chemistry type; bar split
 2 | 5 | 2). Positives 1x/2x/4x; negatives listed worst first (more same-chemistry players = smaller penalty).
 Elite <pitch> only offered for pitches in the arsenal. Per-trait numbers: results.md section 2.
+
+## Internal score and valuation 🔬 (2026-12-09)
+
+Separate continuous evaluation paths exist for pitchers and position players. The position path uses
+position-sensitive components and handles secondary positions. The live probes above used equal raw
+skills at two test points and therefore sample a narrower set of inputs. Raw-to-evaluated weights and
+the practical effect of asymmetric skills by position remain open.
+
+The reconstructed pitcher composite gives 92% to the mean of three evaluated pitching components and
+2% each to four additional evaluated components. It then weights that composite at 95% and pitch
+count divided by five at 5%. The return is the maximum of the pitching score, position score and
+`min(1, pitcher_score + position_score - 0.48)`. These are evaluated inputs. Raw menu ratings alone
+cannot reproduce the result.
+
+The grade quantizer uses strict internal thresholds spaced by 0.0425. S is above 0.68, A+ above 0.6375,
+A above 0.595, B above 0.4675 and C above 0.34. F is at or below 0.0425. The salary path has its own
+evaluation configuration and takes a continuous input rather than the displayed letter.
+[Franchise valuation and salaries](franchise.md)

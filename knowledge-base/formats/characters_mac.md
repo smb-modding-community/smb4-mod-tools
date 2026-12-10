@@ -1,5 +1,13 @@
 # Characters.mac: the character rulebook (rules decoded 2026-11-25)
 
+See [equipment materials and character baking](equipment_baking.md) for the catcher gear layer bindings,
+uniform selection and texture registration experiments.
+
+🔬 **Undershirts (2026-11-27, updated 2026-12-12).** A player-body mesh inventory found classic and
+sleeveless jerseys and separate `Arm_CompSleeve` textures. The stock Undershirt option has five length
+choices, None through Wrist. See [option key 27](../data/option_keys.md) and the
+[neck coverage and Player Editor experiments](equipment_baking.md#head-textures-and-mock-neck-collars-2026-12-12).
+
 **Where:** `assets/characters/baseball/Characters.mac`, a cluster inside the **FrontEndShared** archive (44 MB inflated).
 Lab copy: `lab/structure/Characters.mac.phyre` (regenerate: `mtarchive.py extract FrontEndShared Characters.mac <out>`).
 Test: `tests/run.py characters_mac`.

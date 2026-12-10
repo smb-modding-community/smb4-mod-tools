@@ -17,3 +17,61 @@
   Full table: [option_keys.md](option_keys.md) (keys = Characters.mac option categories).
 - Player keys: [option_keys.md](option_keys.md). Test league: "Mega Baseball League" (`1A2B3C4D`); never touch
   the user's franchise leagues.
+
+## Registration, file identity and round trips 🔬 (2026-12-09)
+
+Windows Steam 17068112, executable 1.0.67709.0, SQLite `user_version = 1625` in the sampled account and league
+databases. The numeric child of `%LOCALAPPDATA%/Metalhead/Super Mega Baseball 4` contains the account saves.
+Installed databases in `D3D12/assets/database/baseball` have raw SQLite framing. Account and league saves begin
+with a zlib stream wrapping the SQLite image. Verify both the stream and the decoded SQLite magic.
+
+- `master.sav.t_league_savedatas` registers league GUIDs independently from file presence. Two registrations
+  with no file had `isMissing = 1`, and one intact local league file had no registration. Compare both sides.
+- In all 29 sampled canonical files, the UUID in the filename matched `t_leagues.GUID` using
+  `uuid.UUID(filename_guid).bytes`. Use `uuid.UUID(bytes=blob)` to display it. The little-endian Windows UUID
+  representation did not match. League, Franchise and season GUIDs identify different records.
+- A four-byte sibling `.hash` is distinct from the zlib Adler-32 trailer. Testing common CRC, Adler and digest
+  values against the compressed and decoded bytes did not recover the sidecar value. The earlier community
+  edited-save load above establishes one workflow. Behavior with missing or stale sidecars and edited Franchise
+  saves remains unverified in this sample.
+- The second little-endian word in two additional `season-<GUID>.sav` files was much larger than the file.
+  Both began with 17 and matched a `t_seasons.GUID`. Raw and wrapped DEFLATE probes failed. Treat the second
+  word as an unknown field pending serializer confirmation. Preserve this file with its matching season
+  when making a backup of an in-progress game.
+
+The League Import Tool documents checking registration against file presence, matching filenames to internal
+GUIDs and blocking save operations while the game is running. These are companion-tool behaviors. The
+retail writer's atomicity, recovery and cloud ordering remain open. [League Import Tool release notes](https://github.com/firstbaseman/smb4-league-import-tool/releases)
+
+Open a disposable copy with `python -I tools/smb4sav.py check <copy.sav>` and inspect its schema with
+`python -I tools/smb4sav.py schema <copy.sav>`. In SQLite, inspect `PRAGMA user_version`, `PRAGMA quick_check`,
+`PRAGMA foreign_key_check`, and the views and triggers in `sqlite_schema`. For a write experiment enable
+foreign keys on the connection, change one field in a copy, and repeat the checks after serialization and
+compression. A one-point Franchise loyalty change survived this procedure. Game acceptance of that change
+remains open. [Franchise schema and observations](franchise.md)
+
+## Player and team identity 🔬 (2026-12-09)
+
+- `t_baseball_players.GUID` is the current player key. The nullable `originalGUID` is a historical link.
+  `t_baseball_player_local_ids` maps to the save-scoped integer used by options, colors, traits and other
+  tables. Join GUIDs from the relevant league instance first and resolve names from option keys 66 and 67.
+- `v_baseball_player_info` requires name and primary-position option rows. A player missing those rows can
+  exist in the base table and be absent from the view. Secondary position and pitcher role may be absent.
+  Observed option types 0 and 5 were integers, 4 text, and 6 real. Preserve their stored types.
+- Use `v_league_teams` for league membership and `v_franchise_teams` for Franchise membership.
+  `t_division_teams` determines division membership. Keep team GUID and team local ID separate.
+- `t_lineups` identifies a team's lineup and `t_starting_lineups` its variants, including DH.
+  `t_batting_orders` and `t_defensive_positions` join by starting-lineup ID and store player GUIDs.
+  `t_pitching_rotations` joins by lineup GUID. A change of player team alone leaves these slots stale.
+
+Portrait files have separate framing. See [portrait caches and scenes](../formats/portraits.md).
+
+## CPU games and schedule results (2026-12-11)
+
+🔬 In 2,021 regular-season result rows joined to their seasons, 1,819 had neither team in the
+season's controlled-team set. The results supply team IDs and final scores, with nullable pitcher
+IDs. The inspected saves had season and playoff player aggregates and lacked per-pitch and
+per-game box-score tables. This is an observation from the sampled schema. A read-only results
+import can use league GUID and local game result ID to distinguish records from different saves.
+To link a recorded replay to an official result, verify the link against a known watched match.
+The live recorder's match identifier is separate. [Watch Game evidence](../gameplay_telemetry.md)
