@@ -77,8 +77,13 @@ game's table bytes when a table is unchanged.
 - 🔬 Strings in localization and TeamLogoComponents (PString: array fixup with count 0) are **NUL-terminated**, and
   identical strings are stored once and shared (676 shared offsets in localization.en-US). (Characters.mac name
   arrays carry an element count instead.)
-- ❓ Header class children (typeId, offset, flags, count): small offsets (max 2888 in Characters.mac), look like
-  in-object offsets, so array edits leave them alone. Adding objects to such lists is not supported yet.
+- 🔬 **Header classes** (decoded 2026-12-04, all 64 lab clusters, test `cluster_header_classes_rule`): the class-id
+  table holds one u32 per instance list of a dynamic-layout class (`PParameterBuffer`, `PStateObjects`,
+  `PAnimationClipBinding`; each such object is its own list), in list order; the u32 = how many 16-byte children
+  (typeId, byte offset in the object, flags, array count) describe that object's fields. They name no objects or
+  lists: adding objects to other lists leaves them alone; a new dynamic list needs its own entry + children run
+  (`smb4/clustergraph.py` `insert_list`). Lists with NUL strings in their array area pad the objects area to an even
+  length (PAssetReference, PString, PEmissiveMaterialOverride).
 
 **Size-changing edits** 🔬: `splice_array(d, li, off, old_len, new)` replaces a byte range of a list's array area and
 shifts every array/pointer-array fixup of that list pointing at or after its end; `set_string(d, li, obj, source,
@@ -96,6 +101,9 @@ Same on TeamLogoComponents.agx ('Alien' → a 30-char name). Localization helper
 and user fixups, renumbers later objects and every pointer to them. Fixed-size lists only; clusters with header
 class children are refused; new localization keys go through `localization.add_key` (FNV-1a hash, sorted insert). Strings and counted arrays
 keep their alignment (`array_align`). Logo use: [logo_components.md](logo_components.md).
+**Object graphs** 🔬 (2026-12-04): `tools/smb4/clustergraph.py` `clone` (copies with pointers between the copies
+remapped), `insert_list` (a whole new list, e.g. a material's PParameterBuffer) and the park helpers `add_mesh`,
+`add_level_instance`, `add_physics_shape`.
 
 ## Known packed layouts 🔬
 - PDataBlock (27 B): stride @0, count @4, offset in VB/CPU block @19, size @23. PVertexStream (7 B): byte 5 = type

@@ -109,6 +109,12 @@ right line 0.5°, center 45°, left line 89.5°, linear between; distances land 
   the park's own gap (Motor Yard: 0.52 m); a range end in the field gets two home-run columns (at the end and 1 deg
   inside) so the trigger steps up there instead of sloping. With `profile_ft` every home-run column now takes the
   park's own low edge at its new angle (6.6 m in Motor Yard's RF, 2.7 m elsewhere), flattened to a 0.25 m band.
+  🔬 (2026-12-04, F2): **ranges that meet share one column** (Motor Yard's line has only 5 movable columns: three
+  separate ranges would need 6; smb4mm then stops with "too few ... columns" instead of building a broken line).
+  Each range is scaled from the park's **own wall height at each angle** (Motor Yard 0-35 deg: 3.2 m padded wall with
+  a 7.26 m ad panel), and the trigger's low edge sits at most 0.6 m under the new top (never above it). Heights
+  6-60 ft. Example: `[{"from": 0, "to": 35, "height": 6}, {"from": 35, "to": 49, "height": 17}, {"from": 49,
+  "to": 90, "height": 37}]` (Fenway: bullpens/RF, centre field, Monster).
 - Not moved: the visible foul poles (not found in the park models), painted distance numbers on the wall (texture).
 - Tests `fence_edit_matches_proven_motor_yard` (visual byte-identical to the 2026-11-25 in-game edit),
   `modmgr_fence_op` (copy of Stadium05: distances, duplicate, restore).
@@ -187,6 +193,13 @@ so instance lists and fixup tables stay identical. Single-segment, single-instan
   each triangle borrows from one chart of the original's lightmap, skipping AO-dark parts) or `"vertex"` (the T3
   rule that banded big faces). Details: [../knowledge-base/formats/stadium_visual.md](../knowledge-base/formats/stadium_visual.md). Test
   `stadium_visual_lighting_fix`. Older smb4mm builds ignore both keys (they build the T3 rule).
+- **`"gi_uv": "flat"` (2026-12-05; ✅ in game 2026-12-05; smb4mm 1.6.0+):** the Enlighten GI set (ST 5 in Stadium05) is
+  otherwise sampled per vertex from the template like the other baked sets, so a long face of a NEW shape can span a
+  wide stretch of the template's GI atlas and show sawtooth colour streaks (lab-fenway-stands 0.1.0: red streaks
+  on the grandstand end walls, red flat faces; the red itself is a guess ❓: Motor Yard's red-seat bounce in the
+  precomputed GI). `"flat"` gives every vertex of the mesh ONE GI UV: the centre of the template's highest big
+  up-facing triangle (open sky, least bounce colour). The material and lightmap sets are unchanged. Default
+  `"sample"`. Mesh op only. Test `mesh_gi_uv_flat`. Older smb4mm builds ignore the key.
 - **Mesh already edited by an earlier mod (2026-12-03, offline 🔬):** the `mesh` op always borrows its baked lighting
   from the game's ORIGINAL copy of that mesh (the one the lightmap was baked for), not from earlier edits. So a
   template mod can hide a mesh (`mesh_hide`) and a later mod can still fill it with new geometry. (Before, the later
@@ -197,7 +210,7 @@ so instance lists and fixup tables stay identical. Single-segment, single-instan
   `mods/packages/make_lab_jumbotron.py`. `mods/packages/lab-t4-statue-ball` (Motor Yard statue -> Blender-made
   baseball on a plinth), generator `mods/packages/make_lab_t4.py`.
 
-### `mesh` `"segment"` + `mesh_hide`: any piece of a park mesh 🔬 (P3a, 2026-12-02; not yet in game)
+### `mesh` `"segment"` + `mesh_hide`: any piece of a park mesh ✅ (P3a, 2026-12-02; in game 2026-12-04: a whole park emptied) (needs smb4mm 1.6.0+)
 ```json
 {"op": "mesh", "archive": "Stadium05", "asset": "assets/scenes/baseball/Stadium05/export/Stadium05.DAE",
  "mesh": "StairsLower_StairsLowerR004", "segment": 1, "obj": "geo/stairs.obj", "grow_bounds": true}
@@ -214,7 +227,7 @@ so instance lists and fixup tables stay identical. Single-segment, single-instan
   one degenerate (0,0,0) triangle, zero area whatever the shader does.
 - Test `mesh_hide_and_segment`.
 
-### `physics_shape`: replace or remove one collision shape 🔬 (P3b, 2026-12-02; not yet in game)
+### `physics_shape`: replace or remove one collision shape (P3b, 2026-12-02; remove ✅ in game 2026-12-04; new triangles load, bounces not yet watched 🔬) (needs smb4mm 1.6.0+)
 ```json
 {"op": "physics_shape", "stadium": "Stadium05", "shape": "P_StandSeatingOutfield01_P_StandSeatingOutfield004", "obj": "geo/collision.obj"}
 {"op": "physics_shape", "stadium": "Stadium05", "shape": "P_RailingsR3_P_RailingsR004", "hide": true}
@@ -228,7 +241,7 @@ so instance lists and fixup tables stay identical. Single-segment, single-instan
 - `mesh_bounds` ops for the same mesh with different OBJs (one per segment) all apply (boxes only grow).
 - Test `physics_shape_replace_and_hide`.
 
-### `mesh_cut` + `physics_shape` `"cut"`: remove part of a big mesh or shape 🔬 (P3b, 2026-12-02; not yet in game)
+### `mesh_cut` + `physics_shape` `"cut"`: remove part of a big mesh or shape ✅ (P3b, 2026-12-02; in game 2026-12-04) (needs smb4mm 1.6.0+)
 ```json
 {"op": "mesh_cut", "archive": "Stadium05", "asset": "assets/scenes/baseball/Stadium05/export/Stadium05.DAE",
  "mesh": "StadiumShellGeo", "region": {"angles": [0.5, 40], "r": [100, 170]}}
@@ -240,8 +253,10 @@ so instance lists and fixup tables stay identical. Single-segment, single-instan
   copies of a kept one (same size). For park-wide meshes like the stadium shell that can't be hidden whole.
 - Prefab clusters work with `mesh_hide`/`mesh` too, e.g. `assets/scenes/baseball/Stadium05/export/prefabs/Stadium05_Jumbotron.DAE`
   mesh `Jumbotron`. Test `mesh_and_physics_cut`.
+- Skinned prefab props (Motor Yard's cars: `SkinnableVertex`, `SkinIndices`) work with `mesh_cut` only (`mesh_hide`
+  rebuilds the vertex streams, which has no writer for skin data). Test `cut_skinned_prefab_car`.
 
-### `crowd`: remove and place the park's fans ✅ (P3d, 2026-12-03; in game the same day)
+### `crowd`: remove and place the park's fans ✅ (P3d, 2026-12-03; in game the same day) (needs smb4mm 1.6.0+)
 ```json
 {"op": "crowd", "stadium": "Stadium05", "remove": "all"}
 {"op": "crowd", "stadium": "Stadium05", "remove": {"angles": [-45, 60], "r": [45, 200]}, "seats": "crowd/seats.json"}
@@ -253,6 +268,62 @@ so instance lists and fixup tables stay identical. Single-segment, single-instan
   count in all). Every crowd op runs, in load order (a template can remove all, a later mod fills its stands).
   Same size; light-cull cubes rebuilt.
 - Seats from Blender: `park_blockout.py` writes `<blend>_seats.json`. Test `crowd_seats_decode_and_edit`.
+
+- `"capacity": N` 🔬 (2026-12-04, offline only): raise the park's seat count to N first (new slots parked; optional
+  `"cubes"`, default one light-cull cube per 20 new seats). The game's own parks go up to 19,980 seats.
+
+### `mesh_add`: a brand-new mesh, level instance or collision shape ✅ (2026-12-04; new walls, dugouts and stands drawn in game day/evening/night 2026-12-05/06) (needs smb4mm 1.6.0+)
+```json
+{"op": "mesh_add", "archive": "Stadium05", "asset": "assets/scenes/baseball/Stadium05/export/Stadium05.DAE",
+ "template": "WallHigh_02", "mesh": "Fenway_PoleL"}
+{"op": "mesh_add", "archive": "Stadium05A", "asset": "assets/LevelEditor/baseball/Levels/Stadium05A.plv",
+ "template": "WallHigh_02", "mesh": "Fenway_PoleL", "albedo": "metaltech/media/maps/stubs/White_ALB.png"}
+{"op": "mesh_add", "archive": "Stadium05", "asset": "assets/scenes/baseball/Stadium05/export/Stadium05_Physics.DAE",
+ "template": "P_FieldWallPadded02", "mesh": "P_FenwayPole"}
+```
+- Park `.DAE`: a copy of the template's mesh with its own instance and GPU data, under the new name; reshape it with
+  a `mesh` op (and `mesh_hide` for the template's other segments). Level `.plv` (each of A/B/C): the level's
+  instance of the new mesh; `"albedo"` gives it its own material whose albedo is that texture asset; add
+  `mesh_bounds` for its culling box. Physics: a new plain collision shape (list both `_Physics.DAE` and
+  `_Physics_Duplicate.DAE`); a role (home run, foul pole, grass) needs the role's own name and shape.
+- Runs before every other op of the archive. Library `smb4/clustergraph.py`.
+  Tests `clustergraph_new_mesh_instance_shape`,
+  `modmgr_new_rebuild_ops_validate`.
+
+### `mesh_place`: bring back / move a park mesh 🔬 (2026-12-06; not yet in game) (needs smb4mm 1.6.0+)
+```json
+{"op": "mesh_place", "archive": "Stadium05", "asset": "assets/scenes/baseball/Stadium05/export/Stadium05.DAE",
+ "mesh": "Buildings_05", "move": [-300, 120, -10], "turn": 30}
+{"op": "mesh_place", "archive": "Stadium05A", "asset": "assets/LevelEditor/baseball/Levels/Stadium05A.plv",
+ "mesh": "Buildings_05", "move": [-300, 120, -10], "turn": 30}
+```
+- Park `.DAE`: first puts back the mesh's ORIGINAL geometry (every segment, vertex and index data from the player's
+  own original cluster: undoes an earlier `mesh_cut` / `mesh_hide`), then changes its instance's world matrix:
+  turned `turn` degrees about z and scaled by `scale` (0.1-10) around `pivot` [x, y] (default: the centre of its
+  culling box), then moved by `move` metres. `"restore": false` keeps the current shape. `"source"`: the original
+  mesh whose shape a `mesh_add` copy gets (so one park piece can stand in several places).
+- Levels place park meshes with their own matrices: add the same op for each `StadiumNNA/B/C.plv` (only
+  move/turn/scale/pivot). The culling box is local, so it moves along; baked lighting (lightmap UVs and id) travels
+  with the mesh. Nothing of the game is in the mod (numbers only). One placement per mesh (a later mod's wins).
+- Gotcha: a copy shares its template's lightmap, and a texture an earlier mod painted (fill steps) shows on every
+  mesh that uses it: check what else uses a texture before filling it.
+- Library `smb4/stadiumvis.py` (`place_mesh`, `place_level_mesh`), test `mesh_place_restore_and_move`.
+
+### `camera`: move a cinematic camera ✅ (2026-12-04; moved cameras seen in game 2026-12-06) (needs smb4mm 1.6.0+)
+```json
+{"op": "camera", "stadium": "Stadium05", "camera": "Camera_Static08", "offset": [0, -20, 0]}
+{"op": "camera", "stadium": "Stadium05", "camera": "Camera_BullPenHome01", "to": [95, 40, 6]}
+```
+- The park's 31 cutaway/intro cameras (`Camera_Pan01-10`, `Static01-10`, `GameStart01-05`, dugout, bullpen and
+  celebrate cameras) in `StadiumNNExtras.agx`. Moves the camera's whole path (every clip) by `offset` metres, or so
+  its start lands on `to`; heading unchanged. Same size. Library `smb4/parkcams.py`, test `park_cameras_read_and_move`.
+- `"fade": f` (2026-12-05, offline 🔬; share of the clip, 0 < f <= 1): the move is full at each clip's first key
+  and shrinks smoothly (smoothstep) to nothing at share f of the clip, so a fly-in starts elsewhere and still lands
+  where it did (`Camera_GameStart*` end at home plate). The rest pose gets the full move. Older smb4mm builds
+  ignore the key (they move the whole path).
+  ```json
+  {"op": "camera", "stadium": "Stadium05", "camera": "Camera_GameStart03", "offset": [-14.03, 11.28, 0], "fade": 0.75}
+  ```
 
 ### `lightmap` + `"lightmap_uv"`: own baked lighting for a new mesh ✅ (T5, 2026-12-01; in game 2026-12-02 day/evening/night; needs smb4mm 1.5.0+)
 ```json
@@ -266,7 +337,8 @@ so instance lists and fixup tables stay identical. Single-segment, single-instan
 - `"lightmap_uv"` (mesh op): a second OBJ of the **same mesh** (same faces in the same order, same positions; export
   both from one Blender mesh) whose `vt` are the mesh's own lightmap UVs: non-overlapping islands inside 0..1 (Smart
   UV Project / Lightmap Pack with a margin). They become the lightmap UV set (ST 2) instead of UVs borrowed from the
-  old mesh; the Enlighten GI set is still borrowed (`bake` rules). Mismatched faces are refused.
+  old mesh; the Enlighten GI set is still borrowed (`bake` rules; or one constant texel with `"gi_uv": "flat"`).
+  Mismatched faces are refused.
 - `lightmap`: re-encodes the textures the mesh instance's `m_enlightenLightmapId` (NNNN) points at, in place and at
   the same byte size: `BakedDirect_NNNN` (BC6H HDR, one per level: day/night/evening differ) from `direct`, and
   `BakedAO_NNNN` (BC4) from `ao`. A park `.DAE` holds only BakedAO; every level holds both (its BakedAO is a copy:

@@ -26,6 +26,7 @@ those UVs and the baked textures come from smb4/lightmap.py (replace_lightmaps).
 """
 import os
 import site
+import math
 import struct
 import sys
 
@@ -37,7 +38,8 @@ from .cluster import Cluster  # noqa: E402
 
 # PVertexStream m_type -> (numpy dtype, components). 2/3/7 also hold in player parts; 5 = half2 in stadium files
 # (stride 4, values are UVs in 0..1); in character parts 5 is a 4-byte stream too.
-STREAM_TYPES = {2: ("<f4", 3), 3: ("<f4", 4), 5: ("<f2", 2), 7: ("<f2", 4)}
+STREAM_TYPES = {2: ("<f4", 3), 3: ("<f4", 4), 5: ("<f2", 2), 7: ("<f2", 4),
+                19: ("u1", 4)}   # 19: SkinIndices of skinned prefab props (Stadium05 cars), read only
 IB_ALIGN = 4          # every index block starts 4-byte aligned (25 of 390 Stadium05 segments are followed by 2 B pad)
 INDEX_U16 = 12        # PIndexDataBlock m_type seen on every stadium segment: u16 indices
 # packed field offsets (from the namespace member records, see knowledge-base/formats/stadium_visual.md)
@@ -685,13 +687,21 @@ def material_uv_set(seg):
     return sets[0] if sets else None
 
 
-def build_streams(V, seg, P, N, T, UV, tile=4.0, bake="chart", ao=None, LM=None, source=None):
+def build_streams(V, seg, P, N, T, UV, tile=4.0, bake="chart", ao=None, LM=None, source=None, gi_uv="sample",
+                  up=None):
     """New data for every vertex block of `seg` (same streams, same order) for local-space geometry P/N/T.
     bake: how the baked-lighting UV sets are sampled (sample_baked). LM: own lightmap UVs per vertex: the
     lightmap set (ST 2) is then written from them, not sampled (the other baked sets still are). Returns ([bytes per
     block], report dict, P, T) - with bake='chart' vertices on chart borders are duplicated, so P/T can grow.
     source: (Visual, segment) the baked sets are sampled from (default: V, seg itself), e.g. the game's original
-    segment when an earlier edit already hid or replaced this one (same streams, same lightmap)."""
+    segment when an earlier edit already hid or replaced this one (same streams, same lightmap).
+    gi_uv: 'sample' (default) = the other baked sets (Enlighten GI, ST 5 in Stadium05) are sampled like above;
+    'flat' = every vertex gets ONE constant UV in those sets: the centroid of one source triangle, the highest of its
+    big up-facing ones (normal . up > 0.7, area >= 1/4 of the largest such; `up` = local up, default +z), else its
+    largest triangle. A new shape whose long
+    faces would span many GI texels of a template (sawtooth colour streaks) then reads one even GI value."""
+    if gi_uv not in ("sample", "flat"):
+        raise ValueError(f"gi_uv must be 'sample' or 'flat', not {gi_uv!r}")
     SV, sseg = source if source is not None else (V, seg)
     if [(b["semantic"], b["set"], b["type"]) for b in sseg["blocks"]] != [(b["semantic"], b["set"], b["type"]) for b in seg["blocks"]]:
         raise ValueError(f"segment {seg['k']}: bake source has other vertex streams")
@@ -713,6 +723,18 @@ def build_streams(V, seg, P, N, T, UV, tile=4.0, bake="chart", ao=None, LM=None,
     LM = None if LM is None else LM[vmap]
     sampled = {}
     ST = {}
+    flat_tri = None
+    if gi_uv == "flat":
+        e1, e2 = OP[OT[:, 1]] - OP[OT[:, 0]], OP[OT[:, 2]] - OP[OT[:, 0]]
+        cr = np.cross(e1, e2)
+        area = np.linalg.norm(cr, axis=1)
+        u = np.array([0.0, 0.0, 1.0]) if up is None else np.asarray(up, float) / np.linalg.norm(up)
+        upf = (cr @ u) > 0.7 * np.maximum(area, 1e-12)
+        if upf.any():                       # the highest of the big up-facing faces: open sky, least bounce colour
+            big = upf & (area >= 0.25 * area[upf].max())
+            flat_tri = int(np.argmax(np.where(big, OP[OT].mean(1) @ u, -np.inf)))
+        else:
+            flat_tri = int(np.argmax(area))
     for bl in seg["blocks"]:
         if bl["semantic"] == "ST":
             if bl["set"] == uvset:
@@ -721,6 +743,10 @@ def build_streams(V, seg, P, N, T, UV, tile=4.0, bake="chart", ao=None, LM=None,
             elif bl["set"] == lmset and LM is not None:
                 n = STREAM_TYPES[bl["type"]][1]
                 ST[bl["set"]] = np.concatenate([LM, np.zeros((len(P), n - 2))], 1)
+            elif flat_tri is not None and bl["set"] != lmset:
+                src = orig[("ST", bl["set"])]
+                ST[bl["set"]] = np.repeat(src[OT[flat_tri]].mean(0)[None, :], len(P), 0)
+                sampled[bl["set"]] = ("flat", ST[bl["set"]][0, :2].round(4).tolist())
             else:
                 src = orig[("ST", bl["set"])]
                 ST[bl["set"]] = fs[:, None] * (src[OT[tri]] * bary[:, :, None]).sum(1) + \
@@ -752,7 +778,7 @@ def build_streams(V, seg, P, N, T, UV, tile=4.0, bake="chart", ao=None, LM=None,
         if a.shape[1] < n:
             a = np.concatenate([a, np.zeros((len(a), n - a.shape[1]))], 1)
         out.append(np.ascontiguousarray(a[:, :n]).astype(dt).tobytes())
-    rep = dict(material_uv_set=uvset, sampled_sets=sampled, bake=bake,
+    rep = dict(material_uv_set=uvset, sampled_sets=sampled, bake=bake, gi_uv=gi_uv, flat_triangle=flat_tri,
                own_lightmap_set=lmset if LM is not None else None,
                sampled_triangles=sorted(set(int(x) for x in tri)),
                fit={str(x): int((fs[T[:, 0]] == x).sum()) for x in FIT_STEPS})
@@ -834,7 +860,7 @@ def grow_level_bounds(data, name, geo):
 
 
 def replace_mesh(data, name, geo, same_size=False, allow_outside_bounds=False, grow_bounds=False, tile=4.0,
-                 max_edge=None, bake="chart", segment=None, bake_from=None):
+                 max_edge=None, bake="chart", segment=None, bake_from=None, gi_uv="sample"):
     """New cluster bytes with mesh `name`'s geometry replaced by `geo` (Geometry in world space).
     same_size: keep every count (pad with degenerate vertices/triangles; the new mesh must fit); the cluster keeps
     its exact size. Otherwise the vertex/index blocks grow or shrink and every later GPU offset shifts.
@@ -846,7 +872,9 @@ def replace_mesh(data, name, geo, same_size=False, allow_outside_bounds=False, g
     segment: which segment (material piece) of a multi-segment mesh gets the geometry (0-based); the others keep
     theirs (hide them with hide_mesh).
     bake_from: cluster bytes to borrow the baked lighting from (the game's original cluster when `data` already
-    holds earlier edits: a hidden segment is one 1 mm triangle, nothing to sample). Returns (bytes, report)."""
+    holds earlier edits: a hidden segment is one 1 mm triangle, nothing to sample).
+    gi_uv: 'flat' = one constant UV in the non-lightmap baked sets (Enlighten GI) for the whole mesh (build_streams).
+    Returns (bytes, report)."""
     V = Visual(data)
     mesh = V.find_mesh(name)
     segs = V.segments(mesh)
@@ -888,11 +916,15 @@ def replace_mesh(data, name, geo, same_size=False, allow_outside_bounds=False, g
                          f"copies too (mesh_bounds op), or stay inside")
     SV, sinst, sseg = V, insts[0], seg
     if bake_from is not None:
-        SV = Visual(bake_from)
-        smesh = SV.find_mesh(name)
-        sseg, sinst = SV.segments(smesh)[segment or 0], SV.instances_of(smesh)[0]
+        B = Visual(bake_from)
+        if name in B.mesh_names() or name + "-mesh" in B.mesh_names():   # a mesh added by mesh_add is not in the
+            SV = B                                                         # original: it keeps its own (copied) data
+            smesh = SV.find_mesh(name)
+            sseg, sinst = SV.segments(smesh)[segment or 0], SV.instances_of(smesh)[0]
     ao = SV.baked_ao(sinst) if bake == "chart" else None
-    blocks, rep, P, T = build_streams(V, seg, P, N, T, UV, tile, bake, ao, LM, source=(SV, sseg))
+    sR, _ = SV.matrix(sinst)
+    blocks, rep, P, T = build_streams(V, seg, P, N, T, UV, tile, bake, ao, LM, source=(SV, sseg), gi_uv=gi_uv,
+                                      up=sR.T @ np.array([0.0, 0.0, 1.0]))
     if len(P) > 65535:
         raise ValueError(f"{len(P)} vertices after tessellation (max_edge {max_edge:g} m) / chart splits: u16 "
                          f"indices allow 65,535; raise max_edge or simplify the shape")
@@ -976,7 +1008,8 @@ def cut_mesh(data, name, region, segments=None):
         seg = V.segments(mesh)[k]
         R, t = V.matrix(insts[0])
         st, idx = V.read(seg)
-        W = st[("Vertex", 0)] @ R.T + t
+        pos = st.get(("Vertex", 0), st.get(("SkinnableVertex", 0)))   # skinned props: bind pose
+        W = pos @ R.T + t
         T = idx.reshape(-1, 3)
         gone = in_region(W[T].mean(1), region)
         keep = T[~gone]
@@ -987,6 +1020,96 @@ def cut_mesh(data, name, region, segments=None):
         out = _splice(V, seg, blocks, keep.reshape(-1).astype("<u2").tobytes(), nv, keep.size)
         cut.append((k, int(gone.sum()), len(T)))
     return out, dict(segments=cut, size=(len(data), len(out)))
+
+
+def _pack_matrix(buf, off, R, t):
+    """Write (R, t) into a packed PWorldMatrix at `off` (inverse of Visual.matrix / level_instances)."""
+    f = [0.0] * 12
+    f[3], f[0], f[11] = R[0]
+    f[7], f[1], f[5] = R[1]
+    f[4], f[2], f[6] = R[2]
+    f[8:11] = t
+    struct.pack_into("<12f", buf, off, *map(float, f))
+
+
+def place_transform(R, t, move=(0, 0, 0), turn=0.0, pivot=None, scale=1.0):
+    """New placement of an instance (world = R @ local + t): turned `turn` degrees about z (counter-clockwise seen
+    from above) and scaled by `scale` around `pivot` (x, y; z stays), then moved by `move` (metres)."""
+    a = math.radians(turn)
+    Rz = np.array([[math.cos(a), -math.sin(a), 0.0], [math.sin(a), math.cos(a), 0.0], [0.0, 0.0, 1.0]]) * scale
+    p = np.array([pivot[0], pivot[1], 0.0]) if pivot is not None else np.zeros(3)
+    return Rz @ R, Rz @ (t - p) + p + np.asarray(move, np.float64)
+
+
+def instance_pivot(V, inst):
+    """Centre of an instance's culling box, in world x/y (the default pivot of place_mesh)."""
+    R, t = V.matrix(inst)
+    bmin, bsize = V.bounds(inst)
+    c = R @ (bmin + bsize / 2) + t
+    return [float(c[0]), float(c[1])]
+
+
+def place_mesh(data, name, move=(0, 0, 0), turn=0.0, pivot=None, scale=1.0, restore_from=None, source=None):
+    """mesh_place (park .DAE): move / turn / scale a park mesh's single instance (its PWorldMatrix; the culling box is
+    local, so it moves along) and, with `restore_from` (the game's original cluster), first put back the ORIGINAL
+    geometry of `source` (default `name`) in every segment: undoes an earlier mesh_cut / mesh_hide, or gives a
+    mesh_add copy its template's full shape. Baked lighting (lightmap UVs, lightmap id) travels with the mesh.
+    Nothing of the game is in the mod: the geometry comes from the player's own file at apply time.
+    -> (bytes, report). The levels place the mesh with their own matrices: place_level_mesh with the same pivot."""
+    V = Visual(data)
+    mesh = V.find_mesh(name)
+    insts = V.instances_of(mesh)
+    if len(insts) != 1:
+        raise ValueError(f"mesh {name!r} is placed {len(insts)} times (only a single instance is supported)")
+    out, restored = data, []
+    if restore_from is not None:
+        O = Visual(restore_from)
+        src = source or name
+        osegs = O.segments(O.find_mesh(src))
+        nseg = len(V.segments(mesh))
+        if len(osegs) != nseg:
+            raise ValueError(f"{src!r} has {len(osegs)} segments in the original, {name!r} has {nseg}")
+        for k in range(nseg):
+            V = Visual(out)
+            seg, oseg = V.segments(mesh)[k], osegs[k]
+            lay = lambda sg: [(b["semantic"], b["set"], b["type"], b["stride"]) for b in sg["blocks"]]
+            if lay(seg) != lay(oseg) or seg["itype"] != oseg["itype"]:
+                raise ValueError(f"segment {k}: other vertex streams than the original {src!r}")
+            blocks = [bytes(O.b[O.vb0 + b["off"]: O.vb0 + b["off"] + b["size"]]) for b in oseg["blocks"]]
+            idx = bytes(O.b[O.ib0 + oseg["ioff"]: O.ib0 + oseg["ioff"] + oseg["isize"]])
+            out = _splice(V, seg, blocks, idx, oseg["blocks"][0]["count"], oseg["icount"])
+            restored.append((k, oseg["blocks"][0]["count"], oseg["icount"] // 3))
+    V = Visual(out)
+    inst = V.instances_of(mesh)[0]
+    R, t = V.matrix(inst)
+    if pivot is None:
+        pivot = instance_pivot(V, inst)
+    R2, t2 = place_transform(R, t, move, turn, pivot, scale)
+    w = V._one("PMeshInstance", inst, "PWorldMatrix", V.member_id("PMeshInstance", "m_localToWorldMatrix"))
+    buf = bytearray(out)
+    _pack_matrix(buf, V.obj("PWorldMatrix", w["target"]), R2, t2)
+    return bytes(buf), dict(restored=restored, pivot=[round(float(x), 3) for x in pivot],
+                            t=(t.round(3).tolist(), t2.round(3).tolist()), size=(len(data), len(buf)))
+
+
+def place_level_mesh(data, name, move=(0, 0, 0), turn=0.0, pivot=None, scale=1.0):
+    """mesh_place (level .plv): the same move for the level's own instance(s) of mesh `name` (same size).
+    pivot None = the centre of the level instance's own culling box (= the park's, which it copies)."""
+    hits = level_instances(data, name)
+    if not hits:
+        raise KeyError(f"no instance of {name!r} in this level")
+    c = Cluster(bytes(data))
+    ptr = F.decode(c, "pointer")
+    inst, wm = c.list_of("PMeshInstance"), c.list_of("PWorldMatrix")
+    buf = bytearray(data)
+    rep = []
+    for k, bo, R, t, (bmin, bsize) in hits:
+        w = [f for f in ptr[inst.index] if f["object"] == k and f.get("user") is None and f["list"] == wm.index]
+        pv = pivot if pivot is not None else (R @ (bmin + bsize / 2) + t)[:2]
+        R2, t2 = place_transform(R, t, move, turn, pv, scale)
+        _pack_matrix(buf, wm.objects + 48 * w[0]["target"], R2, t2)
+        rep.append(dict(instance=k, t=(t.round(3).tolist(), t2.round(3).tolist())))
+    return bytes(buf), rep
 
 
 def _splice(V, seg, new_blocks, new_idx, nv, ni):

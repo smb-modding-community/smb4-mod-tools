@@ -829,27 +829,91 @@ def fence_profile_outline():
     p = open(lab('lab/stadium/geo/phys05.phyre'), 'rb').read()
     v = open(lab('lab/stadium/fence/vis05.phyre'), 'rb').read()
     op = json.load(open(lab_pkg('mods/packages/lab-fenway-shape/mod.json')))['ops'][0]
-    r = S.edit_park(p, None, v, {'profile_ft': op['profile_ft'], 'wall_ft': op['wall_ft']})
+    hr_of = lambda b: np.asarray([m for m in phyrephys.parse(b)['meshes'] if m['name'] == 'P_Homerun'][0]['verts'])
+    # P2 (in game 2026-12-03): 37 ft Monster from 54 deg to the LF pole only: padded wall + visible wall 3.2 -> 11.28 m,
+    # home-run trigger's low edge 0.52 m under the new top there, center field keeps Motor Yard's 2.7 m; columns
+    # forced at 54 and 55 deg
+    r = S.edit_park(p, None, v, {'profile_ft': op['profile_ft'], 'wall_ft': [{'from': 54, 'to': 90, 'height': 37}]})
     assert len(r['phys']) == len(p) and len(r['vis']) == len(v)
-    assert S.profile_error_ft(r['R_after'], op) < 12, S.profile_error_ft(r['R_after'], op)
-    # P2: 37 ft Monster from 54 deg to the LF pole: padded wall + visible wall 3.2 -> 11.28 m, home-run trigger's low
-    # edge 0.52 m under the new top there, center field keeps Motor Yard's 2.7 m; columns forced at 54 and 55 deg
-    (a, b, new, old), = r['walls']
+    (a, b, new, old, _), = r['walls']
     assert (a, b) == (54, 90) and abs(new - 37 / S.FEET) < 1e-6 and abs(old - 3.2) < 0.05, r['walls']
     Wv = r['vis_after']; dv = np.degrees(np.arctan2(Wv[:, 1], Wv[:, 0]))
     assert abs(Wv[(dv > 56) & (dv < 85), 2].max() - new) < 0.05 and Wv[(dv > 38) & (dv < 52), 2].max() < 3.3
-    hv = np.asarray([m for m in phyrephys.parse(r['phys'])['meshes'] if m['name'] == 'P_Homerun'][0]['verts'])
-    hd = np.degrees(np.arctan2(hv[:, 1], hv[:, 0]))
+    hv = hr_of(r['phys']); hd = np.degrees(np.arctan2(hv[:, 1], hv[:, 0]))
     assert any(abs(hd - 54) < 0.1) and any(abs(hd - 55) < 0.1)
     assert abs(hv[hd > 56, 2].min() - (2.68 + new - old)) < 0.05 and abs(hv[(hd > 30) & (hd < 54.5), 2].min() - 2.7) < 0.1
-    assert r['hr_chord_err_ft'] < 12 and r['vis_vertices'] == 9074 and S.coverage(r['vis_after']) >= 0.75
-    hr = [m for m in phyrephys.parse(r['phys'])['meshes'] if m['name'] == 'P_Homerun'][0]
-    assert len(hr['verts']) == 28
+    # F2 (2026-12-04): the reference outline with three wall ranges that meet (6 ft 0-35, 17 ft 35-49, 37 ft 49-90).
+    # Meeting ranges share ONE home-run column (Motor Yard's line has only 5 movable columns; two each left none for
+    # the outline and the fit failed); each range is scaled by the park's own wall height at each angle (Motor Yard
+    # 0-35: 3.2 m padded wall with a 7.26 m ad panel, so one ratio made the 3.2 m parts 0.81 m tall); the trigger's
+    # low edge sits at most 0.6 m under each new top (RF: the old edge was on the 7 m stand front -> 1.83 m now)
+    r = S.edit_park(p, None, v, {'profile_ft': op['profile_ft'], 'wall_ft': op['wall_ft']})
+    assert [(w[0], w[1]) for w in r['walls']] == [(0, 35), (35, 49), (49, 90)], r['walls']
+    assert S.profile_error_ft(r['R_after'], op) < 13, S.profile_error_ft(r['R_after'], op)
+    Wv = r['vis_after']; dv = np.degrees(np.arctan2(Wv[:, 1], Wv[:, 0]))
+    assert abs(Wv[(dv > 51) & (dv < 86), 2].max() - 37 / S.FEET) < 0.05
+    assert abs(Wv[(dv > 37) & (dv < 47), 2].max() - 17 / S.FEET) < 0.05
+    for lo_, hi_ in ((27, 29.9), (33, 34.9)):
+        assert abs(Wv[(dv > lo_) & (dv < hi_), 2].max() - 6 / S.FEET) < 0.05, (lo_, Wv[(dv > lo_) & (dv < hi_), 2].max())
+    hv = hr_of(r['phys']); cols, ang = S._columns(hv)
+    low = {round(float(a_)): float(hv[c, 2][hv[c, 2] < 50].min()) for c, a_ in zip(cols, ang)}
+    assert 35 in low and 49 in low and not ({34, 36, 48, 50} & set(low)), sorted(low)
+    assert abs(low[0] - 6 / S.FEET) < 0.05 and abs(low[49] - (17 / S.FEET - 0.5)) < 0.1, low
+    assert abs(low[90] - (37 / S.FEET - 0.52)) < 0.05 and min(low.values()) > 1.0, low
+    assert r['hr_chord_err_ft'] < 12.5 and r['vis_vertices'] == 9074 and S.coverage(r['vis_after']) >= 0.75
+    assert len(hv) == 28
     # the visible wall stands on the new home-run line (within the band) wherever it was moved
     W = r['vis_after']
     deg = np.degrees(np.arctan2(W[:, 1], W[:, 0]))
     off = np.hypot(W[:, 0], W[:, 1]) - S.r_at(r['R_after'], deg)
     assert np.percentile(np.abs(off), 95) < 2.0, np.percentile(np.abs(off), 95)
+    # too many separate ranges: a clear error instead of a broken line (F2 first try: CF ended up at 218 ft)
+    try:
+        S.edit_park(p, None, v, {'profile_ft': op['profile_ft'], 'wall_ft': [
+            {'from': f, 'to': f + 10, 'height': 12} for f in (10, 30, 60)]})
+        raise AssertionError('impossible wall_ft breaks accepted')
+    except ValueError as e:
+        assert 'too few' in str(e), e
+
+@test
+def fenway_own_wall_and_trigger():
+    # F2b (2026-12-04): lab-fenway-wall builds Fenway's wall, collision and home-run trigger from layout.json instead
+    # of bending Motor Yard's (5 movable columns -> 12 ft error, sloped 17 ft wall in game). The trigger (P_Homerun,
+    # 28 v / 28 t) must stay just behind the wall's back face everywhere (ray from home through every 0.25 deg),
+    # with its low edge under the wall top (a ball that clears the wall must reach it) and steps at the height breaks.
+    import json, math
+    import site; sys.path.append(site.getusersitepackages())
+    import numpy as np
+    lay = json.load(open(lab_pkg('lab/parks/fenway/layout.json')))
+    V = []; F = []
+    for l in open(lab_pkg('mods/packages/lab-fenway-wall/geo/homerun.obj')):
+        if l.startswith('v '):
+            x, y, z = map(float, l.split()[1:4]); V.append((x, -z, y))
+        elif l.startswith('f '):
+            F.append([int(i) - 1 for i in l.split()[1:]])
+    V = np.array(V)
+    assert len(V) <= 28 and len(F) <= 28
+    pts = sorted((90 - a, ft * 0.3048) for a, ft in lay['fence_ft'])
+    gx, gr = np.array([p[0] for p in pts]), np.array([p[1] for p in pts])
+    segs = [(90 - w['to'], 90 - w['from'], w['height_ft'] * 0.3048) for w in lay['wall_segments']]
+    low, top = V[0::2], V[1::2]
+    ang = np.degrees(np.arctan2(low[:, 1], low[:, 0]))
+    assert np.all(np.diff(ang) > 0) and ang[0] < 0.5 and ang[-1] > 89.5 and np.all(top[:, 2] >= 99)
+    for g in np.arange(0.5, 89.5, 0.25):
+        i = int(np.searchsorted(ang, g)) - 1
+        (x0, y0), (x1, y1) = low[i, :2], low[i + 1, :2]
+        dx, dy = math.cos(math.radians(g)), math.sin(math.radians(g))
+        ex, ey = x1 - x0, y1 - y0
+        r = (x0 * ey - y0 * ex) / (dx * ey - dy * ex)            # where the ray from home meets this panel
+        front = float(np.interp(g, gx, gr))
+        assert front + 0.6 < r < front + 0.6 + 1.5, (g, r - front)  # behind the 0.6 m wall, within 1.5 m of its back
+        if any(abs(g - b) < 0.1 for a, b, h in segs):
+            continue                                                 # the step panel itself (0.1 deg wide)
+        wall = max(h for a, b, h in segs if a - 1e-9 <= g <= b + 1e-9)
+        f_ = math.hypot(r * dx - x0, r * dy - y0) / math.hypot(ex, ey)
+        z = low[i, 2] + f_ * (low[i + 1, 2] - low[i, 2])
+        assert wall - 0.6 < z < wall + 1e-6, (g, z, wall)          # under the top, never more than 0.6 m
+    print(f'  trigger: {len(ang)} columns, behind the wall within 1.5 m and under its top at every 0.25 deg')
 
 @test
 def mesh_hide_and_segment():
@@ -907,10 +971,10 @@ def crowd_seats_decode_and_edit():
     assert np.all((C.pos >= C.vmin[C.vol] - 1e-3) & (C.pos <= C.vmax[C.vol] + 1e-3))
     seats = CR.read_seats(lab_pkg('mods/packages/lab-fenway-bleachers/crowd/seats.json'))
     out, r = CR.edit(b, remove={'angles': [-45, 60], 'r': [45, 200]}, add=seats)
-    assert len(out) == len(b) and r['removed'] == 3818 and r['added'] == len(seats) == 3221
+    assert len(out) == len(b) and r['removed'] == 3818 and r['added'] == len(seats) == 2932   # bleachers 0.8.0 (F2)
     D = CR.Crowd(out)
     u = ~D.parked
-    assert u.sum() == 14467 - 3818 + 3221
+    assert u.sum() == 14467 - 3818 + 2932
     assert np.all((D.pos[u] >= D.vmin[D.vol[u]] - 1e-3) & (D.pos[u] <= D.vmax[D.vol[u]] + 1e-3))
     assert np.all(D.pos[D.parked, 2] == CR.PARK_Z)
     try:
@@ -1731,6 +1795,497 @@ def mod_manager_polish_offline():
         shutil.rmtree(d, ignore_errors=True)
 
 
+
+# ---- Fenway rebuild feasibility (2026-12-04) ----
+def _need_gen(f):
+    """The private Fenway generators are not in the public copy: skip their tests there."""
+    if not os.path.exists(os.path.join(ROOT, 'mods', 'packages', f)):
+        raise Skip(f'mods/packages/{f} missing (private Fenway build)')
+
+def _fenway_lab(f):
+    return lab('lab/parks/fenway/crowd/' + f)
+
+@test
+def cluster_header_classes_rule():
+    # The header class-id table = one entry per list of a dynamic-layout class (PParameterBuffer, PStateObjects,
+    # PAnimationClipBinding), in list order, each the number of 16-byte children (field records) of that object.
+    from smb4 import clusterwrite as W, clustergraph as G
+    ps = lab_clusters()
+    if not ps:
+        raise Skip('no clusters under lab/')
+    n = 0
+    for p in ps:
+        d = W.decode(open(p, 'rb').read())
+        dyn = G.header_class_lists(d)                     # raises if the rule fails
+        for li in dyn:
+            assert all(c[1] < len(d.lists[li].objects) for c in G.children_of(d, li)), p
+        n += bool(dyn)
+    print(f'    {len(ps)} clusters, {n} with header classes')
+
+@test
+def clustergraph_new_mesh_instance_shape():
+    # Check 1: a NEW mesh in the park .DAE (copy of WallHigh_02 incl. own GPU data), reshaped by replace_mesh; a
+    # NEW level instance with its own material + albedo; a NEW collision shape. Originals unchanged.
+    import struct
+    from smb4 import clusterwrite as W, clusterinsert as I, clustergraph as G, stadiumvis as SV
+    import numpy as np, phyrephys
+    b = open(_fenway_lab('Stadium05.DAE'), 'rb').read()
+    nb, rep = G.add_mesh(b, 'WallHigh_02', 'T_NewPole')
+    V0, V = SV.Visual(b), SV.Visual(nb)
+    for x, y in zip(V0.segments(V0.find_mesh('WallHigh_02')), V.segments(V.find_mesh('T_NewPole'))):
+        (sa, ia), (sb, ib) = V0.read(x), V.read(y)
+        assert (ia == ib).all() and all((sa[k] == sb[k]).all() for k in sa)
+    a, d = W.decode(b), W.decode(nb)
+    added = {li: list(range(a.lists[li].count, d.lists[li].count)) for li in range(len(a.lists))
+             if d.lists[li].count != a.lists[li].count}
+    assert not I.check_unchanged(a, d, added)
+    assert d.gpu[:a.header[18]] == a.gpu[:a.header[18]] and d.gpu[-a.header[21]:] == a.gpu[-a.header[21]:]
+    P = np.array([[0, 94, 0], [1, 94, 0], [0, 95, 0], [0, 94, 10.0]])
+    nb2, _ = SV.replace_mesh(nb, 'T_NewPole', SV.Geometry(P, [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]]),
+                             segment=0, max_edge=0, bake='vertex', grow_bounds=True)
+    V2 = SV.Visual(nb2)
+    st, idx = V2.read(V2.segments(V2.find_mesh('T_NewPole'))[0])
+    R, t = V2.matrix(V2.instances_of(V2.find_mesh('T_NewPole'))[0])
+    assert len(idx) == 12 and abs((st[('Vertex', 0)] @ R.T + t)[:, 2].max() - 10) < 1e-3
+    lb = open(_fenway_lab('Stadium05A.plv'), 'rb').read()
+    alb = 'assets/maps/stadiums/_Test/Test_ALB.png'
+    nl, lrep = G.add_level_instance(lb, 'WallHigh_02', 'T_NewPole', albedo=alb)
+    ld = W.decode(nl)
+    assert len(ld.lists) == len(W.decode(lb).lists) + 2 and len(lrep['albedo_slots']) == 2
+    G.header_class_lists(ld)
+    ids = G._id_strings(ld, G._cls(ld, 'PAssetReferenceImport'))
+    for li, src in lrep['albedo_slots']:
+        (f,) = [f for f in ld.fixups['pointer'][li] if f['source'] == src and f['user'] is not None]
+        assert ids[struct.unpack('>H', I.user_data(ld, f['user']))[0]][2] == alb
+    assert [k for k, *_ in SV.level_instances(nl, 'T_NewPole')] == [lrep['new_instance']]
+    pb = open(_fenway_lab('Stadium05_Physics.DAE'), 'rb').read()
+    np_, prep = G.add_physics_shape(pb, 'P_FieldWallPadded02', 'P_TestShape')
+    n0 = [m['name'] for m in phyrephys.parse(pb)['meshes']]
+    m1 = phyrephys.parse(np_)['meshes']
+    assert [m['name'] for m in m1] == n0 + ['P_TestShape']
+    assert phyrephys.tris(m1[-1]) == phyrephys.tris(m1[n0.index('P_FieldWallPadded02')])
+
+@test
+def park_cameras_read_and_move():
+    # Check 2: 31 cinematic cameras in StadiumNNExtras.agx; each own clip starts at the rest pose; move() shifts one
+    # camera's Translation keys in all 32 clips + rest/node matrices, same size, nothing else changes.
+    from smb4 import parkcams as PC
+    b = open(_fenway_lab('Stadium05Extras.agx'), 'rb').read()
+    cams = PC.read(b)
+    assert len(cams) == 31 and all(len(c.channels) == 32 for c in cams.values())
+    assert all(max(abs(c.path[0][i] - c.rest[i]) for i in range(3)) < 1e-3 for c in cams.values())
+    s6 = cams['Camera_Static06'].rest
+    assert abs(s6[0] - 6.0) < 0.01 and abs(s6[1] - 113.13) < 0.01 and abs(s6[2] - 18.0) < 0.01
+    nb, rep = PC.move(b, 'Camera_Static08', to=(30.0, 80.0, 15.0))
+    assert len(nb) == len(b) and rep['clips'] == 32
+    c2 = PC.read(nb)
+    assert all(abs(c2['Camera_Static08'].rest[i] - v) < 1e-3 for i, v in enumerate((30, 80, 15)))
+    assert all(c2[k].path == cams[k].path for k in cams if k != 'Camera_Static08')
+    # fade (lab-fenway-stands 0.2.0, fly-ins): full offset at the clip start, 0 from that share on, same landing
+    g = cams['Camera_GameStart03']
+    nb, rep = PC.move(b, 'Camera_GameStart03', offset=(-10.0, 8.0, 0.0), fade=0.5)
+    assert len(nb) == len(b) and rep['fade'] == 0.5
+    p2 = PC.read(nb)['Camera_GameStart03'].path
+    n = len(p2)
+    assert abs(p2[0][0] - g.path[0][0] + 10) < 1e-3 and abs(p2[0][1] - g.path[0][1] - 8) < 1e-3
+    assert all(max(abs(p2[i][j] - g.path[i][j]) for j in range(3)) < 1e-4 for i in range(n // 2 + 1, n))
+    q = n // 4                                               # half way through the fade: smoothstep 0.5
+    assert abs((p2[q][0] - g.path[q][0]) + 10 * PC.fade_weight(q, n, 0.5)) < 1e-3 and 0.4 < PC.fade_weight(q, n, 0.5) < 0.6
+
+@test
+def mesh_gi_uv_flat():
+    # lab-fenway-stands 0.2.0 (offline): a new shape on a template samples its Enlighten GI UV set (ST 5) per vertex
+    # from the template, so one long face spans a wide GI range (the 0.1.0 sawtooth/red streaks on end walls, 🔬
+    # mechanism); gi_uv='flat' writes ONE constant GI UV (a high up-facing template face), the other sets unchanged.
+    import site; sys.path.append(site.getusersitepackages())
+    import numpy as np
+    from smb4 import stadiumvis as SV
+    b = open(lab('lab/stadium/fence/vis05.phyre'), 'rb').read()
+    V = SV.Visual(b)
+    m = V.find_mesh('UpperDeckStructure')
+    seg = V.segments(m)[0]
+    assert [(x['semantic'], x['set']) for x in seg['blocks'] if x['semantic'] == 'ST'] == [('ST', 1), ('ST', 2), ('ST', 5)]
+    R, t = V.matrix(V.instances_of(m)[0])
+    s0 = V.read(seg)[0]
+    c = (s0[('Vertex', 0)].min(0) + s0[('Vertex', 0)].max(0)) / 2 @ R.T + t
+    P = np.array([[x, y, z] for x in (0, 20) for y in (0, 3) for z in (0, 6)], float) + c - [10, 1.5, 3]
+    T = np.array([[0, 1, 3], [0, 3, 2], [4, 6, 7], [4, 7, 5], [0, 4, 5], [0, 5, 1], [2, 3, 7], [2, 7, 6],
+                  [0, 2, 6], [0, 6, 4], [1, 5, 7], [1, 7, 3]])
+    got = {}
+    for mode in ('sample', 'flat'):
+        out, rep = SV.replace_mesh(b, 'UpperDeckStructure', SV.Geometry(P, T), grow_bounds=True, max_edge=0,
+                                   bake='vertex', gi_uv=mode)
+        W = SV.Visual(out)
+        s2, _ = W.read(W.segments(W.find_mesh('UpperDeckStructure'))[0])
+        got[mode] = ({k: s2[('ST', k)][:, :2] for k in (1, 2, 5)}, rep)
+    (a, ra), (f, rf) = got['sample'], got['flat']
+    assert np.ptp(a[5], 0).max() > 0.1 and np.ptp(f[5], 0).max() == 0.0          # streaks vs one texel
+    assert np.allclose(a[1], f[1]) and np.allclose(a[2], f[2])                   # material + lightmap sets kept
+    k = rf['flat_triangle']
+    O, oi = s0[('Vertex', 0)], V.read(seg)[1].reshape(-1, 3)
+    assert np.allclose(f[5][0], s0[('ST', 5)][oi[k]][:, :2].mean(0), atol=1e-3)
+    n = np.cross(O[oi[k, 1]] - O[oi[k, 0]], O[oi[k, 2]] - O[oi[k, 0]])
+    assert n[2] > 0.7 * np.linalg.norm(n)                                       # an up-facing template face
+    try:
+        SV.replace_mesh(b, 'UpperDeckStructure', SV.Geometry(P, T), grow_bounds=True, gi_uv='even')
+        raise AssertionError('bad gi_uv accepted')
+    except ValueError:
+        pass
+
+@test
+def crowd_grow_capacity():
+    # Check 4: the Seat list and light-cull cubes grow (new slots parked), originals unchanged, edit fills them.
+    from smb4 import stadiumvis  # noqa: F401  (numpy path)
+    from smb4 import crowd as CR
+    import numpy as np
+    b = open(_fenway_lab('Stadium05Extras.agx'), 'rb').read()
+    nb, rep = CR.grow(b, seats=10000, cubes=500)
+    C0, C1 = CR.Crowd(b), CR.Crowd(nb)
+    assert rep['seats'] == (14467, 24467) and rep['cubes'] == (417, 917)
+    assert (C1.pos[:14467] == C0.pos).all() and (C1.vol[:14467] == C0.vol).all() and C1.parked[14467:].all()
+    g = np.array([[x, y, 10.0, 1.0, 1.0] for x in np.arange(60, 200, 0.7) for y in np.arange(120, 175, 0.9)])
+    nb2, r2 = CR.edit(nb, add=g[:10000])
+    assert r2['after'] == 24467 and len(nb2) == len(nb)
+
+@test
+def modmgr_new_rebuild_ops_validate():
+    # mesh_add / camera ops and crowd "capacity" are checked by load_mod (bad values refused).
+    import json, tempfile, shutil
+    from smb4 import modmgr as M
+    tmp = tempfile.mkdtemp()
+    try:
+        def check(ops):
+            json.dump(dict(id='t', name='t', version='1', ops=ops), open(os.path.join(tmp, 'mod.json'), 'w'))
+            try:
+                M.load_mod(tmp); return None
+            except M.ModError as e:
+                return str(e)
+        dae = 'assets/scenes/baseball/Stadium05/export/Stadium05.DAE'
+        assert check([dict(op='mesh_add', archive='Stadium05', asset=dae, template='WallHigh_02', mesh='X_1')]) is None
+        assert 'albedo' in check([dict(op='mesh_add', archive='Stadium05', asset=dae, template='A', mesh='B',
+                                       albedo='x.png')])
+        assert 'name' in check([dict(op='mesh_add', archive='Stadium05', asset=dae, template='A', mesh='a b')])
+        assert check([dict(op='camera', stadium='Stadium05', camera='Camera_Pan01', offset=[0, 0, 1])]) is None
+        assert 'exactly one' in check([dict(op='camera', stadium='Stadium05', camera='Camera_Pan01')])
+        assert check([dict(op='camera', stadium='Stadium05', camera='Camera_Pan01', offset=[1, 0, 0], fade=0.5)]) is None
+        assert 'fade' in check([dict(op='camera', stadium='Stadium05', camera='Camera_Pan01', offset=[1, 0, 0], fade=0)])
+        mesh = dict(op='mesh', archive='Stadium05', asset=dae, mesh='X', obj='x.obj')
+        open(os.path.join(tmp, 'x.obj'), 'w').write('v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n')
+        assert check([dict(mesh, gi_uv='flat')]) is None
+        assert 'gi_uv' in check([dict(mesh, gi_uv='even')])
+        assert 'capacity' in check([dict(op='crowd', stadium='Stadium05', remove='all', capacity=0)])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def cut_skinned_prefab_car():
+    # Empty-park package (2026-12-04): Motor Yard's cars are skinned prefabs (SkinnableVertex + SkinIndices type 19);
+    # mesh_cut of the whole mesh leaves one degenerate triangle and keeps every vertex block.
+    import mtarchive
+    from smb4 import stadiumvis as SV
+    b = bytes(mtarchive.inflate_archive('Stadium05'))
+    c = [b[o:o + n] for o, n, nm in mtarchive.clusters(b) if nm.endswith('prefabs/Stadium05_Car001.DAE')][0]
+    out, rep = SV.cut_mesh(c, 'XREF_Custom_Car001', {'z': [-10000, 10000]})
+    assert rep['segments'] == [(0, 2488, 2488)]
+    V = SV.Visual(out)
+    seg = V.segments(0)[0]
+    st, idx = V.read(seg)
+    assert len(idx) == 3 and len(set(idx.tolist())) == 1 and ('SkinIndices', 255) in st
+
+@test
+def fenway_field_layout_and_budgets():
+    # Fenway field (phase 1 step 2): grass/dirt areas from layout.json, mesh star-shaped around home, collision within
+    # Motor Yard's P_FieldGrass (1,020 v / 1,552 t) and P_FieldDirt (1,136 v / 1,720 t) budgets.
+    import importlib.util, json
+    from smb4 import stadiumvis  # noqa: F401  (adds numpy's site dir)
+    import numpy as np
+    _need_gen('make_lab_fenway_field.py')
+    spec = importlib.util.spec_from_file_location('ff', os.path.join(ROOT, 'mods', 'packages', 'make_lab_fenway_field.py'))
+    ff = importlib.util.module_from_spec(spec); spec.loader.exec_module(ff)
+    lay = json.load(open(ff.LAYOUT))
+    pts = {'infield grass': (9.0, 18.0, True, False), 'mound': (13.0, 13.0, True, True),
+           'home circle': (1.0, 2.0, True, True), 'outfield': (60.0, 60.0, True, False),
+           'CF track': (81.0, 81.0, True, True), 'beyond wall': (100.0, 100.0, False, False),
+           'LF foul grass': (-4.0, 40.0, True, False), 'LF foul track': (-11.5, 40.0, True, True),
+           'behind home grass': (-8.0, -8.0, True, False), 'Pesky corner': (91.0, -3.0, False, False)}
+    X = np.array([p[0] for p in pts.values()]); Y = np.array([p[1] for p in pts.values()])
+    inside, dirt, _ = ff.classify(lay, X, Y)
+    for (name, (x, y, i, dd)), a, b in zip(pts.items(), inside, dirt):
+        assert (bool(a), bool(b)) == (i, dd), (name, bool(a), bool(b))
+    rf, lf = ff.fence_m(lay, 0.0) / ff.FT, ff.fence_m(lay, 90.0) / ff.FT
+    assert abs(rf - 302) < 0.5 and abs(lf - 310) < 0.5
+    V, T = ff.polar_mesh(lay)
+    e1, e2 = V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]]
+    area = e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]
+    assert (area > 0).all() and len(V) < 65535
+    (PG, TG), (PD, TD) = ff.physics(lay)
+    assert len(PG) <= 1020 and len(TG) <= 1552 and len(PD) <= 1136 and len(TD) <= 1720
+
+
+@test
+def fenway_walls_ring_heights_budgets():
+    # Fenway walls (phase 1 step 3): one ring on the field outline; Monster 37 ft runs into foul ground, CF 17 ft,
+    # low foul walls; collision pieces fit Motor Yard's padded-wall shapes; triangles face out of the solid.
+    import importlib.util, json, sys as _s
+    from smb4 import stadiumvis  # noqa: F401
+    import numpy as np
+    _s.path.insert(0, os.path.join(ROOT, 'mods', 'packages'))
+    _need_gen('make_lab_fenway_walls.py')
+    spec = importlib.util.spec_from_file_location('fw', os.path.join(ROOT, 'mods', 'packages', 'make_lab_fenway_walls.py'))
+    fw = importlib.util.module_from_spec(spec); spec.loader.exec_module(fw)
+    lay = json.load(open(fw.F.LAYOUT))
+    pts, roles = fw.ring(lay)
+    hs = fw.edge_heights(lay, pts, roles)
+    top = np.array([max(h) if isinstance(h, tuple) else h for h in hs]) / fw.FT
+    nf = sum(r[0] == 'fair' for r in roles)
+    assert abs(top[0] - 37) > 1 and abs(top[nf - 2] - 37) < 0.01 and abs(top[nf - 1] - 37) < 0.01   # LF end + LF ext
+    assert abs(top[-1] - 3) < 0.01 and {3.0, 4.5, 5.0, 17.0, 37.0} <= set(np.round(top, 2))
+    slopes = [h for h in hs if isinstance(h, tuple)]
+    assert slopes and 18 < max(max(h) for h in slopes) / fw.FT < 20                     # LF corner wall ~19 ft
+    V, T = fw.strip(pts, hs, closed=True)
+    V = np.array(V); T = np.array(T)
+    n = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]])
+    c = V[T].mean(1)
+    front = (np.abs(n[:, 2]) < 1e-9) & (np.hypot(c[:, 0], c[:, 1]) < 40)    # near home: backstop/foul fronts or backs
+    assert (n[:, 2] >= -1e-9).all() and front.any()      # no face points down (no bottom faces, tops face up)
+    cp, cr = fw.ring(lay, step=1.0)
+    assert len(cp) <= 400
+
+@test
+def fenway_dugouts_pits_spots():
+    # Fenway phase 2 (lab-fenway-dugouts 0.1.0, 2026-12-05): pits on the stands_front 4.5 ft dugout runs (3B 65-105 ft,
+    # 1B 65-130 ft), ground opened under them, walls 0.5.0 leave those ring edges open; spots.json maps every Motor Yard
+    # bench/bullpen role (71 spots) into the pits/pens with Motor Yard's bench-seat offset (seat top = spot + 0.30 m).
+    import importlib.util, json, math, sys as _s
+    from smb4 import stadiumvis  # noqa: F401
+    import numpy as np
+    _s.path.insert(0, os.path.join(ROOT, 'mods', 'packages'))
+    _need_gen('make_lab_fenway_dugouts.py')
+    spec = importlib.util.spec_from_file_location('fd', os.path.join(ROOT, 'mods', 'packages', 'make_lab_fenway_dugouts.py'))
+    fd = importlib.util.module_from_spec(spec); spec.loader.exec_module(fd)
+    mod = json.load(open(lab_pkg('mods/packages/lab-fenway-dugouts/mod.json')))
+    spots = json.load(open(lab_pkg('mods/packages/lab-fenway-dugouts/spots.json')))['spots']
+    lay = json.load(open(fd.F.LAYOUT))
+    meshes, frames, pens, seat_top, gt, holes = fd.build(lay)
+    adds = {(o['archive'], o['mesh']) for o in mod['ops'] if o['op'] == 'mesh_add'}
+    assert adds == {(a, m) for m in fd.MESH.values() for a in ('Stadium05', 'Stadium05A', 'Stadium05B', 'Stadium05C')}
+    assert any(o['op'] == 'mesh' and o['mesh'] == 'GardenFloor' for o in mod['ops'])
+    assert all(len(m.V) < 65535 for m in meshes.values()) and 3 * len(gt) < 65535
+    assert fd.bake(meshes, frames)[2] <= (fd.LM_SIZE // fd.LM_BLOCK) ** 2
+    assert {s: fr['run'] for s, fr in frames.items()} == {'3B': (65, 105), '1B': (65, 130)}
+    for side, fr in frames.items():                       # pit footprint inside its 4.5 ft stands_front run
+        rows = {r[0]: r[1] for r in lay['stands_front'][side]}
+        for s_ft, tt in ((fr['run'][0], 0.0), (fr['run'][1], fr['L'])):
+            p = fd.world(fr, tt, 0.0)
+            want = np.array([-rows[s_ft] * fd.FT, s_ft * fd.FT]) if side == '3B' else np.array([s_ft * fd.FT, -rows[s_ft] * fd.FT])
+            assert np.linalg.norm(p - want) < 0.01, (side, s_ft)
+        for m in meshes.values():
+            V = np.array([v for (a, b, c), tag in zip(m.T, m.tag) if tag == ('pit', side) for v in (m.V[a], m.V[b], m.V[c])])
+            if len(V):
+                d = V[:, :2] - fr['F0']
+                t, w = d @ fr['a'], d @ fr['n']
+                assert t.min() > -1e-6 and t.max() < fr['L'] + 1e-6 and w.min() > -1e-6
+                assert w.max() < fd.DEPTH + fd.BACK_T + 1e-6 and V[:, 2].max() <= fd.ROOF_TOP + 1e-9
+    for tr in gt:                                         # no ground over a pit
+        c = np.mean(tr, 0)
+        for h in holes:
+            assert not all((h[(k + 1) % 4][0] - h[k][0]) * (c[1] - h[k][1]) - (h[(k + 1) % 4][1] - h[k][1]) * (c[0] - h[k][0]) > 0
+                           for k in range(4))
+    got = {}
+    for s in spots:
+        got.setdefault(s['role'], set()).add(s['index'])
+        assert abs(math.hypot(*s['facing']) - 1) < 1e-3
+    assert {r: len(i) for r, i in got.items()} == fd.MY_ROLES and all(i == set(range(len(i))) for i in got.values())
+    for s in spots:
+        r = s['role']
+        if r.startswith('dugout_') and not r.endswith('_step'):
+            fr = frames[r.split('_')[1].upper()]
+            d = np.array(s['pos'][:2]) - fr['F0']
+            t, w = d @ fr['a'], d @ fr['n']
+            assert 0.3 < t < fr['L'] - 0.3, s
+            if r.endswith('_seat'):
+                assert abs(w - fd.SEAT_W) < 1e-3 and abs(seat_top - s['pos'][2] - 0.30) < 0.01
+            else:
+                assert fd.FRONT_T < w < fd.PLATFORM_W and s['pos'][2] + 1.95 < fd.ROOF_TOP - fd.ROOF_T
+        elif r.startswith('pen_'):
+            assert fd.in_pen(lay, pens[r[:5]], s['pos'][:2], 0.3) and -0.01 < s['pos'][2] < 0.1, s
+    fw = importlib.util.module_from_spec(importlib.util.spec_from_file_location(
+        'fw2', os.path.join(ROOT, 'mods', 'packages', 'make_lab_fenway_walls.py')))
+    fw.__spec__.loader.exec_module(fw)
+    pts, roles = fw.ring(lay)
+    hs = fw.edge_heights(lay, pts, roles)
+    sk = fw.dugout_edges(hs, roles)
+    assert len(sk) == 8 + 13                              # 3B 65-105 ft, 1B 65-130 ft in 5 ft rows
+    assert len(fw.strip(pts, hs, closed=True)[1]) - len(fw.strip(pts, hs, closed=True, skip=sk)[1]) == 6 * len(sk) + 8   # + the 3/4.5 ft step faces
+
+@test
+def fenway_stands_build_budgets():
+    # Fenway phase 3 (lab-fenway-stands 0.1.0, 2026-12-05): grandstand/bleachers/Monster Seats rows are exact
+    # (mitred, clamped) offsets of their fronts, clear of the field, the dugout pits (seats only on the 1.372 m roof
+    # slab) and the pens; meshes < 65,535 vertices; collision refills fit the hidden Motor Yard shapes; fans fit
+    # Motor Yard's 14,467 slots; the batter's-eye tarp is the day-only (Stadium05A) LightingAObjects prefab.
+    import importlib.util, json, sys as _s
+    from smb4 import stadiumvis  # noqa: F401
+    import numpy as np
+    _s.path.insert(0, os.path.join(ROOT, 'mods', 'packages'))
+    _need_gen('make_lab_fenway_stands.py')
+    spec = importlib.util.spec_from_file_location('fst', os.path.join(ROOT, 'mods', 'packages', 'make_lab_fenway_stands.py'))
+    fs = importlib.util.module_from_spec(spec); spec.loader.exec_module(fs)
+    D, W = fs.D, fs.W
+    pkg = lab_pkg('mods/packages/lab-fenway-stands')
+    mod = json.load(open(os.path.join(pkg, 'mod.json')))
+    rep = json.load(open(os.path.join(pkg, 'geo', 'report.json')))
+    seats = json.load(open(os.path.join(pkg, 'crowd', 'seats.json')))['seats']
+    lay = json.load(open(fs.F.LAYOUT))
+    B = fs.build(lay)
+    for grp in ('seats', 'concrete', 'trim', 'lamp'):
+        assert all(v < 65535 for v, t in rep[grp]['meshes'].values()), grp
+    for name, (_, v, vmax, t, tmax) in rep['collision'].items():
+        assert v <= vmax and t <= tmax and fs.PHYS[_][0] == name and fs.PHYS[_][1] == (vmax, tmax), name
+    assert len(seats) == len(B['seats']) == rep['crowd']['total'] <= fs.CROWD_SLOTS
+    tarp = [(o['op'], o['archive']) for o in mod['ops'] if o.get('mesh') == fs.TARP_MESH or 'CitySkirt01_A' in o.get('asset', '')]
+    assert sorted(tarp) == [('mesh', 'Stadium05A'), ('texture', 'Stadium05A')]
+    for k in ('grandstand', 'BleachersCF', 'BleachersRF', 'monster'):
+        st = B['info'][k]
+        assert fs.crossing(st['smp'], st['rows'] * fs.TREAD + 2) < 0.4, k       # rows never fold over
+    gs = B['info']['grandstand']['smp']
+    assert all(x['n'][0] < -0.99 for x in gs if -19 < x['p'][0] < -1 and 5 < x['p'][1] < 30)   # 3B rows square to the line
+    ring = np.array(W.ring(lay)[0])
+    a, b = ring, np.roll(ring, -1, 0)
+    pens = [D.pen_frame(lay, g0, g1) for _, g0, g1 in D.pens(lay)]
+    for mat in ('red', 'green', 'concrete', 'roof'):
+        V = np.array(B['meshes'][mat].V)[::2]
+        x, y = V[:, :1], V[:, 1:2]
+        cross = ((a[None, :, 1] > y) != (b[None, :, 1] > y)) & (
+            x < (b[None, :, 0] - a[None, :, 0]) * (y - a[None, :, 1]) / (b[None, :, 1] - a[None, :, 1] + 1e-30) + a[None, :, 0])
+        assert not (cross.sum(1) % 2).any(), mat                                 # nothing on the field side of the walls
+        for fr in D.dugouts(lay).values():
+            d = V[:, :2] - fr['F0']
+            t, w = d @ fr['a'], d @ fr['n']
+            inpit = (t > D.SIDE_T + 0.02) & (t < fr['L'] - D.SIDE_T - 0.02) & (w > 0) & (w < D.DEPTH)
+            assert not (inpit & (V[:, 2] < D.ROOF_TOP - 0.03)).any(), mat         # over a pit: only on its roof
+            # (0.3.0: a pit-end bisector puts one tread corner 2 cm under the roof edge at the pit's end)
+        assert not any(D.in_pen(lay, f, p, 0.05) for f in pens for p in V[::5, :2]), mat
+    # 0.2.0 (2026-12-05, offline): one GI texel per mesh (gi_uv flat, not on the lamps); a one-sided soffit faces down
+    # just under the roof slab top over the whole roof run; every camera that ran in / under the stands moves (dolly
+    # toward home; fly-ins fade the move out) and its whole own-clip path is then clear; crowd unchanged.
+    assert mod['version'] == fs.VERSION == '0.3.1'
+    meshops = [o for o in mod['ops'] if o['op'] == 'mesh' and o['archive'] == 'Stadium05']
+    assert all((o.get('gi_uv') == 'flat') == (o['mesh'] != 'Fenway_Lamps') for o in meshops)
+    rf = B['info']['roof']
+    R = B['meshes']['roof']
+    Vr, Tr = np.array(R.V), np.array(R.T)
+    n = np.cross(Vr[Tr[:, 1]] - Vr[Tr[:, 0]], Vr[Tr[:, 2]] - Vr[Tr[:, 0]])
+    zc, down = Vr[Tr].mean(1)[:, 2], n[:, 2] < -0.99 * np.linalg.norm(n, axis=1)
+    area = lambda z: np.linalg.norm(n[down & (np.abs(zc - z) < 1e-6)], axis=1).sum() / 2
+    assert area(rf['z0']) > 4000 and abs(area(rf['z1'] - fs.SOFFIT_GAP) / area(rf['z0']) - 1) < 0.01   # = slab bottom
+    assert rep['crowd']['total'] == 10070                 # 0.3.0: 10,381 -> 10,070 (no seats folded onto bisectors)
+    moves = rep['camera_moves']
+    assert set(moves) == set(rep['cameras_buried']) and not any(m.get('unsolved') for m in moves.values())
+    assert all(m['clear_after'] for m in moves.values())
+    cam = {o['camera']: o for o in mod['ops'] if o['op'] == 'camera'}
+    assert set(cam) == set(moves) and all(cam[k]['offset'] == moves[k]['offset'] for k in cam)
+    assert all(('fade' in o) == k.startswith('Camera_GameStart') for k, o in cam.items())
+
+@test
+def fenway_stands_albedo_classes_no_folds():
+    # lab-fenway-stands 0.3.0 (2026-12-05, offline): the in-game red/white sawtooth 'end walls', flat red
+    # 'partitions', teal fascia sawtooth and the smeared CF bleacher end were GEOMETRY, not albedo or GI. Built-archive
+    # check (0.2.0 compose): every Fenway mesh's level material samples a uniform fill at every vertex (seats exactly
+    # 118,22,30; concrete = the template's own Concrete_Solid02_ALB, grey 102-199 in all mips; roof 70,112,104),
+    # Color stream all 1.0. The cause: rows near a concave bend of a stand front were HELD at the bisector crossing
+    # (at() clamp) while their z kept rising, so seats and steps folded into vertical walls on the bisector, several
+    # coplanar same-facing layers z-fighting (up to ~9 m tall). 0.3.0: past the crossing a row point runs ALONG the
+    # bisector (corners()), so the rows meet in a mitre. Per-face albedo classes: red/green only on seat meshes,
+    # concrete (template grey) on steps/caps/partitions, teal only on the roof slab.
+    import importlib.util, json, sys as _s
+    from smb4 import stadiumvis  # noqa: F401
+    import numpy as np
+    _s.path.insert(0, os.path.join(ROOT, 'mods', 'packages'))
+    _need_gen('make_lab_fenway_stands.py')
+    spec = importlib.util.spec_from_file_location('fst3', os.path.join(ROOT, 'mods', 'packages', 'make_lab_fenway_stands.py'))
+    fs = importlib.util.module_from_spec(spec); spec.loader.exec_module(fs)
+    pkg = lab_pkg('mods/packages/lab-fenway-stands')
+    mod = json.load(open(os.path.join(pkg, 'mod.json')))
+    fill = {o['asset']: o['edit'][0]['fill'] for o in mod['ops'] if o['op'] == 'texture' and o['archive'] == 'Stadium05'}
+    def cls(rgb):
+        if rgb is None:
+            return 'concrete'                              # template UpperDeckStructure's own Concrete_Solid02_ALB
+        r, g, b = rgb[:3]
+        if r > 2 * g and r > 2 * b: return 'red'
+        if min(r, g, b) > 180: return 'white'
+        if max(r, g, b) < 30: return 'dark'
+        if b > 0.8 * g and g > 1.3 * r: return 'teal'
+        if g > r and g > b: return 'green'
+        return '?'
+    got = {}
+    for o in mod['ops']:
+        if o['op'] == 'mesh_add' and o['archive'] in ('Stadium05A', 'Stadium05B', 'Stadium05C') and o['mesh'] != 'Fenway_Lamps':
+            got.setdefault(o['mesh'], set()).add(cls(fill.get(o['albedo'])) if 'albedo' in o else 'concrete')
+    want = {'Fenway_SeatsRed': 'red', 'Fenway_SeatsGreen': 'green', 'Fenway_StandConcrete': 'concrete',
+            'Fenway_Roof': 'teal', 'Fenway_Metal': 'green', 'Fenway_Dark': 'dark', 'Fenway_White': 'white'}
+    assert got and all(v == {want[k.rsplit('_', 1)[0] if k[-1].isdigit() else k]} for k, v in got.items()), got
+    assert fs.MAT['concrete'][1] is None and fs.TEMPLATES['concrete'][0] == 'UpperDeckStructure'
+    lay = json.load(open(fs.F.LAYOUT))
+    B = fs.build(lay)
+    mesh_of = {'red': 'red', 'green': 'green'}
+    # seat-class faces never stand up out of the rows; no seat face z-fights a cap; (almost) no coplanar layers
+    assert all(v == 0.0 for v in fs.surface_excess(B).values()), fs.surface_excess(B)
+    assert fs.seats_on_caps(B) == 0
+    cp = fs.coplanar_overlaps(B)
+    seat_vs_other = sum(n for (a, b), n in cp.items() if (a in mesh_of) != (b in mesh_of))
+    assert seat_vs_other <= 10 and sum(cp.values()) <= 400, cp
+    corner = [x for k in fs.STAND_KEYS for x in B['info'][k]['smp'] if x.get('corner') is not None]
+    assert len(corner) > 80 and all(abs(np.linalg.norm(fs.at(x, 20.0) - x['corner'][0]) - 20.0 * np.linalg.norm(x['corner'][1])) < 1e-6
+                                    for x in corner if x['corner'][2] < 20.0)
+    # one baked light per polygon (a quad's two triangles / a cap fan share it)
+    m = fs.Mesh(); m.quad([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], (0, 0, 1)); m.poly([(0, 0, 1), (2, 0, 1), (2, 1, 2), (0, 1, 2)], (0, -1, 1))
+    L = fs.group_mean(m, {'A': np.array([0.2, 1.0, 0.1, 0.5])})
+    assert m.G == [0, 0, 1, 1] and L['A'][0] == L['A'][1] and L['A'][2] == L['A'][3] and m.K[2].endswith(':cap')
+    # the 0.2.0 rule (rows held at the crossing) fails the same checks: the test sees the in-game fault
+    fs.corners = lambda *a: None
+    B0 = fs.build(lay)
+    ex0 = fs.surface_excess(B0)
+    assert ex0['grandstand'] > 5 and ex0['BleachersCF'] > 5
+    cp0 = fs.coplanar_overlaps(B0)
+    assert sum(n for (a, b), n in cp0.items() if (a in mesh_of) != (b in mesh_of)) > 3000
+
+@test
+def mesh_place_restore_and_move():
+    # P4 (2026-12-06): mesh_place puts back a mesh cut by an earlier mod (original vertex + index data, byte for
+    # byte) and moves/turns its instance (park + level matrices); a mesh_add copy gets its template's full shape.
+    from smb4 import stadiumvis as SV, clustergraph as G
+    import numpy as np
+    b = open(_fenway_lab('Stadium05.DAE'), 'rb').read()
+    lb = open(_fenway_lab('Stadium05A.plv'), 'rb').read()
+    cut, _ = SV.cut_mesh(b, 'Buildings_05', {'z': [-10000, 10000]})
+    V0 = SV.Visual(b)
+    m0 = V0.find_mesh('Buildings_05')
+    P0, T0 = V0.world(m0)
+    piv = SV.instance_pivot(V0, V0.instances_of(m0)[0])
+    out, rep = SV.place_mesh(cut, 'Buildings_05', move=[-300, 100, -10], turn=90, restore_from=b)
+    V = SV.Visual(out)
+    m = V.find_mesh('Buildings_05')
+    (s0, i0), (s1, i1) = V0.read(V0.segments(m0)[0]), V.read(V.segments(m)[0])
+    assert (i0 == i1).all() and all((s0[k] == s1[k]).all() for k in s0) and rep['restored'][0][2] == len(T0)
+    P1, T1 = V.world(m)
+    c = np.array(piv + [0.0])
+    a = np.radians(90)
+    Rz = np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1]])
+    want = (P0 - c) @ Rz.T + c + np.array([-300, 100, -10])
+    assert np.abs(P1 - want).max() < 1e-2 and (T1 == T0).all()
+    # a level moves its own instance the same way (same pivot from its own copy of the box)
+    nl, lrep = SV.place_level_mesh(lb, 'Buildings_05', move=[-300, 100, -10], turn=90)
+    (k, bo, R, t, _), = SV.level_instances(nl, 'Buildings_05')
+    R0, t0 = V.matrix(V.instances_of(m)[0])
+    assert np.abs(R - R0).max() < 1e-5 and np.abs(t - t0).max() < 1e-3 and len(nl) == len(lb)
+    # mesh_add copy of the cut mesh -> full shape of the original template, placed elsewhere
+    nb, _ = G.add_mesh(cut, 'Buildings_05', 'T_City05b')
+    out2, rep2 = SV.place_mesh(nb, 'T_City05b', move=[0, 400, -10], restore_from=b, source='Buildings_05')
+    V2 = SV.Visual(out2)
+    P2, T2 = V2.world(V2.find_mesh('T_City05b'))
+    assert len(T2) == len(T0) and np.abs(P2 - (P0 + [0, 400, -10])).max() < 1e-2
+    assert len(V2.world(V2.find_mesh('Buildings_05'))[1]) == 1      # the template stays cut
 
 if __name__ == '__main__':
     pat = sys.argv[1] if len(sys.argv) > 1 else ''

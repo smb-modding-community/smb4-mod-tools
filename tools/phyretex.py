@@ -24,7 +24,8 @@ if not getattr(sys, "frozen", False) and site.ENABLE_USER_SITE is False:  # -I d
 
 import numpy as np  # noqa: E402
 
-FORMATS = {b"RGBA8_SRGB": 4, b"RGBA8": 4, b"BC4": 0.5, b"BC5": 1, b"BC7_SRGB": 1, b"BC7": 1, b"BC1": 0.5, b"BC1_SRGB": 0.5, b"BC3": 1, b"BC3_SRGB": 1}
+FORMATS = {b"RGBA8_SRGB": 4, b"RGBA8": 4, b"BC4": 0.5, b"BC5": 1, b"BC7_SRGB": 1, b"BC7": 1, b"BC1": 0.5, b"BC1_SRGB": 0.5, b"BC3": 1, b"BC3_SRGB": 1,
+           b"DXT5": 1, b"DXT1": 0.5}   # DXT5 = BC3, DXT1 = BC1 (older naming; Detroit field masks)
 
 
 def inflate(raw):
@@ -124,6 +125,8 @@ def encode_level(img, f):
         return bc5_encode(np.asarray(img.convert("RGB"))[..., :2])
     if f.startswith("BC7"):
         return bc7_encode(np.asarray(img.convert("RGBA")))
+    if f in ("DXT5", "BC3", "BC3_SRGB"):
+        return bc3_encode(np.asarray(img.convert("RGBA")))
     raise SystemExit(f"encode {f} not supported")
 
 
@@ -168,6 +171,44 @@ def bc4_encode(img):
     for k in range(6):
         out[..., 2 + k] = ((bits >> np.uint64(8 * k)) & np.uint64(0xFF)).astype(np.uint8)
     return out.tobytes()
+
+
+def bc1_encode(rgb):
+    """BC1 colour blocks (4-colour mode): endpoints = the block's per-channel max/min (565), nearest palette index."""
+    h, w = rgb.shape[:2]
+    t = rgb.reshape(h // 4, 4, w // 4, 4, 3).transpose(0, 2, 1, 3, 4).reshape(h // 4, w // 4, 16, 3).astype(np.int32)
+    hi, lo = t.max(2), t.min(2)
+
+    def to565(c):
+        return ((c[..., 0] * 31 + 127) // 255 << 11) | ((c[..., 1] * 63 + 127) // 255 << 5) | ((c[..., 2] * 31 + 127) // 255)
+
+    def from565(v):
+        r, g, b = (v >> 11) & 31, (v >> 5) & 63, v & 31
+        return np.stack([(r << 3) | (r >> 2), (g << 2) | (g >> 4), (b << 3) | (b >> 2)], -1)
+
+    c0, c1 = to565(hi), to565(lo)
+    swap = c0 < c1
+    c0, c1 = np.where(swap, c1, c0), np.where(swap, c0, c1)
+    p0, p1 = from565(c0), from565(c1)
+    pal = np.stack([p0, p1, (2 * p0 + p1) // 3, (p0 + 2 * p1) // 3], -2)          # (bh, bw, 4, 3)
+    d = ((t[:, :, :, None, :] - pal[:, :, None, :, :]) ** 2).sum(-1)
+    idx = d.argmin(-1)
+    idx = np.where((c0 == c1)[..., None], 0, idx).astype(np.uint32)            # flat block: index 0 everywhere
+    bits = np.zeros(c0.shape, np.uint32)
+    for i in range(16):
+        bits |= idx[..., i] << np.uint32(2 * i)
+    out = np.zeros(c0.shape + (8,), np.uint8)
+    out[..., 0], out[..., 1] = c0 & 0xFF, c0 >> 8
+    out[..., 2], out[..., 3] = c1 & 0xFF, c1 >> 8
+    for k in range(4):
+        out[..., 4 + k] = (bits >> np.uint32(8 * k)) & np.uint32(0xFF)
+    return out.reshape(-1, 8)
+
+
+def bc3_encode(rgba):
+    """BC3 / DXT5: BC4 alpha block (8 B) then BC1 colour block (8 B) per 4x4 block."""
+    a = np.frombuffer(bc4_encode(rgba[..., 3]), np.uint8).reshape(-1, 8)
+    return np.concatenate([a, bc1_encode(rgba[..., :3])], 1).tobytes()
 
 
 def bc5_encode(rg):
@@ -255,6 +296,12 @@ def to_image(t):
         import io
 
         dds = _dds_header(w, h, 99 if f.endswith("SRGB") else 98, len(px)) + px  # DXGI BC7_UNORM(_SRGB)
+        return Image.open(io.BytesIO(dds)).convert("RGBA")
+    dxgi = {"BC3": 77, "DXT5": 77, "BC3_SRGB": 78, "BC1": 71, "DXT1": 71, "BC1_SRGB": 72}.get(f)
+    if dxgi:                                       # export only (no encoder for these yet)
+        import io
+
+        dds = _dds_header(w, h, dxgi, len(px)) + px
         return Image.open(io.BytesIO(dds)).convert("RGBA")
     raise ValueError(f"export of {f} not supported")
 

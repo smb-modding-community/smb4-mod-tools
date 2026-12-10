@@ -129,12 +129,15 @@ def _scaled(W, f):
 
 
 def wall_ranges(target, P, R):
-    """target["wall_ft"] = [{"from": deg, "to": deg, "height": ft}, ...] -> [(from, to, new m, old m)]. The old height
-    is the top of the park's own padded wall (physics shapes on the fence line) inside that range."""
+    """target["wall_ft"] = [{"from": deg, "to": deg, "height": ft}, ...] -> [(from, to, new m, old m, top)]. The old
+    height is the top of the park's own padded wall (physics shapes on the fence line) inside that range; top(deg) is
+    that wall's own height at each angle (Motor Yard's 0-35 deg: 7.3 m tall wall, then 3.2 m), so a range is
+    scaled to the new height everywhere, not by its tallest part."""
     out = []
     for w in target.get("wall_ft", []):
         a, b = float(w["from"]), float(w["to"])
         top = 0.0
+        bins = {}
         for m in P["meshes"]:
             nm = m["name"]
             if phyrephys.HOMERUN.search(nm) or "FoulPole" in nm or SKIP_NAMES.search(nm) or not len(m["verts"]):
@@ -147,9 +150,16 @@ def wall_ranges(target, P, R):
             k = ok & (d >= a) & (d <= b) & (V[:, 2] <= ZMAX)
             if k.any():
                 top = max(top, float(V[k, 2].max()))
+                for d_, z_ in zip(np.floor(d[k]).astype(int), V[k, 2]):
+                    bins[d_] = max(bins.get(d_, 0.0), float(z_))
         if top < 1.0:
             raise ValueError(f"no padded wall found between {a:g} and {b:g} degrees")
-        out.append((a, b, float(w["height"]) / FEET, top))
+        bx = np.array(sorted(bins), float) + 0.5
+        by = np.array([bins[k_] for k_ in sorted(bins)])
+        keep = by >= 1.0                                    # bins holding only low trim keep the range's top
+        bx, by = (bx[keep], by[keep]) if keep.any() else (np.array([a, b]), np.array([top, top]))
+        out.append((a, b, float(w["height"]) / FEET, top,
+                    (lambda xs, ys: (lambda deg: np.interp(deg, xs, ys)))(bx, by)))
     return out
 
 
@@ -159,9 +169,10 @@ def _zscale(W, walls):
         return W
     out = W.copy()
     deg = np.degrees(np.arctan2(W[:, 1], W[:, 0]))
-    for a, b, new, old in walls:
-        k = (deg >= a - 1e-6) & (deg <= b + 1e-6) & (W[:, 2] <= old * 1.3 + 0.05)
-        out[k, 2] = W[k, 2] * new / old
+    for a, b, new, old, top in walls:
+        loc = top(deg)
+        k = (deg >= a - 1e-6) & (deg <= b + 1e-6) & (W[:, 2] <= loc * 1.3 + 0.05)
+        out[k, 2] = W[k, 2] * new / loc[k]
     return out
 
 
@@ -179,7 +190,13 @@ def _columns(V):
 
 
 STEP_IN = 1.0                       # degrees: second column inside a raised wall range
+
+
+def _shared(walls, x, eps=1e-6):
+    """True if two wall ranges meet at angle x (one ends there, another starts there)."""
+    return any(abs(w[1] - x) < eps for w in walls) and any(abs(w[0] - x) < eps for w in walls)
 LIP_M = 0.25                        # height of the home-run trigger's flattened lip band
+LIP_UNDER = 0.6                     # m: in a wall range, the trigger's low edge at most this far under the wall top
 
 
 def set_homerun_lows(b, orig, walls, tol=0.3, pin_deg=2.0):
@@ -196,12 +213,20 @@ def set_homerun_lows(b, orig, walls, tol=0.3, pin_deg=2.0):
         lo = np.array([Vo[c, 2].min() for c in co])    # Motor Yard: 6.64 m (RF, tall wall) .. 2.68 m (LF)
         cols, ang = _columns(V)
         for c, a in zip(cols, ang):
-            want = float(np.interp(a, ao, lo))
-            for wa, wb, new, old in walls:
-                inner_a = wa > pin_deg and abs(a - wa) <= tol
-                inner_b = wb < 90 - pin_deg and abs(a - wb) <= tol
-                if wa - tol <= a <= wb + tol and not inner_a and not inner_b:
-                    want += new - old
+            orig = float(np.interp(a, ao, lo))
+            lows = []
+            for wa, wb, new, old, top in walls:
+                if not wa - tol <= a <= wb + tol:
+                    continue
+                # inside a range the trigger's low edge sits just under the NEW wall top: as far under it as the park's
+                # own edge sat under its own wall (Motor Yard LF 0.52 m), at most LIP_UNDER, never above the top
+                # (Motor Yard RF: the old edge was on the 7 m stand front, above the 3.2 m padded wall)
+                low = new - min(max(float(top(a)) - orig, 0.0), LIP_UNDER)
+                inner_a = wa > pin_deg and abs(a - wa) <= tol and not _shared(walls, wa)
+                inner_b = wb < 90 - pin_deg and abs(a - wb) <= tol and not _shared(walls, wb)
+                lows.append(min(orig, low) if inner_a or inner_b else low)
+            # a column shared by two ranges takes the lower wall (the taller side's wall stands in front of it)
+            want = min(lows) if lows else orig
             k = np.array(c)[V[c, 2] < 50]
             z = V[k, 2]
             span = z.max() - z.min()
@@ -308,6 +333,10 @@ def refit_homerun(b, target, pin_deg=2.0, step=0.5, force=()):
             picks = picks[::-1]
         else:
             best = float(E[0, n - 1])
+        if not np.isfinite(best):
+            raise ValueError(f"{m['name']} has {K} movable columns, too few for the wall_ft breaks at "
+                             f"{', '.join(f'{x:g}' for x in fs)} deg plus the outline: use fewer wall_ft ranges "
+                             f"(ranges that meet share one column)")
         new_ang = dict(zip(free, (g[p] for p in picks))) if K else {}
         for k in range(len(cols)):
             na = new_ang.get(k, ca[k])
@@ -501,7 +530,10 @@ def edit_park(phys_b, dup_b, vis_b, target):
     walls = wall_ranges(target, P0, R)
     # a column on each inner end of a wall range, plus one STEP_IN inside it (raised), so the home-run trigger steps
     # up there instead of sloping across a whole panel
-    force = sorted({x for a, b, _, _ in walls for x in ((a, a + STEP_IN) if a > 2 else ()) + ((b - STEP_IN, b) if b < 88 else ())})
+    # where two ranges meet, one shared column is enough (Motor Yard's line has only 5 free columns)
+    force = sorted({x for a, b, *_ in walls
+                    for x in ((a,) + (() if _shared(walls, a) else (a + STEP_IN,)) if a > 2 else ())
+                    + ((b,) + (() if _shared(walls, b) else (b - STEP_IN,)) if b < 88 else ())})
     f = factor_fn(R, target)
     p2, moved_p = edit_physics(phys_b, R, f, walls)
     if "distances_ft" in target:

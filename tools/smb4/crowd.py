@@ -149,3 +149,55 @@ def read_seats(path):
         if line and not line.startswith("#") and not line[0].isalpha():
             rows.append([float(x) for x in line.replace(";", ",").split(",")[:5]])
     return np.array(rows, np.float64).reshape(-1, 5)
+
+
+def grow(data, seats=0, cubes=0):
+    """Raise the park's seat capacity: `seats` more Seat slots and `cubes` more LightCullVolumes (both arrays grow
+    in place through the cluster writer; the cluster gets bigger, its fixup tables are re-encoded). New seats are
+    parked (z = PARK_Z, in the parking cube) until an edit fills them; new cubes copy the parking cube. Owner counts:
+    BaseballCrowdStadium m_count u32 at packed bytes 0 (mSeats) and 5 (mLightCullVolumes) + the pointer fixups'
+    element counts (array_index). Offline proof 2026-12-04 (knowledge-base/formats/stadium_crowd.md); NOT
+    yet seen in game. -> (bytes, report)"""
+    from . import clusterwrite as W
+    C = Crowd(data)
+    d = W.decode(data)
+    own = [i for i, l in enumerate(d.lists) if l.class_name == "BaseballCrowdStadium"]
+    ls = [i for i, l in enumerate(d.lists) if l.class_name == "Seat"]
+    lv = [i for i, l in enumerate(d.lists) if l.class_name == "LightCullVolume"]
+    if not (len(own) == len(ls) == len(lv) == 1) or d.lists[own[0]].count != 1:
+        raise ValueError("crowd cluster layout not as expected (one BaseballCrowdStadium, one Seat / volume list)")
+    own, ls, lv = own[0], ls[0], lv[0]
+    if d.fixups["pointer"][ls] or d.fixups["array"][ls] or d.fixups["pointer"][lv] or d.fixups["array"][lv]:
+        raise ValueError("Seat / LightCullVolume objects carry fixups: not the known layout")
+    ob = d.lists[own].objects
+    ptr = {f["target"] == 0 and f["list"]: f for f in d.fixups["pointer"][own] if f["user"] is None}
+    for li, at, extra, size in ((ls, 0, seats, SEAT_SIZE), (lv, 5, cubes, VOLUME_SIZE)):
+        if extra < 0:
+            raise ValueError("can only grow")
+        n = d.lists[li].count
+        f = ptr.get(li)
+        if f is None or f["array_index"] != n or struct.unpack_from("<I", ob, at)[0] != n:
+            raise ValueError(f"{d.lists[li].class_name}: owner counts do not match the list ({n})")
+        if extra == 0:
+            continue
+        if li == ls:
+            # parked seats go to the existing parking cube, else to the first new cube (a parking cube)
+            pv = int(C.vol[C.parked][0]) if C.parked.any() else (C.lv.count if cubes else None)
+            rec = bytearray(SEAT_SIZE)
+            struct.pack_into("<3f", rec, 0, 0.0, 0.0, PARK_Z)
+            struct.pack_into("<3f", rec, 16, 0.0, -1.0, 0.0)
+            struct.pack_into("<I", rec, 96, pv if pv is not None else 0)
+        else:
+            rec = bytearray(VOLUME_SIZE)
+            pk = (-CELL / 2, -CELL / 2, PARK_Z - CELL / 2)
+            struct.pack_into("<3f", rec, 0, *pk)
+            struct.pack_into("<3f", rec, 16, *(v + CELL for v in pk))
+        d.lists[li].objects += bytes(rec) * extra
+        d.lists[li].header[1] = n + extra
+        f["array_index"] = n + extra
+        struct.pack_into("<I", ob, at, n + extra)
+    out = W.write(d)
+    C2 = Crowd(out)
+    if not C.parked.any() and seats and not cubes:   # no parking cube at all: rebuild the volumes
+        out = C2.bytes()
+    return out, dict(seats=(len(C.pos), len(C2.pos)), cubes=(C.lv.count, C2.lv.count), size=(len(data), len(out)))

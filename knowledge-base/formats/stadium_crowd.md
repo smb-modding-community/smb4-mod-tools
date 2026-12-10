@@ -27,6 +27,13 @@ without the rest of the park's crowd: fans sit in the new rows, none float, no c
 - `mBoundsMin`, `mBoundsMax` (Vector3, 16 B each). All are 8 × 8 × 8 m cubes on one grid (Motor Yard origin
   -59.84, -60.3, -0.5); 1-74 seats each; every seat lies inside its own cube. Purpose ❓ (name: light culling).
 
+## More seats 🔬 (2026-12-04, offline only)
+- `crowd.grow(b, seats=N, cubes=M)`: appends parked Seat slots + parking-cube volumes, updates the owner counts
+  (BaseballCrowdStadium m_count u32 at packed bytes 0 / 5 + the pointer fixups' element counts). Motor Yard
+  14,467 -> 34,467 seats proven offline; the game's own largest park has 19,980 (Battery Bay). smb4mm: crowd op
+  `"capacity": N`. ❓ in game.
+- The same `StadiumNNExtras.agx` holds the park's 31 cinematic cameras (check 2 of that page; `smb4/parkcams.py`).
+
 ## Editing (smb4mm `crowd` op) 🔬
 - Counts never change (cluster stays the same size): removed seats are **parked** at z = -500 m (one parking cube),
   added seats take parked slots. Max seats = the park's own count (Motor Yard 14,467).

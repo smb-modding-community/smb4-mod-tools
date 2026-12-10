@@ -89,7 +89,7 @@ def parse(b):
         e = b.find(b"\0", a, data_end)
         return b[a:e].decode("ascii", "replace") if e > a else None
 
-    names = find_names(b, data_end, len(meshes), string_at)
+    names = find_names(b, data_end, len(meshes), string_at) or names_from_fixups(b, len(meshes))
     for k, m in enumerate(meshes):
         m["name"] = names[k] if names else f"mesh{k:02d}"
     return {"lists": lists, "meshes": meshes}
@@ -130,6 +130,23 @@ def find_names(b, start, n, string_at):
         if all(s and s.endswith("-PhysicsShape") for s in shapes):
             return [s.split("#")[-1].removesuffix("-PhysicsShape").removesuffix("-mesh") for s in shapes]
     return None
+
+
+def names_from_fixups(b, n):
+    """Shape names read through the fixup tables (PAssetReference m_asset -> PShape k). Needed once a file was
+    re-written by our cluster writer (its pack-type-5 tables defeat find_names' byte scan), e.g. after
+    smb4.clustergraph.add_physics_shape."""
+    try:
+        from smb4 import clusterwrite as W, clustergraph as G
+        d = W.decode(b)
+        sh = G._cls(d, 'PShape')
+        ids = G._id_strings(d, G._cls(d, 'PAssetReference'))
+        out = {t: ids[o][2] for o, li, t in G._asset_refs(d) if li == sh}
+        if sorted(out) != list(range(n)):
+            return None
+        return [out[k].split("#")[-1].removesuffix("-PhysicsShape").removesuffix("-mesh") for k in range(n)]
+    except Exception:
+        return None
 
 
 def tris(m):

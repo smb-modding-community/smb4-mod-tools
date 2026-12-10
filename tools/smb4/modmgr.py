@@ -22,6 +22,21 @@ Ops (paths are relative to D3D12/assets, forward slashes):
    "mesh": "Statue", "direct": "light/direct_A.png", "direct_scale": 1.0, "ao": "light/ao.png"}
       # re-encodes that mesh instance's BakedDirect_NNNN (BC6H, levels) / BakedAO_NNNN (BC4, park .DAE + levels)
       # from the mod's own PNGs (rows as Blender saves a bake; texel = PNG value x direct_scale); same size
+  {"op": "mesh_add", "archive": "Stadium05", "asset": "assets/.../Stadium05.DAE", "template": "WallHigh_02",
+   "mesh": "Fenway_PoleL"}   # a NEW park mesh (copy of the template's mesh, instance and GPU data; give it its own
+      # geometry with a mesh op on the new name); in a level .plv the same op adds the level's instance of it
+      # (optional "albedo": a texture asset path for its own material); in StadiumNN_Physics.DAE a new collision
+      # shape (copy of the template shape; reshape it with physics_shape). Runs before every other op of the
+      # archive (smb4/clustergraph.py).
+  {"op": "camera", "stadium": "Stadium05", "camera": "Camera_Static08", "offset": [0, -20, 0]}
+      # move a cinematic camera (StadiumNNExtras.agx; "to": [x, y, z] instead of "offset"), smb4/parkcams.py
+  {"op": "mesh_place", "archive": "Stadium05", "asset": "assets/.../Stadium05.DAE", "mesh": "Buildings_05",
+   "move": [-300, 120, -10], "turn": 30}
+      # move / turn (deg about z) / "scale" a park mesh's instance around "pivot" [x, y] (default: its box centre);
+      # in the park .DAE it first puts back the ORIGINAL shape (undoes mesh_cut/mesh_hide; "source": the original
+      # mesh for a mesh_add copy; "restore": false = keep the current shape). One op per level .plv too (same
+      # move; levels place meshes with their own matrices). smb4/stadiumvis.py place_mesh
+      # crowd op + "capacity": N raises the park's seat count to N first (smb4/crowd.py grow; offline-proven only)
   {"op": "strings", "path": "localization/localization.en-US.mt", "set": {"StadiumNames/Stadium05": "New name"}}
       # UI text, any length (cluster writer); "set": {} re-packs the file unchanged through our writer
   {"op": "logo", "name": "My Logo", "type": "prop", "layers": [{"png": "tex/logo.png"}, {"texture": "assets/..."}]}
@@ -233,7 +248,8 @@ OPS = {"texture": ("archive", "asset"), "loose": ("path",), "wwise": ("bank", "m
        "mesh": ("archive", "asset", "mesh", "obj"), "mesh_bounds": ("archive", "asset", "mesh", "obj"),
        "lightmap": ("archive", "asset", "mesh"), "mesh_hide": ("archive", "asset", "mesh"),
        "physics_shape": ("stadium", "shape"), "mesh_cut": ("archive", "asset", "mesh", "region"),
-       "crowd": ("stadium",)}
+       "crowd": ("stadium",), "mesh_add": ("archive", "asset", "template", "mesh"),
+       "camera": ("stadium", "camera"), "mesh_place": ("archive", "asset", "mesh")}
 LOGO_ARCHIVE = "FrontEndShared"
 LOGO_LABEL = "LogoEditor/LogoComponent/*/"   # + component name: resolved to its Mascot/Prop/Shape text key
 LOGO_LABEL_ALIAS = {"Baloon": "Balloon"}      # component names whose text key is spelled differently
@@ -363,12 +379,63 @@ def load_mod(folder):
                 raise ModError(f"op {i} (crowd): 'stadium' must be Stadium01 .. Stadium23")
             if "remove" not in op and "seats" not in op:
                 raise ModError(f"op {i} (crowd): needs 'remove' (\"all\" or a region) and/or 'seats' (a seats file)")
+            for k, hi in (("capacity", 100000), ("cubes", 10000)):
+                v = op.get(k)
+                if v is not None and not (isinstance(v, int) and not isinstance(v, bool) and 0 < v <= hi):
+                    raise ModError(f"op {i} (crowd): '{k}' must be a whole number from 1 to {hi:,}")
             rg = op.get("remove", "all")
             if rg != "all" and not (isinstance(rg, dict) and rg and set(rg) <= {"angles", "r", "z"} and all(
                     isinstance(v, list) and len(v) == 2 and all(isinstance(x, (int, float)) for x in v) and v[0] < v[1]
                     for v in rg.values())):
                 raise ModError(f"op {i} (crowd): 'remove' must be \"all\" or {{\"angles\": [from, to], \"r\": [m, m], "
                                f"\"z\": [m, m]}}")
+        if op["op"] == "mesh_add":
+            import re
+            for k in ("template", "mesh"):
+                if not (isinstance(op[k], str) and re.fullmatch(r"[A-Za-z0-9_]+", op[k])):
+                    raise ModError(f"op {i} (mesh_add): '{k}' must be a mesh / shape name (letters, digits, _)")
+            a = str(op["asset"])
+            if not (a.endswith(".DAE") or a.endswith(".plv")):
+                raise ModError(f"op {i} (mesh_add): 'asset' must be a park .DAE, its _Physics.DAE or a level .plv")
+            if "albedo" in op and not (a.endswith(".plv") and isinstance(op["albedo"], str) and
+                                       op["albedo"].lower().endswith(".png")):
+                raise ModError(f"op {i} (mesh_add): 'albedo' (level .plv only) must be a texture asset path (.png)")
+        if op["op"] == "mesh_place":
+            import re
+            num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool)
+            a = str(op["asset"])
+            if not (a.endswith(".plv") or (a.endswith(".DAE") and "_Physics" not in a)):
+                raise ModError(f"op {i} (mesh_place): 'asset' must be a park .DAE or a level .plv")
+            for k in ("mesh", "source"):
+                if k in op and not (isinstance(op[k], str) and re.fullmatch(r"[A-Za-z0-9_]+", op[k])):
+                    raise ModError(f"op {i} (mesh_place): '{k}' must be a mesh name (letters, digits, _)")
+            if a.endswith(".plv") and ("source" in op or "restore" in op):
+                raise ModError(f"op {i} (mesh_place): 'source' / 'restore' are for the park .DAE (levels only move)")
+            if not isinstance(op.get("restore", True), bool):
+                raise ModError(f"op {i} (mesh_place): 'restore' must be true or false")
+            mv = op.get("move", [0, 0, 0])
+            if not (isinstance(mv, list) and len(mv) == 3 and all(num(x) and abs(x) < 5000 for x in mv)):
+                raise ModError(f"op {i} (mesh_place): 'move' must be [x, y, z] metres")
+            pv = op.get("pivot")
+            if pv is not None and not (isinstance(pv, list) and len(pv) == 2 and all(num(x) and abs(x) < 5000 for x in pv)):
+                raise ModError(f"op {i} (mesh_place): 'pivot' must be [x, y] metres")
+            if not (num(op.get("turn", 0)) and abs(op.get("turn", 0)) <= 360):
+                raise ModError(f"op {i} (mesh_place): 'turn' must be degrees (-360 to 360)")
+            if not (num(op.get("scale", 1)) and 0.1 <= op.get("scale", 1) <= 10):
+                raise ModError(f"op {i} (mesh_place): 'scale' must be 0.1 to 10")
+        if op["op"] == "camera":
+            import re
+            if not (isinstance(op["stadium"], str) and re.fullmatch(r"Stadium(0[1-9]|1\d|2[0-3])", op["stadium"])):
+                raise ModError(f"op {i} (camera): 'stadium' must be Stadium01 .. Stadium23")
+            if not (isinstance(op["camera"], str) and op["camera"].startswith("Camera_")):
+                raise ModError(f"op {i} (camera): 'camera' must be a camera name (e.g. Camera_Static08)")
+            v = [op.get(k) for k in ("offset", "to") if k in op]
+            if len(v) != 1 or not (isinstance(v[0], list) and len(v[0]) == 3 and all(
+                    isinstance(x, (int, float)) and not isinstance(x, bool) and abs(x) < 2000 for x in v[0])):
+                raise ModError(f"op {i} (camera): needs exactly one of 'offset' or 'to': [x, y, z] metres")
+            fd = op.get("fade")
+            if fd is not None and not (isinstance(fd, (int, float)) and not isinstance(fd, bool) and 0 < fd <= 1):
+                raise ModError(f"op {i} (camera): 'fade' must be a share of the clip, above 0 up to 1")
         if op["op"] in ("mesh", "mesh_hide") and "segment" in op:
             sg = op["segment"]
             if op["op"] == "mesh_hide":
@@ -403,6 +470,8 @@ def load_mod(folder):
                 raise ModError(f"op {i} ({op['op']}): 'max_edge' must be metres from 0 (off) to 100")
             if op.get("bake", "chart") not in ("chart", "vertex"):
                 raise ModError(f"op {i} ({op['op']}): 'bake' must be \"chart\" or \"vertex\"")
+            if op.get("gi_uv", "sample") not in ("sample", "flat") or (op["op"] != "mesh" and "gi_uv" in op):
+                raise ModError(f"op {i} ({op['op']}): 'gi_uv' (mesh op only) must be \"sample\" or \"flat\"")
             if "lightmap_uv" in op and (op["op"] != "mesh" or not str(op["lightmap_uv"]).lower().endswith(".obj")):
                 raise ModError(f"op {i} ({op['op']}): 'lightmap_uv' (mesh op only) must be an OBJ of the same mesh "
                                f"whose vt are its lightmap UVs")
@@ -534,6 +603,12 @@ def op_key(op):
         return ("archive", op["stadium"], "physics:" + op["shape"] + (json.dumps(op["cut"], sort_keys=True) if "cut" in op else ""))
     if op["op"] == "crowd":       # every crowd op runs (in load order): removes, then fills freed seats
         return ("archive", op["stadium"], "crowd:" + json.dumps(op, sort_keys=True))
+    if op["op"] == "mesh_add":
+        return ("archive", op["archive"], op["asset"] + "#add:" + op["mesh"])
+    if op["op"] == "mesh_place":  # one placement per mesh: a later mod's placement of the same mesh wins
+        return ("archive", op["archive"], op["asset"] + "#place:" + op["mesh"])
+    if op["op"] == "camera":      # one move per camera: a later mod's move of the same camera wins
+        return ("archive", op["stadium"], "camera:" + op["camera"])
     if op["op"] == "mesh_cut":
         return ("archive", op["archive"], op["asset"] + "#cut:" + op["mesh"] + json.dumps(op["region"], sort_keys=True))
     if op["op"] in ("mesh", "mesh_bounds", "lightmap", "mesh_hide"):
@@ -933,9 +1008,9 @@ class Manager:
             self.say(f"{mid}: {archive} home-run line within {S.profile_error_ft(r['R_after'], target):.1f} ft of "
                      f"profile_ft ({len(op['profile_ft'])} points; its straight panels within "
                      f"{r['hr_chord_err_ft']:.1f} ft)")
-        for a_, b_, hn, ho in r["walls"]:
-            self.say(f"{mid}: {archive} wall {a_:g}-{b_:g} deg raised from {ho * S.FEET:.0f} to {hn * S.FEET:.0f} ft "
-                     f"(home-run line lifted with it)")
+        for a_, b_, hn, ho, _ in r["walls"]:
+            self.say(f"{mid}: {archive} wall {a_:g}-{b_:g} deg {'raised' if hn > ho else 'lowered'} from "
+                     f"{ho * S.FEET:.0f} to {hn * S.FEET:.0f} ft (home-run line follows it)")
         if min(a.values()) < S.MIN_SAFE_FT:
             self.say(f"{mid}: note: under {S.MIN_SAFE_FT} ft the outfielders' compiled positions can end up behind "
                      f"the wall (knowledge-base/limits.md)")
@@ -993,11 +1068,60 @@ class Manager:
         cur = edits[o][1] if o in edits else bytes(blob[o:o + n])
         try:
             seats = CR.read_seats(os.path.join(d, op["seats"])) if "seats" in op else None
+            cap = op.get("capacity")
+            if cap:                                  # raise the seat count first (new slots start parked)
+                C0 = CR.Crowd(cur)
+                if cap > len(C0.pos):
+                    extra = cap - len(C0.pos)
+                    cur, g = CR.grow(cur, seats=extra, cubes=op.get("cubes", -(-extra // 20)))
+                    self.say(f"{mid}: {archive} crowd capacity {g['seats'][0]:,} -> {g['seats'][1]:,} seats, "
+                             f"{g['cubes'][0]} -> {g['cubes'][1]} light-cull cubes")
             new, rep = CR.edit(cur, remove=op.get("remove"), add=seats)
         except (ValueError, KeyError, OSError) as e:
             raise ModError(f"{mid}: crowd: {e}") from None
         self.say(f"{mid}: {archive} crowd: {rep['removed']} seats removed, {rep['added']} added -> {rep['after']} of "
                  f"{rep['seats']} in use ({rep['volumes_used']} light-cull cubes)")
+        return {o: (n, new)}
+
+    def _add_edit(self, op, mid, blob, where, edits):
+        """mesh_add: a new park mesh (.DAE), a level instance of it (.plv) or a new collision shape (_Physics.DAE),
+        copied from the template (smb4/clustergraph.py)."""
+        from . import clustergraph as CG
+        hit = where.get(op["asset"], [])
+        if len(hit) != 1:
+            raise ModError(f"{mid}: {op['asset']} found {len(hit)} times in {op['archive']}")
+        o, n = hit[0]
+        cur = edits[o][1] if o in edits else bytes(blob[o:o + n])
+        try:
+            if op["asset"].endswith(("_Physics.DAE", "_Physics_Duplicate.DAE")):   # list both: smb4 edits both
+                new, rep = CG.add_physics_shape(cur, op["template"], op["mesh"])
+            elif op["asset"].endswith(".plv"):
+                new, rep = CG.add_level_instance(cur, op["template"], op["mesh"], albedo=op.get("albedo"))
+            else:
+                new, rep = CG.add_mesh(cur, op["template"], op["mesh"])
+        except (KeyError, ValueError, NotImplementedError) as e:
+            raise ModError(f"{mid}: mesh_add {op['mesh']}: {e}") from None
+        self.say(f"{mid}: {op['archive']} added {op['mesh']} (copy of {op['template']}, {rep['objects']} objects), "
+                 f"cluster {len(cur):,} -> {len(new):,} bytes")
+        return {o: (n, new)}
+
+    def _camera_edit(self, op, mid, archive, blob, where, edits):
+        """camera: move one cinematic camera of StadiumNNExtras.agx (smb4/parkcams.py; same size)."""
+        from . import parkcams as PC
+        if op["stadium"] != archive:
+            raise ModError(f"{mid}: camera op for {op['stadium']} landed in {archive}")
+        hit = where.get(PC.asset_name(archive), [])
+        if len(hit) != 1:
+            raise ModError(f"{mid}: {PC.asset_name(archive)} found {len(hit)} times in {archive}")
+        o, n = hit[0]
+        cur = edits[o][1] if o in edits else bytes(blob[o:o + n])
+        try:
+            new, rep = PC.move(cur, op["camera"], offset=op.get("offset"), to=op.get("to"), fade=op.get("fade"))
+        except (KeyError, ValueError) as e:
+            raise ModError(f"{mid}: camera {op['camera']}: {e}") from None
+        self.say(f"{mid}: {archive} camera {op['camera']} moved by "
+                 f"({', '.join(f'{v:+.1f}' for v in rep['offset'])}) m in {rep['clips']} clips"
+                 + (f", fading out over {rep['fade']:.0%} of each clip" if rep.get('fade') else ""))
         return {o: (n, new)}
 
     def _mesh_edit(self, op, mid, d, blob, where, edits):
@@ -1020,6 +1144,21 @@ class Manager:
                      + ", ".join(f"segment {k} {g}/{n} triangles" for k, g, n in rep["segments"])
                      + f", cluster {rep['size'][0]:,} -> {rep['size'][1]:,} bytes")
             return {o: (n, new)}
+        if op["op"] == "mesh_place":
+            kw = dict(move=op.get("move", (0, 0, 0)), turn=op.get("turn", 0.0), pivot=op.get("pivot"),
+                      scale=op.get("scale", 1.0))
+            try:
+                if op["asset"].endswith(".plv"):
+                    new, rep = SV.place_level_mesh(cur, op["mesh"], **kw)
+                    rep = dict(t=rep[0]["t"], restored=[])
+                else:
+                    new, rep = SV.place_mesh(cur, op["mesh"], restore_from=bytes(blob[o:o + n])
+                                             if op.get("restore", True) else None, source=op.get("source"), **kw)
+            except (KeyError, ValueError) as e:
+                raise ModError(f"{mid}: mesh_place {op['mesh']}: {e}") from None
+            self.say(f"{mid}: {op['archive']} placed {op['mesh']}: {rep['t'][0]} -> {rep['t'][1]}"
+                     + (f", original shape back ({sum(r[2] for r in rep['restored'])} triangles)" if rep['restored'] else ""))
+            return {o: (n, new)}
         if op["op"] == "mesh_hide":
             sg = op.get("segment")
             try:
@@ -1038,11 +1177,12 @@ class Manager:
                 new, rep = SV.replace_mesh(cur, op["mesh"], geo, same_size=op.get("same_size", False),
                                            grow_bounds=op.get("grow_bounds", False), max_edge=op.get("max_edge"),
                                            bake=op.get("bake", "chart"), segment=op.get("segment"),
-                                           bake_from=bytes(blob[o:o + n]) if o in edits else None)
+                                           bake_from=bytes(blob[o:o + n]) if o in edits else None,
+                                           gi_uv=op.get("gi_uv", "sample"))
         except (KeyError, ValueError, OSError) as e:
             raise ModError(f"{mid}: {op['op']} {op['mesh']}: {e}") from None
         if op["op"] == "mesh_bounds":
-            if len(new) != n:
+            if len(new) != len(cur):                # (cur may already be larger: mesh_add)
                 raise ModError(f"{mid}: mesh_bounds changed the size of {op['asset']}")
             self.say(f"{mid}: {op['archive']} culling box of {op['mesh']} ({len(rep)} instance(s)): "
                      + "; ".join(f"{r['old']} -> {r['new']}" for r in rep))
@@ -1109,6 +1249,7 @@ class Manager:
         for o, ln, nm in mtarchive.clusters(bytes(blob)):
             where.setdefault(nm, []).append((o, ln))
         edits, logo_ops, logo_dirs, comp_ops, mesh_ops, phys_ops, crowd_ops = {}, [], [], [], [], [], []
+        add_ops, cam_ops = [], []
         for k, mid, op, d in items:
             if op["op"] == "logo":
                 logo_ops.append(op); logo_dirs.append(d)
@@ -1125,7 +1266,13 @@ class Manager:
             if op["op"] == "crowd":
                 crowd_ops.append((mid, op, d))
                 continue
-            if op["op"] in ("mesh", "mesh_bounds", "lightmap", "mesh_hide", "mesh_cut"):
+            if op["op"] == "mesh_add":
+                add_ops.append((mid, op, d))
+                continue
+            if op["op"] == "camera":
+                cam_ops.append((mid, op, d))
+                continue
+            if op["op"] in ("mesh", "mesh_bounds", "lightmap", "mesh_hide", "mesh_cut", "mesh_place"):
                 mesh_ops.append((mid, op, d))
                 continue
             asset = logo_slot_asset(op["slot"]) if op["op"] == "logo_slot" else op["asset"]
@@ -1142,12 +1289,16 @@ class Manager:
                 t = phyretex.parse(bytes(blob[o : o + n]))
                 px = self._pixels(t, self._tex_source(t, op, d, mid), mid)
                 edits[o + n - len(px)] = (len(px), px)
+        for mid, op, d in add_ops:         # new meshes / instances / shapes first: later ops may reshape them
+            edits.update(self._add_edit(op, mid, blob, where, edits))
         for mid, op, d in phys_ops:        # after fence edits: they may touch the same physics clusters
             edits.update(self._physics_shape_edit(op, mid, d, archive, blob, where, edits))
         for mid, op, d in mesh_ops:        # after fence edits: they may touch the same visual cluster
             edits.update(self._mesh_edit(op, mid, d, blob, where, edits))
         for mid, op, d in crowd_ops:       # in load order: a later mod fills the seats an earlier one removed
             edits.update(self._crowd_edit(op, mid, d, archive, blob, where, edits))
+        for mid, op, d in cam_ops:
+            edits.update(self._camera_edit(op, mid, archive, blob, where, edits))
         if comp_ops:
             if logo_ops:
                 raise ModError(f"{comp_ops[0][0]}: logo_component and the research-only logo op can't be applied together")

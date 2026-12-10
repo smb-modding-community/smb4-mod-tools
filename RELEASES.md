@@ -1,5 +1,20 @@
 # Release notes
 
+## 1.6.0 (2026-12-09, pre-release: still being tested): building whole parks
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows). Marked as a pre-release while it is tested.
+
+- **New mod steps for park building** (details in `mod-manager/mod_json_reference.md`):
+  - `crowd`: remove the park's fans and seat your own (optionally more seats with `"capacity"`).
+  - `mesh_hide` / `mesh_cut`: hide a park piece, or cut part of a big one away.
+  - `physics_shape`: replace, cut or remove a collision shape (walls, stands).
+  - `mesh_add`: a brand-new park piece, with its own paint in the day, evening and night versions.
+  - `camera`: move a cutaway or intro camera (`"fade"`: a fly-in still lands where it did).
+  - `mesh`: new `"gi_uv": "flat"` setting for long new shapes (no colour streaks).
+  - `mesh_place` (new, not yet checked in game): bring back a piece an earlier mod removed and move or turn it, so a
+    park's own buildings can be rearranged.
+- Mods using these steps need **mod manager 1.6.0 or newer**; older versions refuse them with "unknown op".
+  Mods made for 1.5.x still work; the mod list stays in `%USERPROFILE%\SMB4 Mod Manager\state`.
+
 ## 1.5.0 (2026-12-02): new shapes in parks, with their own lighting
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 

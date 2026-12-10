@@ -195,6 +195,9 @@ def _lightmap_copy_share(mm, op, folder, cache):
             a = a[..., 0]
         if a.shape != g.shape:
             continue
+        if float(a.std()) <= 0.01 * max(float(np.abs(a).mean()), 1e-6):
+            out[k] = 0.0                     # one plain value everywhere (own flat lighting): no detail copied
+            continue
         lit = g > 0.02 * max(float(g.max()), 1e-9)
         out[k] = float((np.abs(a - g)[lit] <= 0.02 * np.maximum(g[lit], 1e-3) + 1 / 255).mean()) if lit.any() else 0.0
     return out

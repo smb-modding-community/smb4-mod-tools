@@ -34,7 +34,7 @@ python -I tools/smb4assets.py export "Bat_Wood_ALB" my_export\       # originals
 | 6 | prefetched streamed sounds | start stored in the bank; `stream` refuses them |
 | 5,845 | meshes / scenes (`.DAE`) | models: needs a mesh writer (player parts decoded read-only, `smb4/charmesh.py`) |
 | 17,429 + 69 | font glyph pages / fonts | SDF pages generated per glyph set |
-| 580 | textures in BC6 (HDR emissive), DXT1_SRGB, DXT5 or odd sizes | encoder doesn't write these (0.7% of textures, mostly park lights/signs) |
+| 580 | textures in BC6 (HDR emissive), DXT1_SRGB or odd sizes | encoder doesn't write these (0.7% of textures, mostly park lights/signs); DXT5/BC3 written since 2026-12-04 (`phyretex.bc3_encode`, field GrassBlend) |
 | 483 | `.dds` (sky cubes, LUTs) | |
 | 853 + 76 + 9 | level parts / levels / components | per time/weather lighting and placement |
 | 72 | park physics | only the fence part is editable (`fence`) |

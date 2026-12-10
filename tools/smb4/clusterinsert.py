@@ -32,10 +32,22 @@ TABLES = W.TABLES
 
 
 def object_size(d, li):
+    """Packed bytes per object of list li. A list whose objects area is padded to an even length (one zero byte
+    after an odd total: PAssetReference / PString / PEmissiveMaterialOverride lists, whose array areas hold
+    NUL strings that must start even) still has a fixed size (2026-12-04, all 64 lab clusters)."""
     l = d.lists[li]
-    if l.count == 0 or len(l.objects) % l.count:
-        raise ValueError(f'list {li}: {len(l.objects)} object bytes for {l.count} objects (not fixed-size)')
-    return len(l.objects) // l.count
+    n, z = l.count, len(l.objects)
+    if n and z % n == 0:
+        return z // n
+    if n and z % n == 1 and (z - 1) % 2 == 1 and l.objects[-1] == 0:
+        return (z - 1) // n
+    raise ValueError(f'list {li}: {z} object bytes for {n} objects (not fixed-size)')
+
+
+def _even_objects(d, li):
+    """True if list li keeps its objects area even (padded) - see object_size."""
+    l = d.lists[li]
+    return len(l.objects) % 2 == 0 and any(f['count'] == 0 for f in d.fixups['array'][li])
 
 
 def _key(k, f):
@@ -106,6 +118,8 @@ def insert_object(d: W.Decoded, li, template, at=None, dup_arrays=True):
     if not (0 <= template < n and 0 <= at <= n):
         raise IndexError(f'list {li}: template {template} / at {at} outside 0..{n}')
     size = object_size(d, li)
+    even = _even_objects(d, li)
+    del l.objects[n * size:]                                  # drop the even-padding byte, if any
     tbytes = bytes(l.objects[template * size:(template + 1) * size])
     tfix = {k: [dict(f) for f in d.fixups[k][li] if f['object'] == template] for k in TABLES}
 
@@ -120,6 +134,8 @@ def insert_object(d: W.Decoded, li, template, at=None, dup_arrays=True):
                 if f['user'] is None and f['list'] == li and f['target'] >= at:
                     f['target'] += 1
     l.objects[at * size:at * size] = tbytes
+    if even and len(l.objects) % 2:
+        l.objects += b'\0'
     l.header[1] = n + 1
 
     for k in TABLES:
