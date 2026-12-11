@@ -1,4 +1,4 @@
-SMB4 hex colour box 1.0.0 (unofficial, OFFLINE ONLY)
+SMB4 hex colour box 1.0.1 (unofficial, OFFLINE ONLY)
 =====================================================
 
 Gives Super Mega Baseball 4's team colour picker an exact hex colour, like #1E5AA8.
@@ -15,6 +15,8 @@ USE
   4. Reopen the palette to check the colour, then BACK > YES to save the team.
   The game stores colours in 8-bit linear light, so very dark shades can come out 1-3 steps off
   (#1E5AA8 shows as #1C5AA8). Saved colours stay without the add-on.
+  "Too common to change safely": a very bright colour (like pure orange) is already used in many
+  places in the game's memory. Keep the box open, pick a slightly different shade, press Enter.
 
 REMOVE (before ANY online or ranked play)
   Close the game, delete version.dll and the smb4hexbox folder next to the exe.

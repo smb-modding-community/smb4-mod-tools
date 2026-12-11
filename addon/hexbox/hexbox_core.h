@@ -216,6 +216,12 @@ static int hex_apply(const char *text) {
             if (!hex_grey(g_hc[set[i]].u32)) { good = set[i]; ngood++; }
         how = 2;
     }
+    /* H10 in game: a very bright pick (0xFFFF3C00) already had 59 copies: above the band, so never "the pick". If a
+     * non-grey value above the band is new since the last look, that is the player's pick: say so. */
+    int common = -1;
+    for (int j = 0; j < g_nhc; j++)
+        if (g_hc[j].copies > HEX_MAXCOPIES && g_hassnap && !hex_in_snap(g_hc[j].u32) && !hex_grey(g_hc[j].u32))
+            common = j;
     logf_("HEX in band %d, new since last look %d (%s), chosen %s", nb, nf, g_hassnap ? "have a look" : "no look yet",
           ngood == 1 ? (how == 1 ? "the new one" : how == 2 ? "the only non-grey" : "the only one") : "none");
     hex_take_snap();
@@ -228,9 +234,15 @@ static int hex_apply(const char *text) {
     } else if (!ngood && !nb && maxc > HEX_MAXCOPIES) {
         snprintf(g_hexmsg, sizeof g_hexmsg, "Refused: the picked value is in memory %d times (too common to be only "
                  "the pick). Pick a slightly different colour and try again.", maxc);
+    } else if (!ngood && common >= 0) {
+        snprintf(g_hexmsg, sizeof g_hexmsg, "Your pick (#%06lX) is in game memory %d times: too common to change "
+                 "safely. Keep this box open, pick a slightly different shade, then press Enter.",
+                 hc_display(g_hc[common].u32), g_hc[common].copies);
     } else if (!ngood) {
-        snprintf(g_hexmsg, sizeof g_hexmsg, "No fresh pick found. Keep this box open, click a colour in PICK A COLOR "
-                 "(it closes), then press Enter. Already replaced? Then just reopen the palette and save.");
+        snprintf(g_hexmsg, sizeof g_hexmsg, "No pick found that is safe to change. Keep this box open, click a colour "
+                 "in PICK A COLOR (it closes), then press Enter. A very bright colour (like pure orange) can be too "
+                 "common in game memory: then pick a slightly different shade. Already replaced? Reopen the palette "
+                 "and save.");
     } else if (target == g_hc[good].u32) {
         snprintf(g_hexmsg, sizeof g_hexmsg, "The pick already is #%06lX. Nothing to do.", shows);
         ret = 0;
@@ -308,7 +320,7 @@ static DWORD WINAPI hex_ui(LPVOID arg) {
     wc.lpszClassName = HEX_CLASS;
     if (!RegisterClassW(&wc)) { logf_("HEX box: RegisterClass failed %lu", GetLastError()); return 0; }
     HWND h = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_CONTROLPARENT, HEX_CLASS,
-                             L"SMB4 hex colour (offline add-on)", WS_POPUP | WS_CAPTION | WS_SYSMENU, 40, 40, 440, 160,
+                             L"SMB4 hex colour (offline add-on)", WS_POPUP | WS_CAPTION | WS_SYSMENU, 40, 40, 440, 190,
                              NULL, NULL, inst, NULL);
     if (!h) { logf_("HEX box: CreateWindow failed %lu", GetLastError()); return 0; }
     HFONT font = (HFONT)GetStockObject(DEFAULT_GUI_FONT);
@@ -319,7 +331,7 @@ static DWORD WINAPI hex_ui(LPVOID arg) {
                                80, 24, h, (HMENU)(INT_PTR)IDOK, inst, NULL);
     g_hexstatus = CreateWindowExW(0, L"STATIC", L"1. Middle-click a swatch, click any colour in PICK A COLOR.\n"
                                   L"2. Type the hex here, press Enter.  3. Reopen the palette, BACK > YES.",
-                                  WS_CHILD | WS_VISIBLE, 10, 44, 410, 70, h, (HMENU)(INT_PTR)ID_HEXSTATUS, inst, NULL);
+                                  WS_CHILD | WS_VISIBLE, 10, 44, 410, 100, h, (HMENU)(INT_PTR)ID_HEXSTATUS, inst, NULL);
     HWND kids[] = {lab, g_hexedit, btn, g_hexstatus};
     for (int i = 0; i < 4; i++) SendMessageW(kids[i], WM_SETFONT, (WPARAM)font, TRUE);
     g_hexwnd = h;

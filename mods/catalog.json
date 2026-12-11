@@ -45,14 +45,14 @@
    "kind": "addon",
    "source": "addon/hexbox",
    "name": "Hex colour box (offline add-on)",
-   "version": "1.0.0",
+   "version": "1.0.1",
    "author": "SMB4 mod tools",
    "needs": "none (not a mod-manager mod)",
    "page": "tutorials/hex_colours.md",
    "description": "Type an exact hex colour (#1E5AA8) for a team colour in game. A small add-on next to the game exe: offline only, remove it before online play.",
-   "sha256": "b448054733b36de0c4b922d731873c76750cca5ede31db8dbd8aa6c58cf278f0",
-   "size": 44688,
-   "url": "https://github.com/smb-modding-community/smb4-mod-tools/releases/download/mods/hexbox-1.0.0.zip"
+   "sha256": "98aefb33b2bd98f654ad2e25681a8773f4a52eff600c99c5699cc457e0c7ad81",
+   "size": 45219,
+   "url": "https://github.com/smb-modding-community/smb4-mod-tools/releases/download/mods/hexbox-1.0.1.zip"
   }
  ]
 }

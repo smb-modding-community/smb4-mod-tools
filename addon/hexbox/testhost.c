@@ -87,6 +87,16 @@ static void hexbox(const wchar_t *dir) {
     for (int i = 0; i < 18; i++) grey += u[(0x6000 + i * 0x40) / 4] == 0xFF7F7F7F;
     for (int i = 0; i < 9; i++) grey += u[(0x7000 + i * 0x40) / 4] == 0xFF111111;
     printf("greypick %d greys %d\n", g4, grey);
+
+    /* H10 in game: a very bright pick that the game already holds 59 times (above the band) -> refused, named */
+    widget(m + 0x100, 1.0f, 0.2357f, 0.0f);   /* Chosen Color = 0xFFFF3C00 */
+    for (int i = 0; i < 59; i++) u[(0x9000 + i * 0x40) / 4] = 0xFFFF3C00;
+    SetWindowTextA(ed, "#C8102E");
+    SendMessageW(hw, WM_COMMAND, IDOK, 0);
+    status(st, "status5");
+    int c5 = 0;
+    for (int i = 0; i < 59; i++) c5 += u[(0x9000 + i * 0x40) / 4] == 0xFFFF3C00;
+    printf("common %d\n", c5);
 }
 
 int main(void) {

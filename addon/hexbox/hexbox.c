@@ -20,7 +20,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define HEXBOX_VERSION "1.0.0"
+#define HEXBOX_VERSION "1.0.1"
 
 /* ---------------------------------------------------------------- proxy */
 #define VERSION_FUNCS(X) \

@@ -1885,13 +1885,16 @@ def hexbox_addon_offline():
         assert re.search(r'^status2 Replaced 10 of 10 copies of the pick \(#AB5CF2\) with #1E5AA8 '
                          r'\(the game shows #1C5AA8\)', out, re.M), out
         assert 'hexcopies 10 swatch 5 unaligned 1' in out, out
-        assert re.search(r'^status3 No fresh pick found', out, re.M), out
+        assert re.search(r'^status3 No pick found that is safe to change', out, re.M), out
         g = hexcolour.display(0xFF4C4C4C)
         assert re.search(rf'^status4 Replaced 7 of 7 copies of the pick \(#{g:06X}\) with #C8102E '
                          r'\(the game shows #C80D2E\)', out, re.M), out
         assert 'greypick 7 greys 27' in out, out
+        # H10: a fresh pick above the band (bright orange, 59 copies) is refused with the reason, nothing written
+        assert re.search(r'^status5 Your pick \(#[0-9A-F]{6}\) is in game memory 59 times: too common', out, re.M), out
+        assert 'common 59' in out, out
         log = open(os.path.join(home, 'hexbox.txt'), encoding='utf-8').read()
-        assert 'hex colour box 1.0.0 loaded (offline only); real version.dll ok' in log, log
+        assert 'hex colour box 1.0.1 loaded (offline only); real version.dll ok' in log, log
         assert 'chosen the only non-grey' in log and 'chosen the new one' in log and 'HEX look (box shown)' in log, log
         assert 'HEX box ready; hotkey Ctrl+Shift+H' in log and 'game closed' in log, log
         # the source holds no exe-derived numbers and hooks nothing
