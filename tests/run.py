@@ -2088,6 +2088,7 @@ def cut_skinned_prefab_car():
     # mesh_cut of the whole mesh leaves one degenerate triangle and keeps every vertex block.
     import mtarchive
     from smb4 import stadiumvis as SV
+    need_game()
     b = bytes(mtarchive.inflate_archive('Stadium05'))
     c = [b[o:o + n] for o, n, nm in mtarchive.clusters(b) if nm.endswith('prefabs/Stadium05_Car001.DAE')][0]
     out, rep = SV.cut_mesh(c, 'XREF_Custom_Car001', {'z': [-10000, 10000]})

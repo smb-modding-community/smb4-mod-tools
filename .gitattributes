@@ -1,0 +1,8 @@
+# Same bytes in every checkout (Windows included): mod zips and their checksums in mods/catalog.json depend on it.
+* text=auto eol=lf
+*.png binary
+*.wav binary
+*.ico binary
+*.zip binary
+*.exe binary
+*.dll binary
