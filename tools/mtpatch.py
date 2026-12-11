@@ -7,7 +7,7 @@ their new MD5 and writes a new index. Untouched chunks are reused byte for byte.
 
 Usage (run with `python -I`):
   mtpatch.py build <Archive> <out_dir> <assetPath=replacement.stream> [...]
-     e.g. assets/characters/baseball/Props/maps/Bat_Wood_ALB.png=mods/aluminum-bat/v1/Bat_Wood_ALB.stream
+     e.g. assets/characters/baseball/Props/maps/Bat_Wood_ALB.png=mods/legacy/aluminum-bat/v1/Bat_Wood_ALB.stream
   -> out_dir/<Archive>.mt.index + the new chunk files (copy them into D3D12/assets to install).
 """
 import base64

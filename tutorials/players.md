@@ -29,7 +29,10 @@ game's folder (usually `C:\Program Files (x86)\Steam\steamapps\common\Super Mega
 
 ## 2. Add a mod
 
-Mods come as a **`.zip` file**. You don't need to unzip it.
+**Released mods (1.7.0+):** click **Get mods...**, pick a mod, click **Get**. The manager downloads it, checks it and
+adds it to your list (turned off). The same list is on the repo's [mods page](../mods/README.md).
+
+Mods from somewhere else come as a **`.zip` file**. You don't need to unzip it.
 
 1. Click **Add mod (.zip)...** and pick the file. (Already unzipped? Use **Add mod folder...** and pick the folder
    with `mod.json` in it.)

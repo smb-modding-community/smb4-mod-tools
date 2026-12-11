@@ -155,7 +155,7 @@ def modmgr_compose_install_restore():
     if not os.path.exists(os.path.join(ROOT, 'mods/packages/aluminum-bat/textures/Bat_Wood_ALB.png')):
         raise Skip('aluminum-bat package not present (its art starts from game files: not in the public copy)')
     A = os.path.join(smb4.GAME, 'D3D12', 'assets')
-    pack = lab('mods/aluminum-bat-pack')
+    pack = lab('mods/legacy/aluminum-bat-pack')
     rows = [l.split(',') for l in open(os.path.join(pack, 'files.csv')).read().split('\n')[1:] if l]
     tmp = tempfile.mkdtemp(prefix='smb4mm_test_')
     try:
@@ -1796,6 +1796,111 @@ def mod_manager_polish_offline():
 
 
 
+# ---- released-mods catalog + smb4mm get (H8, 2026-12-11) ----
+@test
+def mods_catalog_and_get_offline():
+    # mods/catalog.json: every entry valid + shareable; zips are reproducible; `smb4mm catalog` / `get` download from a
+    # (local) catalog, verify size + sha256 + the package check, add to the library; a tampered zip and a non-https
+    # url are refused, nothing added.
+    import subprocess, tempfile, shutil, json as _j, hashlib
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import modcatalog
+    assert modcatalog.check(quiet=True) == [], modcatalog.check(quiet=True)
+    cat = modcatalog.read()
+    assert {'short-porch', 'bat-stripes', 'logo-xbl', 'hexbox'} <= {e['id'] for e in cat['mods']}
+    d = tempfile.mkdtemp(prefix='smb4_catalog_')
+    try:
+        mods = [e for e in cat['mods'] if e['kind'] == 'mod']
+        for e in mods:
+            z1, z2 = os.path.join(d, 'a.zip'), os.path.join(d, e['id'] + '.zip')
+            files = modcatalog.folder_files(os.path.join(ROOT, e['source']))
+            modcatalog.zip_files(z1, files); modcatalog.zip_files(z2, files)
+            data = open(z2, 'rb').read()
+            assert data == open(z1, 'rb').read(), 'zip not reproducible'
+            if e.get('sha256'):   # the committed catalog matches what build makes
+                assert hashlib.sha256(data).hexdigest() == e['sha256'], e['id']
+            e.update(url=e['id'] + '.zip', sha256=hashlib.sha256(data).hexdigest(), size=len(data))
+        local = os.path.join(d, 'catalog.json')
+        _j.dump({'mods': mods + [e for e in cat['mods'] if e['kind'] == 'addon']}, open(local, 'w'))
+        home = os.path.join(d, 'home')
+        mm = [sys.executable, '-I', os.path.join(ROOT, 'tools', 'smb4mm.py'), '--home', home, '--assets',
+              os.path.join(d, 'nogame')]
+        env = dict(os.environ, SMB4MM_CATALOG=local)
+        run = lambda *a: subprocess.run(mm + list(a), capture_output=True, text=True, env=env)
+        r = run('catalog')
+        assert r.returncode == 0 and 'short-porch' in r.stdout and 'add-on, installed by hand' in r.stdout, r.stdout + r.stderr
+        r = run('get', 'short-porch', 'logo-xbl')
+        assert r.returncode == 0 and 'added short-porch 1.0.0' in r.stdout and 'added logo-xbl' in r.stdout, r.stdout + r.stderr
+        assert '[have]' in run('catalog').stdout
+        r = run('get', 'hexbox')
+        assert r.returncode == 1 and 'not a mod-manager mod' in r.stderr, r.stdout + r.stderr
+        # tampered zip: one byte changed -> refused, not added
+        z = os.path.join(d, 'bat-stripes.zip')
+        b = bytearray(open(z, 'rb').read()); b[-30] ^= 1; open(z, 'wb').write(bytes(b))
+        r = run('get', 'bat-stripes')
+        assert r.returncode == 1 and 'sha256 does not match' in r.stderr, r.stdout + r.stderr
+        assert not os.path.exists(os.path.join(home, 'mods', 'bat-stripes'))
+        from smb4 import catalog
+        try:
+            catalog.load('http://example.invalid/catalog.json'); assert False
+        except catalog.CatalogError as e:
+            assert 'only https' in str(e)
+        assert catalog.state_of({'id': 'x', 'version': '1.10.0'}, {'x': {'version': '1.9.2'}}) == 'update'
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+# ---- public hex colour box add-on (H8, 2026-12-11) ----
+@test
+def hexbox_addon_offline():
+    # addon/hexbox: the hex box alone as a proxy version.dll (no hooks, nothing from the exe). A dummy host imports
+    # version.dll like the game, plants a picker widget + copies + decoys, drives the box; same checks as H6.
+    import subprocess, tempfile, shutil, re
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import hexbox
+    from smb4 import hexcolour
+    try:
+        zig = hexbox.find_zig()
+    except SystemExit:
+        raise Skip('zig not installed (winget install zig.zig)')
+    tmp = tempfile.mkdtemp(prefix='hexbox_test_')
+    try:
+        b, home = os.path.join(tmp, 'bin'), os.path.join(tmp, 'home')
+        os.makedirs(b); os.makedirs(home)
+        for cmd in (hexbox.build_cmd(zig, os.path.join(b, 'version.dll')),
+                    [zig, 'cc', '-target', 'x86_64-windows-gnu', '-O1', '-o', os.path.join(b, 'testhost.exe'),
+                     os.path.join(hexbox.SRC, 'testhost.c'), '-lversion', '-luser32']):
+            r = subprocess.run(cmd, capture_output=True, text=True)
+            assert r.returncode == 0, r.stderr
+        r = subprocess.run([os.path.join(b, 'testhost.exe')], cwd=b, capture_output=True, text=True,
+                           env=dict(os.environ, SMB4HEXBOX_DIR=home), timeout=60)
+        out = r.stdout
+        assert int(re.search(r'versize (\d+)', out).group(1)) > 0 and 'done' in out, out
+        assert [int(x) for x in re.search(r'^lin (.*)$', out, re.M).group(1).split()] == [
+            hexcolour.linear(c) for c in range(256)], out
+        assert [int(x) for x in re.search(r'^shown (.*)$', out, re.M).group(1).split()] == [
+            hexcolour.shown(c) for c in range(256)], out
+        assert hexcolour.stored(hexcolour.parse('#1E5AA8')) == 0xFF031A64   # H5, in game
+        assert 'hexbox found' in out and 'hexvisible 1 0' in out, out
+        assert re.search(r'^status1 Type a colour', out, re.M), out
+        assert re.search(r'^status2 Replaced 10 of 10 copies of the pick \(#AB5CF2\) with #1E5AA8 '
+                         r'\(the game shows #1C5AA8\)', out, re.M), out
+        assert 'hexcopies 10 swatch 5 unaligned 1' in out, out
+        assert re.search(r'^status3 No fresh pick found', out, re.M), out
+        g = hexcolour.display(0xFF4C4C4C)
+        assert re.search(rf'^status4 Replaced 7 of 7 copies of the pick \(#{g:06X}\) with #C8102E '
+                         r'\(the game shows #C80D2E\)', out, re.M), out
+        assert 'greypick 7 greys 27' in out, out
+        log = open(os.path.join(home, 'hexbox.txt'), encoding='utf-8').read()
+        assert 'hex colour box 1.0.0 loaded (offline only); real version.dll ok' in log, log
+        assert 'chosen the only non-grey' in log and 'chosen the new one' in log and 'HEX look (box shown)' in log, log
+        assert 'HEX box ready; hotkey Ctrl+Shift+H' in log and 'game closed' in log, log
+        # the source holds no exe-derived numbers and hooks nothing
+        src = open(os.path.join(hexbox.SRC, 'hexbox.c'), encoding='utf-8').read() + open(
+            os.path.join(hexbox.SRC, 'hexbox_core.h'), encoding='utf-8').read()
+        assert 'swap_slot' not in src and 'classes.txt' not in src and 'rva' not in src.lower(), 'private parts in hexbox'
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
 # ---- Fenway rebuild feasibility (2026-12-04) ----
 def _need_gen(f):
     """The private Fenway generators are not in the public copy: skip their tests there."""
@@ -2286,6 +2391,52 @@ def mesh_place_restore_and_move():
     P2, T2 = V2.world(V2.find_mesh('T_City05b'))
     assert len(T2) == len(T0) and np.abs(P2 - (P0 + [0, 400, -10])).max() < 1e-2
     assert len(V2.world(V2.find_mesh('Buildings_05'))[1]) == 1      # the template stays cut
+
+@test
+def park_reference_export():
+    """tools/stadiumexport.py: Lafayette Corner exports whole (every level instance, textures, collision, sheet)."""
+    import tempfile
+    from smb4 import parkexport as PE
+    try:
+        import mtarchive
+        if not mtarchive.chunk_files('Stadium13A'):
+            raise Skip('no game install')
+    except ImportError:
+        raise Skip('no game install')
+    with tempfile.TemporaryDirectory() as d:
+        rep = PE.export_park(13, d, max_tex=64)
+        assert rep['instances'] == 249 and not rep['skipped'] and rep['vertices'] == 832743, rep
+        assert rep['visual_files'] == ['visual.obj']
+        assert rep['send_back'] == {'edit': 231, 'move': 0, 'reference': 18}, rep['send_back']
+        assert rep['textures'] == 69 and rep['collision_shapes'] == 87
+        assert all(os.path.getsize(os.path.join(d, f)) > 0 for f in ('visual.obj', 'visual.mtl', 'collision.obj'))
+        assert '| Centre field | 391 |' in open(os.path.join(d, 'dimensions.md'), encoding='utf-8').read()
+
+@test
+def polo_layout():
+    # Polo Grounds round 1 (2026-12-10): real lines 279/258, CF 483; own trigger behind the wall, low edge 0.3 m
+    # (panels up to 4.5 m behind the bathtub wall); poles centred in the wall at the line ends.
+    import json, math
+    lay = json.load(open(lab_pkg('lab/parks/polo/layout.json')))
+    f = dict((a, d) for a, d in lay['fence_ft'])
+    assert f[0] == 279.0 and f[90] == 258.0 and abs(f[45] - 483) < 1, (f[0], f[45], f[90])
+    assert [w['height_ft'] for w in lay['wall_segments']] == [13, 6, 20, 6, 13]
+    # review 2026-12-10: steps must sit on whole degrees, or the 0.5 deg visible ring and the 1 deg collision ring
+    # step in different places (a 1.2 m slice of the 20 ft runway wall was only 6 ft high in the collision)
+    assert all(float(w[k]).is_integer() for w in lay['wall_segments'] for k in ('from', 'to')), lay['wall_segments']
+    rd = lambda n: [tuple(map(float, l.split()[1:4])) for l in open(lab_pkg('mods/packages/lab-polo-walls/geo/' + n))
+                    if l.startswith('v ')]
+    hr = rd('homerun.obj')                       # v x z -y: game (x, -file z) on the ground plane
+    assert len(hr) <= 28 and min(v[1] for v in hr) == 0.3
+    for x, z, my in hr[::2]:
+        g = math.degrees(math.atan2(-my, x))     # game angle, 0 = RF line
+        assert math.hypot(x, my) / 0.3048 > f[round(90 - g)] - 0.5, (g, math.hypot(x, my) / 0.3048)
+    for n, line in (('rfpole.obj', 258.0), ('lfpole.obj', 279.0)):
+        v = rd(n)
+        cx, cy = sum(p[0] for p in v) / 8, sum(-p[2] for p in v) / 8
+        assert abs(math.hypot(cx, cy) / 0.3048 - line - 0.98) < 0.1, (n, math.hypot(cx, cy) / 0.3048)
+    mods = [json.load(open(lab_pkg(f'mods/packages/{k}/mod.json'))) for k in ('lab-polo-field', 'lab-polo-walls')]
+    assert [m['id'] for m in mods] == ['lab-polo-field', 'lab-polo-walls']
 
 if __name__ == '__main__':
     pat = sys.argv[1] if len(sys.argv) > 1 else ''

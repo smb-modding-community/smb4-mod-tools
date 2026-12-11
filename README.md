@@ -4,19 +4,24 @@ Make and install mods for **Super Mega Baseball 4** (Steam, Windows): textures, 
 fences and your own logos in the logo editor. Unofficial and **offline only**. No game files are included: every
 tool works on your own installed copy, and mods never contain the game's files. Read [NOTICE.md](NOTICE.md) first.
 
-**Quick start (players):** download `SMB4ModManager.exe` from **Releases**, add a mod's `.zip`, turn it on, click
-Apply, play offline, and click Restore before you go online.
+**Quick start (players):** download `SMB4ModManager.exe` from **Releases**, click **Get mods...** (or add a mod's
+`.zip`), turn it on, click Apply, play offline, and click Restore before you go online.
+
+**[Get mods: every released mod, with one-click install →](mods/)**   ·   **[Exact team colours (hex colour box) →](tutorials/hex_colours.md)**
 
 ## Sections
 
 | Folder | For | What's in it |
 |---|---|---|
 | [mod-manager/](mod-manager/) | everyone | The mod loader (window app + command line) and the SMB4 Logo Tool: download, install, every mod step |
-| [mods/](mods/) | mod makers | A starter template and three small working example mods |
+| [mods/](mods/) | everyone | **Released mods** (the list the mod manager's *Get mods...* reads), community mods, a starter template and examples |
 | [tutorials/](tutorials/) | people | Step by step: install mods, make your first mod, find what to change, set up |
 | [knowledge-base/](knowledge-base/) | modders and Claude agents | How the game's files work, what can't be modded, EA's terms; agent skill in [`.claude/`](.claude/) |
 
-The code is in `tools/` (Python 3.13; `tools/smb4/` is the format library) and `tests/run.py` checks it.
+The code is in `tools/` (Python 3.13; `tools/smb4/` is the format library) and `tests/run.py` checks it. The hex colour
+box add-on is in `addon/hexbox/` (C).
+
+**Contributing** (code, docs or your own mods): [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Make mods with Claude Code
 

@@ -13,7 +13,7 @@ originals back with one click.
 
 | Program | What it does |
 |---|---|
-| `SMB4ModManager.exe` / `tools/smb4mm_gui.py` | Window: add a mod folder or `.zip`, turn it on, *Apply changes*, *Restore originals*. `--restore` puts the originals back without a window. |
+| `SMB4ModManager.exe` / `tools/smb4mm_gui.py` | Window: **Get mods...** (released mods, one click), or add a mod folder or `.zip`, turn it on, *Apply changes*, *Restore originals*. `--restore` puts the originals back without a window. |
 | `tools/smb4mm.py` | Command line: `add`, `enable`, `disable`, `apply`, `restore`, `status`, `check` (is a mod valid and shareable?), `build`, `saves` |
 | `SMB4LogoTool.exe` / `tools/smb4logo_app.py` | Your PNGs as pickable pieces in the game's logo editor, saved as a mod (folder + zip) |
 | `tools/smb4logo.py` | The Logo Tool on the command line: `list`, `preview`, `new` |

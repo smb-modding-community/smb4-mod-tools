@@ -2,6 +2,8 @@
 
 Usage (run with `python -I`):
   smb4mm.py list                     mods in the library, enabled ones marked with their load order
+  smb4mm.py catalog                  released mods you can get (the repo's mods/catalog.json)
+  smb4mm.py get <id> [...]           download released mods, check them and add them to the library
   smb4mm.py add <folder|zip>         put a mod package in the library
   smb4mm.py remove <id>              delete a (disabled) mod from the library
   smb4mm.py enable <id> [...]        mark mods to install (later ones win conflicts)
@@ -44,6 +46,30 @@ def main(argv):
         for mid, m in mm.library().items():
             on = mm.state["enabled"].index(mid) + 1 if mid in mm.state["enabled"] else None
             print(f"{'[' + str(on) + ']' if on else '[ ]':>5} {mid} {m['version']}  {m['name']}  ({len(m['ops'])} ops)")
+    elif cmd == "catalog" and not args:
+        from smb4 import catalog
+        try:
+            cat = catalog.load()
+        except catalog.CatalogError as e:
+            raise SystemExit(f"error: {e}") from None
+        lib = mm.library()
+        for e in catalog.entries(cat):
+            st = catalog.state_of(e, lib)
+            tag = {"installed": "[have]", "update": "[update]"}.get(st, "")
+            print(f"{e['id']:<16} {e.get('version', '?'):<7} {tag:<8} {e.get('name', '')}")
+            print(f"{'':<16} {e.get('description', '')}")
+            if e.get("kind") != "mod":
+                print(f"{'':<16} (add-on, installed by hand: see {e.get('page', 'its guide')})")
+        print("get one: smb4mm get <id>, then enable it and apply")
+    elif cmd == "get" and args:
+        from smb4 import catalog
+        try:
+            cat = catalog.load()
+            for a in args:
+                catalog.get(mm, catalog.find(cat, a))
+        except catalog.CatalogError as e:
+            raise SystemExit(f"error: {e}") from None
+        print("now: smb4mm enable <id>, then apply")
     elif cmd == "add" and len(args) == 1:
         mm.add(args[0])
     elif cmd == "remove" and len(args) == 1:
@@ -68,7 +94,7 @@ def main(argv):
             print("  no game files changed by smb4mm")
         for n in mm.extras():
             print(f"  WARNING: '{n}' next to the game exe is not a game file (runtime add-on?). Remove it before "
-                  f"online play (smb4addon: python -I tools/smb4addon.py uninstall).")
+                  f"online play (hex colour box: delete version.dll and smb4hexbox, or python -I tools/hexbox.py uninstall).")
     elif cmd == "saves" and len(args) <= 1:
         if args[:1] != ["list"]:
             if not mm.backup_saves(args[0] if args else "manual"):

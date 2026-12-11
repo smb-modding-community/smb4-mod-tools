@@ -11,7 +11,11 @@
 *.sqlite
 *.dds
 *.obj
-# Your own working files and exports
+# Your own working files and exports (park reference exports are the game's art: never commit them)
+Default stadiums/
+*.blend
+*.blend1
+*.dll
 lab/
 build/
 dist/
@@ -25,3 +29,4 @@ smb4.local.json
 *.wav
 !mods/examples/**
 !mods/template/**
+!mods/community/**

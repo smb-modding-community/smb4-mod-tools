@@ -1,5 +1,16 @@
 # Release notes
 
+## 1.7.0 (2026-12-11, pre-release: still being tested): get mods in one click, exact team colours
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **Get mods...** in the mod manager: the list of released mods (the repo's `mods/catalog.json`). Pick one, click
+  **Get**: it is downloaded, checked (size, checksum, no game files) and added to your list. Command line:
+  `smb4mm catalog`, `smb4mm get <id>`. A mod with a newer version shows "update ready".
+- **Hex colour box** (separate add-on, `hexbox-1.0.0.zip` on the `mods` release): type an exact hex colour for a
+  team colour in game. Offline only; remove it before online play. Guide: `tutorials/hex_colours.md`.
+- For mod makers: `tools/modcatalog.py` (check and build the catalog), `mods/community/` for contributed mods,
+  CONTRIBUTING.md, and the tests now run on every pull request.
+
 ## 1.6.0 (2026-12-09, pre-release: still being tested): building whole parks
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows). Marked as a pre-release while it is tested.
 

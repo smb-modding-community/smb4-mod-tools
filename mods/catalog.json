@@ -1,0 +1,58 @@
+{
+ "about": "Released SMB4 mods. Mod manager: Get mods... (or smb4mm catalog / smb4mm get <id>). Add yours: CONTRIBUTING.md.",
+ "mods": [
+  {
+   "id": "short-porch",
+   "kind": "mod",
+   "source": "mods/examples/short-porch",
+   "author": "SMB4 mod tools",
+   "needs": "1.4.0",
+   "description": "Apple Field's right-field fence in to 314 ft, park renamed to match. No files: built from your own install.",
+   "name": "Apple Field short porch (example)",
+   "version": "1.0.0",
+   "sha256": "3feab22b7a4b4e5c9c9dbae22a7bc150569b2d3a44480644f3613e81cd396fd1",
+   "size": 904,
+   "url": "https://github.com/smb-modding-community/smb4-mod-tools/releases/download/mods/short-porch-1.0.0.zip"
+  },
+  {
+   "id": "bat-stripes",
+   "kind": "mod",
+   "source": "mods/examples/bat-stripes",
+   "author": "SMB4 mod tools",
+   "needs": "1.4.0",
+   "description": "Dark stripes on the wooden bat and a crisper hit sound, built from your own install.",
+   "name": "Bat stripes (example)",
+   "version": "1.0.0",
+   "sha256": "34465aa767978e4be229c5d3c899da0e9ea84297301b08fe6237551337062d6d",
+   "size": 1189,
+   "url": "https://github.com/smb-modding-community/smb4-mod-tools/releases/download/mods/bat-stripes-1.0.0.zip"
+  },
+  {
+   "id": "logo-xbl",
+   "kind": "mod",
+   "source": "mods/examples/logo-xbl",
+   "author": "SMB4 mod tools",
+   "needs": "1.4.0",
+   "description": "The XBL league logo as a prop in the team logo editor.",
+   "name": "Example: XBL league logo",
+   "version": "1.0.0",
+   "sha256": "f5e071ae4b35736505919d1ee81f0f3c31378b536da997472752a539ad3b17b3",
+   "size": 192343,
+   "url": "https://github.com/smb-modding-community/smb4-mod-tools/releases/download/mods/logo-xbl-1.0.0.zip"
+  },
+  {
+   "id": "hexbox",
+   "kind": "addon",
+   "source": "addon/hexbox",
+   "name": "Hex colour box (offline add-on)",
+   "version": "1.0.0",
+   "author": "SMB4 mod tools",
+   "needs": "none (not a mod-manager mod)",
+   "page": "tutorials/hex_colours.md",
+   "description": "Type an exact hex colour (#1E5AA8) for a team colour in game. A small add-on next to the game exe: offline only, remove it before online play.",
+   "sha256": "b448054733b36de0c4b922d731873c76750cca5ede31db8dbd8aa6c58cf278f0",
+   "size": 44688,
+   "url": "https://github.com/smb-modding-community/smb4-mod-tools/releases/download/mods/hexbox-1.0.0.zip"
+  }
+ ]
+}

@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from smb4 import modmgr  # noqa: E402
 from smb4.modmgr import Manager, ModError  # noqa: E402
 
-VERSION = "1.6.0"
+VERSION = "1.7.0"
 TITLE = f"SMB4 Mod Manager {VERSION}"
 
 
@@ -137,7 +137,7 @@ class App:
         side = ttk.Frame(mid)
         side.pack(side="left", fill="y", padx=(8, 0))
         self.buttons = []
-        for text, cmd in (("Turn on / off", self.toggle), ("Move up", lambda: self.move(-1)),
+        for text, cmd in (("Get mods...", self.get_mods), (None, None), ("Turn on / off", self.toggle), ("Move up", lambda: self.move(-1)),
                           ("Move down", lambda: self.move(1)), (None, None), ("Add mod (.zip)...", self.add_zip),
                           ("Add mod folder...", self.add_folder), ("Remove mod", self.remove)):
             if text is None:
@@ -265,6 +265,88 @@ class App:
         mm.save()
         self.refresh()
         self.tree.selection_set(mid)
+
+    def get_mods(self):
+        """Released mods from the repo's catalog: pick one, Get = download, check, add to the list."""
+        from smb4 import catalog
+        win = tk.Toplevel(self.root)
+        win.title(f"{TITLE}: get mods")
+        win.geometry("760x420")
+        win.transient(self.root)
+        msg = tk.StringVar(value="Loading the list of released mods...")
+        ttk.Label(win, textvariable=msg, wraplength=740).pack(anchor="w", padx=8, pady=6)
+        cols = ("name", "version", "have", "kind")
+        tv = ttk.Treeview(win, columns=cols, show="headings", selectmode="browse", height=10)
+        for c, t, w in (("name", "Mod", 380), ("version", "Version", 80), ("have", "In your list", 110),
+                        ("kind", "Type", 120)):
+            tv.heading(c, text=t)
+            tv.column(c, width=w, stretch=(c == "name"))
+        tv.pack(fill="both", expand=True, padx=8)
+        desc = tk.StringVar()
+        ttk.Label(win, textvariable=desc, wraplength=740, foreground="#333").pack(anchor="w", padx=8, pady=6)
+        bar = ttk.Frame(win)
+        bar.pack(fill="x", padx=8, pady=(0, 8))
+        state = {"cat": None, "src": catalog.location()}
+
+        def fill(cat):
+            state["cat"] = cat
+            lib = getattr(self, "lib", None) or {}
+            tv.delete(*tv.get_children())
+            for e in catalog.entries(cat):
+                have = {"installed": "yes", "update": "update ready"}.get(catalog.state_of(e, lib), "")
+                kind = "mod" if e.get("kind") == "mod" else "add-on (by hand)"
+                tv.insert("", "end", iid=e["id"], values=(e.get("name", e["id"]), e.get("version", ""), have, kind))
+            msg.set("Pick a mod and click Get. It is checked, then added to your list (turned off): turn it on and "
+                    "click Apply changes.")
+
+        got = queue.Queue()   # the download runs on a thread; only this window's own timer touches Tk
+
+        def load():
+            try:
+                got.put(("ok", catalog.load(state["src"])))
+            except catalog.CatalogError as e:
+                got.put(("err", str(e)))
+
+        def poll():
+            try:
+                kind, val = got.get_nowait()
+            except queue.Empty:
+                if win.winfo_exists():
+                    win.after(100, poll)
+                return
+            fill(val) if kind == "ok" else msg.set(f"Couldn't load the mod list: {val}")
+        threading.Thread(target=load, daemon=True).start()
+        win.after(100, poll)
+
+        def entry():
+            sel = tv.selection()
+            return catalog.find(state["cat"], sel[0]) if sel and state["cat"] else None
+
+        def show(_=None):
+            e = entry()
+            desc.set(f"{e.get('name')} {e.get('version', '')} by {e.get('author', '?')}: {e.get('description', '')}"
+                     + (f"  (needs mod manager {e['needs']})" if e and e.get("kind") == "mod" else "") if e else "")
+        tv.bind("<<TreeviewSelect>>", show)
+
+        def get():
+            e = entry()
+            if not e:
+                return
+            if e.get("kind") != "mod":
+                page()
+                return
+            win.destroy()
+            self.run_bg(f"Get {e['id']}", lambda mm: catalog.get(mm, e, state["src"], say=lambda m: self.q.put(("log", m))))
+
+        def page():
+            e = entry()
+            if e and e.get("page"):
+                import webbrowser
+                webbrowser.open(f"https://github.com/{catalog.REPO}/blob/main/{e['page']}")   # public layout path
+        ttk.Button(bar, text="Get", command=get).pack(side="left")
+        ttk.Button(bar, text="Open guide", command=page).pack(side="left", padx=6)
+        ttk.Button(bar, text="Close", command=win.destroy).pack(side="right")
+        tv.bind("<Double-1>", lambda _: get())
 
     def add_zip(self):
         p = filedialog.askopenfilename(title="Pick a mod package", filetypes=[("Mod package", "*.zip")])

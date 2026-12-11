@@ -213,3 +213,7 @@ Measured on a phyre2gltf export of Stadium05 in Blender (`tools/blender/import_p
 - LF side: front wall 1.2 m tall, 16.2 m off the line; lower bowl 17 rows (z 0.5 -> 7.6); mid tier 9 rows from
   u 43.5 / z 9.5; upper deck 12 rows from u 43 / z 19 (overhangs the mid tier), cross-aisle at z 25; roof z 31-37.
 - Aisles 2 m wide; lower-bowl sections 11-13 m, upper 20-26 m. Foul poles 33.8 m tall at 106.5 m; light stands 14.4 m.
+
+## Reference export 🔬 (2026-12-10)
+Level instance -> mesh/prefab import, material set -> texture imports, u32 index blocks, Castillo Arena's `.agx`
+park cluster: see [../stadium/reference_export.md](../stadium/reference_export.md) (`tools/stadiumexport.py`).

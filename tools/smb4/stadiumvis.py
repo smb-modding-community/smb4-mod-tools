@@ -42,6 +42,7 @@ STREAM_TYPES = {2: ("<f4", 3), 3: ("<f4", 4), 5: ("<f2", 2), 7: ("<f2", 4),
                 19: ("u1", 4)}   # 19: SkinIndices of skinned prefab props (Stadium05 cars), read only
 IB_ALIGN = 4          # every index block starts 4-byte aligned (25 of 390 Stadium05 segments are followed by 2 B pad)
 INDEX_U16 = 12        # PIndexDataBlock m_type seen on every stadium segment: u16 indices
+INDEX_U32 = 8         # u32 indices: big skinned prefabs (Stadium04_Boats.DAE Boats02, 75,799 vertices); read only
 # packed field offsets (from the namespace member records, see knowledge-base/formats/stadium_visual.md)
 DB_COUNT, DB_OFF, DB_SIZE = 4, 19, 23                     # PDataBlock: stride @0, m_elementCount, offset, size
 SG_MIN, SG_MAX, SG_COUNT, SG_TYPE, SG_OFF, SG_SIZE = 22, 26, 30, 34, 41, 45   # PMeshSegment's embedded index block
@@ -184,9 +185,10 @@ class Visual:
 
     def read(self, seg):
         """-> ({(semantic, set): array}, indices) of a segment."""
-        if seg["itype"] != INDEX_U16:
-            raise ValueError(f"segment {seg['k']}: index type {seg['itype']} (only u16 = {INDEX_U16} known)")
-        idx = np.frombuffer(self.b, "<u2", seg["icount"], self.ib0 + seg["ioff"]).astype(np.int64)
+        dt = {INDEX_U16: "<u2", INDEX_U32: "<u4"}.get(seg["itype"])
+        if dt is None:
+            raise ValueError(f"segment {seg['k']}: index type {seg['itype']} (u16 = {INDEX_U16}, u32 = {INDEX_U32} known)")
+        idx = np.frombuffer(self.b, dt, seg["icount"], self.ib0 + seg["ioff"]).astype(np.int64)
         return {(bl["semantic"], bl["set"]): self.read_block(bl) for bl in seg["blocks"]}, idx
 
     def lightmap_id(self, inst):
