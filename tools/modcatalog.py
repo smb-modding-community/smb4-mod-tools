@@ -8,7 +8,8 @@
 
 A mod entry's "source" is a mod folder in this repo (mods/examples/..., mods/community/<id>/). An "addon" entry
 (the hex colour box) is built from its C source with zig and zipped with its read-me.
-Zips are reproducible: same files -> same bytes (fixed timestamps, sorted names), so sha256 only changes with content.
+Zips are reproducible: same files -> same bytes (fixed timestamps, sorted names, LF line endings in text files),
+so sha256 only changes with content, on any checkout.
 """
 import hashlib
 import json
@@ -25,6 +26,11 @@ from smb4.modmgr import ModError, load_mod  # noqa: E402
 ROOT = smb4paths.ROOT
 CAT = os.path.join(ROOT, "mods", "catalog.json")
 STAMP = (2026, 1, 1, 0, 0, 0)
+TEXT = {".json", ".md", ".txt", ".obj", ".csv"}   # LF inside the zip whatever the checkout did (CRLF on Windows)
+
+
+def norm(name, data):
+    return data.replace(b"\r\n", b"\n") if os.path.splitext(name)[1].lower() in TEXT else data
 
 
 def read():
@@ -53,7 +59,8 @@ def folder_files(src):
         dn[:] = sorted(d for d in dn if d != "__pycache__")
         for f in fn:
             p = os.path.join(dp, f)
-            out.append((os.path.relpath(p, src).replace(os.sep, "/"), open(p, "rb").read()))
+            rel = os.path.relpath(p, src).replace(os.sep, "/")
+            out.append((rel, norm(rel, open(p, "rb").read())))
     return out
 
 
@@ -107,7 +114,7 @@ def build_addon(e, out_dir):
     r = subprocess.run(hexbox.build_cmd(hexbox.find_zig(), dll), capture_output=True, text=True)
     if r.returncode:
         raise SystemExit(r.stdout + r.stderr)
-    readme = open(os.path.join(ROOT, e["source"], "README.txt"), "rb").read()
+    readme = open(os.path.join(ROOT, e["source"], "README.txt"), "rb").read().replace(b"\r\n", b"\n")
     return [("version.dll", open(dll, "rb").read()), ("README.txt", readme)]
 
 
