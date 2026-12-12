@@ -18,13 +18,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import site  # noqa: E402
 
 sys.path.append(site.getusersitepackages())
-from smb4 import logotool, packs, texturetool as T  # noqa: E402
+from smb4 import errorlog, logotool, packs, texturetool as T  # noqa: E402
 from smb4.modmgr import ModError  # noqa: E402
 from smb4logo_app import find_game_dir, mm_home, set_icon  # noqa: E402
 from smb4texture_view import EditorWatch, PictureView, Tooltip, safe_name  # noqa: E402
 import smb4texture_gear_ui as gear_ui  # noqa: E402
 
-VERSION = "1.10.0"
+VERSION = "1.10.1"
 TITLE = f"SMB4 Texture Tool {VERSION}"
 THUMB = 48
 UNDO_DEPTH = 12
@@ -796,6 +796,7 @@ def main():
         selftest(args["selftest"])
         return
     root = tk.Tk()
+    errorlog.install(root, TITLE)
     set_icon(root)
     App(root, open_path=args.get("open"))
     root.mainloop()

@@ -113,6 +113,9 @@ Make a profile for "online-safe looks" and another for "offline experiments", an
 
 ## When something goes wrong
 
+If a button stops with "Something went wrong, so that last step did not finish", the details are in
+`%USERPROFILE%\SMB4 Mod Manager\errors.log`. Send that file with your report (since 1.10.1).
+
 | You see | What to do |
 |---|---|
 | "the game is running" | close the game first |

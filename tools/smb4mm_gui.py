@@ -13,10 +13,10 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from smb4 import modmgr  # noqa: E402
+from smb4 import errorlog, modmgr  # noqa: E402
 from smb4.modmgr import Cancelled, Manager, ModError  # noqa: E402
 
-VERSION = "1.10.0"
+VERSION = "1.10.1"
 TITLE = f"SMB4 Mod Manager {VERSION}"
 
 
@@ -660,6 +660,7 @@ def main():
     if "--restore" in sys.argv[1:]:
         sys.exit(restore_only())
     root = tk.Tk()
+    errorlog.install(root, TITLE)
     set_icon(root)
     try:
         ttk.Style().theme_use("vista")

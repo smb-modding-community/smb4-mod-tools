@@ -17,10 +17,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import site  # noqa: E402
 
 sys.path.append(site.getusersitepackages())
-from smb4 import logotool, modmgr  # noqa: E402
+from smb4 import errorlog, logotool, modmgr  # noqa: E402
 from smb4.modmgr import Manager, ModError  # noqa: E402
 
-VERSION = "1.10.0"
+VERSION = "1.10.1"
 TITLE = f"SMB4 Logo Tool {VERSION}"
 KIND = {"prop": "Prop", "mascot": "Mascot", "shape": "Shape"}
 TABS = ("prop", "mascot", "shape")
@@ -400,6 +400,7 @@ class App:
 
 def main():
     root = tk.Tk()
+    errorlog.install(root, TITLE)
     set_icon(root)
     App(root)
     root.mainloop()

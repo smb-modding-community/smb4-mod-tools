@@ -1,6 +1,13 @@
 # Release notes
 
-## 1.10.0 (2026-12-12, pre-release: still being tested): edit a texture pack you already have
+## 1.10.1 (2026-12-12, pre-release: still being tested): errors are no longer silent
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **Fixed:** in the mod manager, Texture Tool and Logo Tool, an error inside a button click used to vanish without a
+  word (the button just did nothing). Now a message box says what went wrong, and the details are added to
+  `%USERPROFILE%\SMB4 Mod Manager\errors.log`. Send that file when you report a problem.
+
+## 1.10.0 (2026-12-12): edit a texture pack you already have
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 
 - **Open a pack...** on the Texture Tool's first screen, or **Edit...** in the mod manager's Texture packs window,

@@ -3564,6 +3564,40 @@ def pack_open_review_fixes():
         shutil.rmtree(tmp, ignore_errors=True)
 
 @test
+def errorlog_reports_button_errors():
+    # T25 (2026-12-12): an error inside a button click in the exes (no console) vanished silently; now it is shown in a
+    # message box and appended to <SMB4 Mod Manager>\errors.log, for all three tools.
+    import shutil, tempfile, tkinter as tk
+    from smb4 import errorlog
+    tmp = tempfile.mkdtemp(prefix='errlog_')
+    root = tk.Tk()
+    try:
+        shown = []
+        log = os.path.join(tmp, 'errors.log')
+        errorlog.install(root, 'Tool 9.9', log_path=log, show=lambda title, msg: shown.append((title, msg)))
+
+        def click():
+            raise KeyError('opened')
+        root.after(0, click)
+        for _ in range(20):
+            root.update(); time.sleep(0.01)
+        text = open(log, encoding='utf-8').read()
+        assert 'Tool 9.9' in text and "KeyError: 'opened'" in text and 'in click' in text, text
+        assert len(shown) == 1 and shown[0][0] == 'Tool 9.9', shown
+        assert "KeyError: 'opened'" in shown[0][1] and log in shown[0][1], shown
+        open(log, 'w', encoding='utf-8').write('x' * (errorlog.MAX_BYTES + 10))
+        root.report_callback_exception(ValueError, ValueError('second'), None)
+        assert os.path.getsize(log) < errorlog.MAX_BYTES, 'log is kept small'
+        assert 'second' in open(log, encoding='utf-8').read()
+        assert errorlog.default_path().endswith(os.path.join('SMB4 Mod Manager', 'errors.log')), errorlog.default_path()
+        for mod in ('smb4mm_gui', 'smb4texture_app', 'smb4logo_app'):        # every tool's main() installs it
+            src = open(os.path.join(ROOT, 'tools', mod + '.py'), encoding='utf-8').read()
+            assert 'errorlog.install(root' in src.split('\ndef main(')[1], mod
+    finally:
+        root.destroy()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
 def smb4mm_edit_launch():
     # T22: the Texture packs window's Edit... starts the Texture Tool with --open <zip>.
     import smb4mm_gui as G
