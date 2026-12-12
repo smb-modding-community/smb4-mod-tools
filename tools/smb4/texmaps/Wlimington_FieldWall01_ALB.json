@@ -1,0 +1,113 @@
+{
+ "texture": "Wlimington_FieldWall01_ALB.png",
+ "size": [
+  1024,
+  1024
+ ],
+ "source": "texmapgen (UVs of the park's wall)",
+ "parks": [
+  "21"
+ ],
+ "panels": [
+  {
+   "label": "A1",
+   "box": [
+    128,
+    48,
+    384,
+    183
+   ],
+   "visible": true
+  },
+  {
+   "label": "B1",
+   "box": [
+    768,
+    48,
+    256,
+    183
+   ],
+   "visible": true
+  },
+  {
+   "label": "A2",
+   "box": [
+    831,
+    573,
+    65,
+    170
+   ],
+   "visible": true
+  },
+  {
+   "label": "B2",
+   "box": [
+    895,
+    573,
+    65,
+    170
+   ],
+   "visible": true
+  },
+  {
+   "label": "C2",
+   "box": [
+    959,
+    573,
+    64,
+    170
+   ],
+   "visible": true
+  },
+  {
+   "label": "A3",
+   "box": [
+    0,
+    768,
+    64,
+    122
+   ],
+   "visible": true
+  },
+  {
+   "label": "B3",
+   "box": [
+    64,
+    768,
+    64,
+    122
+   ],
+   "visible": true
+  },
+  {
+   "label": "C3",
+   "box": [
+    128,
+    768,
+    128,
+    122
+   ],
+   "visible": true
+  },
+  {
+   "label": "D3",
+   "box": [
+    384,
+    768,
+    256,
+    122
+   ],
+   "visible": true
+  },
+  {
+   "label": "E3",
+   "box": [
+    768,
+    768,
+    256,
+    122
+   ],
+   "visible": true
+  }
+ ]
+}

@@ -55,8 +55,9 @@ python -I tools/smb4paths.py
 You should see `game:` with your Super Mega Baseball 4 folder and `build:` with a number. If it says it can't find
 the game, see [setup.md](setup.md).
 
-**4. Read the safety note once.** Mods are for **offline play only**. EA's terms don't allow mods, so playing online
-with a modded game risks your EA account. Details: [../knowledge-base/terms.md](../knowledge-base/terms.md). You'll always undo your mods with
+**4. Read the safety note once.** Mods that change gameplay (fences, physics) are for **offline play only**: EA's terms don't allow mods, so playing
+online with those risks your EA account. Mods that only change looks (textures, logos, sounds, menu text) are fine
+online: the mod manager's top bar turns green when that is all you have installed. Details: [../knowledge-base/terms.md](../knowledge-base/terms.md). You'll always undo your mods with
 `restore` (step 5) before going online.
 
 ---

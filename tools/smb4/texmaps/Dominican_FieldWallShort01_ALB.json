@@ -1,0 +1,293 @@
+{
+ "texture": "Dominican_FieldWallShort01_ALB.png",
+ "size": [
+  1024,
+  1024
+ ],
+ "source": "texmapgen (UVs of the park's wall)",
+ "parks": [
+  "03"
+ ],
+ "panels": [
+  {
+   "label": "A1",
+   "box": [
+    0,
+    48,
+    128,
+    66
+   ],
+   "visible": true
+  },
+  {
+   "label": "B1",
+   "box": [
+    128,
+    48,
+    128,
+    66
+   ],
+   "visible": true
+  },
+  {
+   "label": "C1",
+   "box": [
+    256,
+    47,
+    128,
+    67
+   ],
+   "visible": true
+  },
+  {
+   "label": "D1",
+   "box": [
+    384,
+    47,
+    128,
+    67
+   ],
+   "visible": true
+  },
+  {
+   "label": "E1",
+   "box": [
+    512,
+    48,
+    256,
+    66
+   ],
+   "visible": true
+  },
+  {
+   "label": "F1",
+   "box": [
+    768,
+    46,
+    128,
+    68
+   ],
+   "visible": true
+  },
+  {
+   "label": "G1",
+   "box": [
+    896,
+    46,
+    128,
+    68
+   ],
+   "visible": true
+  },
+  {
+   "label": "A2",
+   "box": [
+    0,
+    162,
+    255,
+    66
+   ],
+   "visible": true
+  },
+  {
+   "label": "B2",
+   "box": [
+    257,
+    162,
+    255,
+    66
+   ],
+   "visible": true
+  },
+  {
+   "label": "A3",
+   "box": [
+    0,
+    276,
+    128,
+    79
+   ],
+   "visible": true
+  },
+  {
+   "label": "B3",
+   "box": [
+    128,
+    275,
+    128,
+    80
+   ],
+   "visible": true
+  },
+  {
+   "label": "C3",
+   "box": [
+    256,
+    275,
+    128,
+    90
+   ],
+   "visible": true
+  },
+  {
+   "label": "D3",
+   "box": [
+    366,
+    275,
+    146,
+    90
+   ],
+   "visible": true
+  },
+  {
+   "label": "E3",
+   "box": [
+    512,
+    275,
+    140,
+    80
+   ],
+   "visible": true
+  },
+  {
+   "label": "F3",
+   "box": [
+    640,
+    275,
+    128,
+    80
+   ],
+   "visible": true
+  },
+  {
+   "label": "G3",
+   "box": [
+    768,
+    277,
+    128,
+    77
+   ],
+   "visible": true
+  },
+  {
+   "label": "H3",
+   "box": [
+    941,
+    283,
+    83,
+    77
+   ],
+   "visible": true
+  },
+  {
+   "label": "A4",
+   "box": [
+    915,
+    417,
+    101,
+    77
+   ],
+   "visible": true
+  },
+  {
+   "label": "A5",
+   "box": [
+    0,
+    536,
+    513,
+    82
+   ],
+   "visible": true
+  },
+  {
+   "label": "B5",
+   "box": [
+    512,
+    538,
+    512,
+    79
+   ],
+   "visible": true
+  },
+  {
+   "label": "A6",
+   "box": [
+    0,
+    674,
+    255,
+    66
+   ],
+   "visible": true
+  },
+  {
+   "label": "B6",
+   "box": [
+    257,
+    674,
+    255,
+    66
+   ],
+   "visible": true
+  },
+  {
+   "label": "C6",
+   "box": [
+    512,
+    674,
+    512,
+    66
+   ],
+   "visible": true
+  },
+  {
+   "label": "A7",
+   "box": [
+    44,
+    862,
+    58,
+    88
+   ],
+   "visible": true
+  },
+  {
+   "label": "B7",
+   "box": [
+    176,
+    863,
+    56,
+    87
+   ],
+   "visible": true
+  },
+  {
+   "label": "C7",
+   "box": [
+    298,
+    864,
+    54,
+    87
+   ],
+   "visible": true
+  },
+  {
+   "label": "D7",
+   "box": [
+    420,
+    862,
+    65,
+    86
+   ],
+   "visible": true
+  },
+  {
+   "label": "E7",
+   "box": [
+    559,
+    859,
+    66,
+    79
+   ],
+   "visible": true
+  }
+ ]
+}

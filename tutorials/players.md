@@ -9,7 +9,8 @@ logos. You won't need Python or any typing. (Want to make your own? See [first_m
 
 - **Offline play only.** EA's terms don't allow modified game files. Playing online or ranked with mods installed
   could put your EA account at risk. Always **restore the original files before going online** (step 5 shows how;
-  it's one click). More detail: [../knowledge-base/terms.md](../knowledge-base/terms.md).
+  it's one click). Mods that only change looks (textures, logos, sounds, menu text) are fine online: when the top bar
+  is **green** that is all you have installed. More detail: [../knowledge-base/terms.md](../knowledge-base/terms.md).
 - Mods are never the game's own files. The mod manager builds each change from **your** copy of the game, keeps a
   backup of every file it touches, and snapshots your saves first.
 - Only install mods from people you trust, the same as any download.
@@ -78,6 +79,12 @@ mod, no typing needed:
 
 Transparent PNGs work best; the logo is trimmed, fitted into a square and centred. Logos you saved stay pointed at
 that piece: with the mod off they show the original piece again.
+
+## Your own textures (SMB4 Texture Tool)
+
+The **SMB4 Texture Tool** (`SMB4TextureTool.exe`, in the same zip) makes a stadium pack or an equipment pack
+(gloves, cleats, bats, catcher's gear, the ball) from your own pictures. Texture packs only change looks, so they
+are fine for online play (the top bar turns green). Guide: [texture_packs.md](texture_packs.md).
 
 ## 5. Restore before playing online
 

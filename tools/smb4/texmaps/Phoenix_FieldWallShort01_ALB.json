@@ -1,0 +1,173 @@
+{
+ "texture": "Phoenix_FieldWallShort01_ALB.png",
+ "size": [
+  1024,
+  1024
+ ],
+ "source": "texmapgen (UVs of the park's wall)",
+ "parks": [
+  "09"
+ ],
+ "panels": [
+  {
+   "label": "A1",
+   "box": [
+    43,
+    52,
+    81,
+    67
+   ],
+   "visible": true
+  },
+  {
+   "label": "B1",
+   "box": [
+    128,
+    45,
+    126,
+    73
+   ],
+   "visible": true
+  },
+  {
+   "label": "C1",
+   "box": [
+    256,
+    49,
+    127,
+    68
+   ],
+   "visible": true
+  },
+  {
+   "label": "D1",
+   "box": [
+    383,
+    49,
+    129,
+    68
+   ],
+   "visible": true
+  },
+  {
+   "label": "E1",
+   "box": [
+    768,
+    54,
+    256,
+    68
+   ],
+   "visible": true
+  },
+  {
+   "label": "A2",
+   "box": [
+    0,
+    182,
+    103,
+    68
+   ],
+   "visible": true
+  },
+  {
+   "label": "B2",
+   "box": [
+    107,
+    175,
+    149,
+    75
+   ],
+   "visible": true
+  },
+  {
+   "label": "C2",
+   "box": [
+    256,
+    181,
+    768,
+    73
+   ],
+   "visible": true
+  },
+  {
+   "label": "A3",
+   "box": [
+    0,
+    310,
+    256,
+    68
+   ],
+   "visible": true
+  },
+  {
+   "label": "B3",
+   "box": [
+    256,
+    310,
+    111,
+    68
+   ],
+   "visible": true
+  },
+  {
+   "label": "C3",
+   "box": [
+    367,
+    310,
+    657,
+    68
+   ],
+   "visible": true
+  },
+  {
+   "label": "A4",
+   "box": [
+    0,
+    437,
+    256,
+    73
+   ],
+   "visible": true
+  },
+  {
+   "label": "B4",
+   "box": [
+    512,
+    438,
+    512,
+    72
+   ],
+   "visible": true
+  },
+  {
+   "label": "A5",
+   "box": [
+    0,
+    568,
+    1024,
+    67
+   ],
+   "visible": true
+  },
+  {
+   "label": "A6",
+   "box": [
+    0,
+    693,
+    1024,
+    73
+   ],
+   "visible": true
+  },
+  {
+   "label": "A7",
+   "box": [
+    896,
+    950,
+    128,
+    58
+   ],
+   "visible": true
+  }
+ ]
+}

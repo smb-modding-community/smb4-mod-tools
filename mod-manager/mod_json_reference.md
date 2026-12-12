@@ -9,7 +9,7 @@ original again (sha1 vs the pack's `o\`), the added chunk deleted, no temp files
 
 ## Window app: `python -I tools/smb4mm_gui.py` 🔬
 Same core, for non-technical users: mod list with on/off, load order (Move up/down), Add mod (.zip or folder),
-Remove, **Apply changes**, **Restore originals**, a log, and an offline-only banner. Finds the game through Steam
+Remove, **Apply changes**, **Restore originals**, a log, and a banner (green when only looks-only mods are installed, red for offline-only ones). Finds the game through Steam
 (registry + `libraryfolders.vdf`, any library drive) or a folder the user picks (`settings.json` in the smb4mm home).
 Long jobs run in a background thread. Tested 2026-11-26 on a scratch copy of the game files: turn on → Apply →
 Restore → all 43 files byte-identical. **Exe:** `tools/build_exe.ps1` → `dist/SMB4ModManager.exe` (30 MB, one file, no Python needed). 🔬 Tested on the
@@ -362,6 +362,23 @@ pixels are mostly the game's, a WAV correlating >= 0.25 with the original sound.
 addresses, > 32 MB files, copy checks skipped (no game / no vgmstream).
 Calibration on the aluminum bat: flags exactly its 2 grip masks (made from the game's masks) and the 18 hit sounds
 that mix in a low-passed game hit (corr 0.30-0.84; pure synth <= 0.05); its other textures and blank masks pass.
+
+## Profiles and online states 🔬 (1.8.0, 2026-12-11)
+- **Profiles:** `state["profiles"]` maps a name to its own enabled list; the library is shared. CLI `profile list|new <name>
+  [--copy <from>]|use <name>|rename <old> <new>|delete <name>` (`use` applies, game closed; the active or the last
+  profile can't be deleted). The window has a profile box with New/Rename/Delete. `state["enabled"]` always equals the
+  active profile's list so older exes (1.7.0 and earlier) keep working; when they differ on load (an older exe
+  changed and applied `enabled`), `enabled` wins and becomes the active profile's list. The window's New... asks
+  whether to start with the mods of the current profile (`copy_from`).
+- **Online state** (`Manager.online_state()`): `original` (nothing applied, yellow bar), `looks` (every applied mod
+  has only looks-only ops, nothing next to the exe: green bar "Mods are installed: All mods are suitable for online
+  play"), `offline` (anything else: red bar). `apply()` records `state["applied_looks"]` (False if any applied mod
+  is not looks-only or doesn't load) and the bar trusts it, so editing the library after applying can't turn it green;
+  `restore()` clears it; states without it fall back to reading the applied mods. Looks-only ops: `texture`, `loose`, `logo`, `logo_slot`,
+  `logo_component`, `strings`, `wwise`, `stream`. Decision by the user 2026-12-11: looks-only mods are fine online.
+- **Sister tools:** the window's **Make a texture pack...** / logo buttons start `SMB4TextureTool.exe` /
+  `SMB4LogoTool.exe` from the folder of the running exe (frozen) or the scripts next to it; `tools/build_exe.ps1 -App
+  all` builds the three and `dist\SMB4ModTools-<ver>.zip`. Guide `tutorials/texture_packs.md`.
 
 ## How it stays safe 🔬
 - ✅ **One state for every front end** (S3, 2026-11-28): the command line, the window/exe and the Logo Tool all keep

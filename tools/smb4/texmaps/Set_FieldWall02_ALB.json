@@ -1,0 +1,157 @@
+{
+ "texture": "Set_FieldWall02_ALB.png",
+ "size": [
+  1024,
+  1024
+ ],
+ "source": "texmapgen (UVs of the park's wall)",
+ "parks": [
+  "11",
+  "12",
+  "13",
+  "16",
+  "17"
+ ],
+ "panels": [
+  {
+   "label": "A1",
+   "box": [
+    128,
+    48,
+    128,
+    75
+   ],
+   "visible": true
+  },
+  {
+   "label": "B1",
+   "box": [
+    256,
+    48,
+    128,
+    75
+   ],
+   "visible": true
+  },
+  {
+   "label": "C1",
+   "box": [
+    384,
+    48,
+    128,
+    75
+   ],
+   "visible": true
+  },
+  {
+   "label": "D1",
+   "box": [
+    512,
+    48,
+    128,
+    75
+   ],
+   "visible": true
+  },
+  {
+   "label": "E1",
+   "box": [
+    640,
+    48,
+    128,
+    75
+   ],
+   "visible": true
+  },
+  {
+   "label": "F1",
+   "box": [
+    768,
+    48,
+    128,
+    75
+   ],
+   "visible": true
+  },
+  {
+   "label": "G1",
+   "box": [
+    896,
+    48,
+    128,
+    75
+   ],
+   "visible": true
+  },
+  {
+   "label": "A2",
+   "box": [
+    0,
+    304,
+    512,
+    75
+   ],
+   "visible": true
+  },
+  {
+   "label": "B2",
+   "box": [
+    512,
+    304,
+    511,
+    75
+   ],
+   "visible": true
+  },
+  {
+   "label": "A3",
+   "box": [
+    0,
+    560,
+    256,
+    75
+   ],
+   "visible": true
+  },
+  {
+   "label": "B3",
+   "box": [
+    256,
+    560,
+    256,
+    75
+   ],
+   "visible": true
+  },
+  {
+   "label": "C3",
+   "box": [
+    512,
+    560,
+    256,
+    75
+   ],
+   "visible": true
+  },
+  {
+   "label": "D3",
+   "box": [
+    767,
+    560,
+    256,
+    75
+   ],
+   "visible": true
+  },
+  {
+   "label": "A4",
+   "box": [
+    0,
+    768,
+    1024,
+    122
+   ],
+   "visible": true
+  }
+ ]
+}

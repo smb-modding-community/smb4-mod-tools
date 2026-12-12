@@ -1,0 +1,223 @@
+{
+ "texture": "LA_FieldWall01_ALB.png",
+ "size": [
+  1024,
+  1024
+ ],
+ "source": "texmapgen (UVs of the park's wall)",
+ "parks": [
+  "04"
+ ],
+ "panels": [
+  {
+   "label": "A1",
+   "box": [
+    0,
+    55,
+    128,
+    186
+   ],
+   "visible": true
+  },
+  {
+   "label": "B1",
+   "box": [
+    128,
+    55,
+    128,
+    185
+   ],
+   "visible": true
+  },
+  {
+   "label": "C1",
+   "box": [
+    256,
+    55,
+    128,
+    185
+   ],
+   "visible": true
+  },
+  {
+   "label": "D1",
+   "box": [
+    383,
+    55,
+    129,
+    186
+   ],
+   "visible": true
+  },
+  {
+   "label": "E1",
+   "box": [
+    512,
+    55,
+    128,
+    186
+   ],
+   "visible": true
+  },
+  {
+   "label": "F1",
+   "box": [
+    640,
+    55,
+    128,
+    186
+   ],
+   "visible": true
+  },
+  {
+   "label": "G1",
+   "box": [
+    768,
+    55,
+    128,
+    186
+   ],
+   "visible": true
+  },
+  {
+   "label": "H1",
+   "box": [
+    896,
+    55,
+    128,
+    186
+   ],
+   "visible": true
+  },
+  {
+   "label": "A2",
+   "box": [
+    0,
+    311,
+    512,
+    185
+   ],
+   "visible": true
+  },
+  {
+   "label": "B2",
+   "box": [
+    512,
+    311,
+    512,
+    185
+   ],
+   "visible": true
+  },
+  {
+   "label": "A3",
+   "box": [
+    0,
+    567,
+    256,
+    194
+   ],
+   "visible": true
+  },
+  {
+   "label": "B3",
+   "box": [
+    256,
+    567,
+    256,
+    194
+   ],
+   "visible": true
+  },
+  {
+   "label": "C3",
+   "box": [
+    512,
+    567,
+    256,
+    194
+   ],
+   "visible": true
+  },
+  {
+   "label": "D3",
+   "box": [
+    768,
+    567,
+    255,
+    194
+   ],
+   "visible": true
+  },
+  {
+   "label": "A4",
+   "box": [
+    55,
+    823,
+    73,
+    184
+   ],
+   "visible": true
+  },
+  {
+   "label": "B4",
+   "box": [
+    128,
+    823,
+    128,
+    184
+   ],
+   "visible": true
+  },
+  {
+   "label": "C4",
+   "box": [
+    256,
+    823,
+    128,
+    184
+   ],
+   "visible": true
+  },
+  {
+   "label": "D4",
+   "box": [
+    384,
+    823,
+    128,
+    184
+   ],
+   "visible": true
+  },
+  {
+   "label": "E4",
+   "box": [
+    512,
+    823,
+    83,
+    184
+   ],
+   "visible": true
+  },
+  {
+   "label": "F4",
+   "box": [
+    640,
+    823,
+    128,
+    184
+   ],
+   "visible": true
+  },
+  {
+   "label": "G4",
+   "box": [
+    768,
+    823,
+    128,
+    184
+   ],
+   "visible": true
+  }
+ ]
+}

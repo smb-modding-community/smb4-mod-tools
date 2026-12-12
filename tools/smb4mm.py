@@ -8,6 +8,11 @@ Usage (run with `python -I`):
   smb4mm.py remove <id>              delete a (disabled) mod from the library
   smb4mm.py enable <id> [...]        mark mods to install (later ones win conflicts)
   smb4mm.py disable <id> [...]
+  smb4mm.py profile list             profiles (own on/off list each, shared library); the active one is marked *
+  smb4mm.py profile new <name> [--copy <from>]
+  smb4mm.py profile use <name>       switch to a profile and apply it (game must be closed)
+  smb4mm.py profile rename <old> <new>
+  smb4mm.py profile delete <name>    (not the active or the last one)
   smb4mm.py apply                    make the game match the enabled list (game must be closed)
   smb4mm.py build <out_dir>          compose + verify into a folder without touching the game
   smb4mm.py restore                  put every original file back (e.g. before online play); the enabled list is kept
@@ -78,6 +83,21 @@ def main(argv):
         for a in args:
             getattr(mm, cmd)(a)
         print("enabled (load order):", ", ".join(mm.state["enabled"]) or "none", "- run 'apply' to install")
+    elif cmd == "profile" and args:
+        sub, rest = args[0], args[1:]
+        if sub == "list" and not rest:
+            for p in mm.profiles():
+                print(f"{'*' if p == mm.active_profile() else ' '} {p}  ({len(mm.state['profiles'][p])} mods)")
+        elif sub == "new" and len(rest) in (1, 3) and (len(rest) == 1 or rest[1] == "--copy"):
+            mm.new_profile(rest[0], rest[2] if len(rest) == 3 else None)
+        elif sub == "use" and len(rest) == 1:
+            mm.switch_profile(rest[0])
+        elif sub == "rename" and len(rest) == 2:
+            mm.rename_profile(rest[0], rest[1])
+        elif sub == "delete" and len(rest) == 1:
+            mm.delete_profile(rest[0])
+        else:
+            raise SystemExit(__doc__)
     elif cmd == "apply" and not args:
         mm.apply()
     elif cmd == "build" and len(args) == 1:

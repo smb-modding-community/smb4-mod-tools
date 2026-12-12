@@ -1,0 +1,43 @@
+{
+ "texture": "FieldWall_Dallas_ALB.png",
+ "size": [
+  1024,
+  512
+ ],
+ "source": "texmapgen (UVs of the park's wall)",
+ "parks": [
+  "18"
+ ],
+ "panels": [
+  {
+   "label": "A1",
+   "box": [
+    168,
+    10,
+    370,
+    502
+   ],
+   "visible": true
+  },
+  {
+   "label": "B1",
+   "box": [
+    596,
+    10,
+    171,
+    502
+   ],
+   "visible": true
+  },
+  {
+   "label": "C1",
+   "box": [
+    825,
+    7,
+    106,
+    504
+   ],
+   "visible": true
+  }
+ ]
+}

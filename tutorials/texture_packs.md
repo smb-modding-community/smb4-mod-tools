@@ -1,0 +1,91 @@
+# Make a texture pack: a guide for players
+
+> **Reading this in VS Code?** Press **Ctrl+Shift+V** to see it formatted.
+
+A **texture pack** changes how things look: a park's walls, ads and seats, or a player's bat, gloves, cleats,
+catcher's gear and the ball. You don't need to know anything about game files. You pick a piece from pictures,
+paint it (in the tool or in your own photo editor), and save. The pack is an ordinary mod that the **SMB4 Mod
+Manager** installs and removes.
+
+**You need:** the three programs from the **SMB4 Mod Tools** zip, unzipped into one folder (the mod manager's
+**Make a texture pack...** button opens the Texture Tool from that folder), and the game installed.
+
+## Texture packs and online play
+
+A pack only changes looks. When every mod you have installed is a looks-only mod (texture packs, logos, sounds, menu
+text), the mod manager's top bar turns **green** and says **"Mods are installed: All mods are suitable for online
+play"**. If the bar is **red**, something installed changes how the game plays (for example a park's size) or a
+file sits next to the game's program: restore the originals before going online.
+(Green is this project's judgement for looks-only mods; EA's terms themselves are unchanged.)
+
+## 1. A stadium pack
+
+1. Open **SMB4TextureTool.exe** and click **Stadium pack**.
+2. Pick the **Park**, then a **piece** on the left (outfield wall, ad boards, seats...). The picture shows where the
+   panels of that piece go. The outfield and foul-side walls of every park have ready-made **panels** (one per ad
+   spot, labelled A1, B1...): click one to fill exactly that spot.
+3. Change the piece, either way:
+   - **Put a picture here...**: click a panel (or drag a box on the picture), then pick your picture.
+     Choose **fit** (whole picture), **fill** (crop to the box) or **stretch**.
+   - **Edit in my photo editor**: the tool opens the whole piece as a picture in your editor. Paint, save, come back;
+     the tool picks up the change.
+4. **Undo last**, **Reset this piece** and **Start from blank** are there if you go wrong.
+5. Type a **Pack name** and **Made by**, then click **Save and add to mod manager** (or **Save pack**: you get a
+   folder and a `.zip` to share).
+6. In the mod manager: close the game, make sure the pack is ticked, click **Apply changes**. Start an
+   Exhibition game at that park.
+
+## 2. An equipment pack
+
+1. Click **Equipment pack**. Pick a piece of gear on the left (catcher's gear, gloves, cleats, bat paint, stripe or
+   grip, the ball).
+2. Gear is **painted in colour zones**. The game fills each zone with the colours of the player or team. Click
+   **Edit in my photo editor** and paint with:
+   - **red** = zone 1, **green** = zone 2, **blue** = zone 3 (the names next to them say what each is, for example
+     "Leather", "Laces", "Sole");
+   - **black** = no colour there.
+   - **Paint only what you want to change.** Every spot you leave as the tool gave it to you keeps the game's own
+     colours. White counts as "left as it was" (the picture starts white), so use black to remove colour.
+   - Tick **Show where the game puts each colour** to see the zones on the gear.
+3. The preview shows your paint in example colours. The **ball** is different: what you paint is what you get.
+4. Some pieces say **"Every player wears this"** (catcher's gear, ball). Others replace one style for every player
+   who wears that style (for example Batting Glove style 3).
+5. Gloves: one picture covers both male and female players.
+6. A zone you leave exactly like the game's own is left alone.
+7. Save as in the stadium pack steps 5-6, then Apply in the mod manager.
+
+Asymmetric designs (writing, a logo) read correctly on the **right** side of a player; the left side shows them
+mirrored. That is how the game builds its gear.
+
+## 3. Test pattern: "is this the right piece?"
+
+Not sure which piece shows where? Click **Test pattern...** on a stadium piece. It saves a separate pack with a
+labelled grid on that piece. Turn it on, apply, look which squares show in the game, then turn it off and delete it.
+
+## 4. Share your pack
+
+Saving also writes a `.zip` (in `%USERPROFILE%\SMB4 Mods`). Send it to a friend: in their mod manager they click
+**Add mod (.zip)...**. A pack holds only your own pictures, never the game's files.
+
+## 5. Profiles: one list per use
+
+The mod manager has **profiles**: each profile has its own list of ticked mods, and they all share one library.
+Make a profile for "online-safe looks" and another for "offline experiments", and switch with the box at the top
+(**New...**, **Rename...**, **Delete**). Switching applies that profile's list (game closed).
+
+## What the bar at the top means
+
+| Bar | Means |
+|---|---|
+| Yellow: "Game files are original" | nothing installed |
+| Green: "Mods are installed: All mods are suitable for online play" | only looks-only mods installed |
+| Red: "MODS ARE INSTALLED: play offline only..." | a mod changes more than looks, or a file sits next to the game's program: **Restore originals** before online play |
+
+## When something goes wrong
+
+| You see | What to do |
+|---|---|
+| "the game is running" | close the game first |
+| the pack doesn't show | is it ticked, did you click Apply with the game closed, are you in the right park or on a player that wears that gear? |
+| a pattern from the old gear shows through | paint over the whole piece; for gloves the tool already smooths the old pattern under your paint |
+| the tool says "nothing changed" | your picture equals the game's own |

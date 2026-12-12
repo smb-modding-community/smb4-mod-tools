@@ -29,3 +29,13 @@ them. Find a park's textures with `python -I tools/smb4assets.py find "<name>"` 
 ## Making wall art
 Design in the upright 2048x2048 picture: put each ad inside one band (an odd row's lower half + the even row), 1-4
 columns wide, aligned to the 256 px grid. Flip vertically, save PNG, point a `texture` op at it.
+
+## Snap maps (Texture Tool panels) 🔬
+- `tools/smb4/texmaps/<texture>.json`: `{"texture", "size", "parks", "panels": [{"label", "box": [x, y, w, h], "visible"}]}`,
+  boxes in upright pixels of `size` (the app scales to the real picture). Keyed by texture file name, so a texture
+  shared by several parks has one map (union of their walls).
+- Made by `python -I tools/texmapgen.py ["Default stadiums"] [--preview <dir>]` from each park's `*FieldWall*`
+  materials (not the backstop) in the reference export: one panel per UV box of the wall's quads (rules in MODLOG
+  2026-12-12 T15). All 23 parks (01-23) have maps; 00 Testosto has no ad wall.
+- 🔬 checked offline only: every map painted on its park in Blender (`lab/stadium/texmaps/`); Motor Yard's earlier
+  hand map was ✅ in game (one panel repeats on every wall segment tiling that region).

@@ -1,0 +1,143 @@
+{
+ "texture": "SanJuan_FieldWall01_ALB.png",
+ "size": [
+  1024,
+  1024
+ ],
+ "source": "texmapgen (UVs of the park's wall)",
+ "parks": [
+  "23"
+ ],
+ "panels": [
+  {
+   "label": "A1",
+   "box": [
+    0,
+    62,
+    384,
+    169
+   ],
+   "visible": true
+  },
+  {
+   "label": "B1",
+   "box": [
+    512,
+    62,
+    383,
+    169
+   ],
+   "visible": true
+  },
+  {
+   "label": "C1",
+   "box": [
+    896,
+    62,
+    128,
+    169
+   ],
+   "visible": true
+  },
+  {
+   "label": "A2",
+   "box": [
+    0,
+    318,
+    512,
+    169
+   ],
+   "visible": true
+  },
+  {
+   "label": "B2",
+   "box": [
+    512,
+    318,
+    511,
+    169
+   ],
+   "visible": true
+  },
+  {
+   "label": "A3",
+   "box": [
+    0,
+    573,
+    256,
+    170
+   ],
+   "visible": true
+  },
+  {
+   "label": "B3",
+   "box": [
+    256,
+    573,
+    256,
+    170
+   ],
+   "visible": true
+  },
+  {
+   "label": "C3",
+   "box": [
+    512,
+    573,
+    256,
+    170
+   ],
+   "visible": true
+  },
+  {
+   "label": "D3",
+   "box": [
+    767,
+    573,
+    65,
+    170
+   ],
+   "visible": true
+  },
+  {
+   "label": "E3",
+   "box": [
+    831,
+    573,
+    65,
+    170
+   ],
+   "visible": true
+  },
+  {
+   "label": "F3",
+   "box": [
+    895,
+    573,
+    65,
+    170
+   ],
+   "visible": true
+  },
+  {
+   "label": "G3",
+   "box": [
+    959,
+    573,
+    64,
+    170
+   ],
+   "visible": true
+  },
+  {
+   "label": "A4",
+   "box": [
+    0,
+    768,
+    1024,
+    122
+   ],
+   "visible": true
+  }
+ ]
+}

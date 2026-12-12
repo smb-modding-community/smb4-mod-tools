@@ -1,0 +1,163 @@
+{
+ "texture": "Havana_FieldWall01_ALB.png",
+ "size": [
+  1024,
+  1024
+ ],
+ "source": "texmapgen (UVs of the park's wall)",
+ "parks": [
+  "10"
+ ],
+ "panels": [
+  {
+   "label": "A1",
+   "box": [
+    9,
+    53,
+    70,
+    199
+   ],
+   "visible": true
+  },
+  {
+   "label": "B1",
+   "box": [
+    128,
+    53,
+    128,
+    199
+   ],
+   "visible": true
+  },
+  {
+   "label": "C1",
+   "box": [
+    254,
+    53,
+    130,
+    199
+   ],
+   "visible": true
+  },
+  {
+   "label": "D1",
+   "box": [
+    389,
+    53,
+    123,
+    199
+   ],
+   "visible": true
+  },
+  {
+   "label": "E1",
+   "box": [
+    516,
+    53,
+    175,
+    199
+   ],
+   "visible": true
+  },
+  {
+   "label": "F1",
+   "box": [
+    854,
+    53,
+    170,
+    199
+   ],
+   "visible": true
+  },
+  {
+   "label": "A2",
+   "box": [
+    5,
+    306,
+    502,
+    187
+   ],
+   "visible": true
+  },
+  {
+   "label": "B2",
+   "box": [
+    514,
+    308,
+    495,
+    186
+   ],
+   "visible": true
+  },
+  {
+   "label": "A3",
+   "box": [
+    5,
+    560,
+    1019,
+    204
+   ],
+   "visible": true
+  },
+  {
+   "label": "A4",
+   "box": [
+    0,
+    824,
+    128,
+    181
+   ],
+   "visible": true
+  },
+  {
+   "label": "B4",
+   "box": [
+    128,
+    824,
+    128,
+    181
+   ],
+   "visible": true
+  },
+  {
+   "label": "C4",
+   "box": [
+    256,
+    824,
+    128,
+    180
+   ],
+   "visible": true
+  },
+  {
+   "label": "D4",
+   "box": [
+    384,
+    824,
+    128,
+    180
+   ],
+   "visible": true
+  },
+  {
+   "label": "E4",
+   "box": [
+    512,
+    824,
+    128,
+    180
+   ],
+   "visible": true
+  },
+  {
+   "label": "F4",
+   "box": [
+    640,
+    825,
+    128,
+    179
+   ],
+   "visible": true
+  }
+ ]
+}

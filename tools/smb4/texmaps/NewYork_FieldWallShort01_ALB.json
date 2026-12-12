@@ -1,0 +1,223 @@
+{
+ "texture": "NewYork_FieldWallShort01_ALB.png",
+ "size": [
+  1024,
+  1024
+ ],
+ "source": "texmapgen (UVs of the park's wall)",
+ "parks": [
+  "01"
+ ],
+ "panels": [
+  {
+   "label": "A1",
+   "box": [
+    0,
+    35,
+    128,
+    61
+   ],
+   "visible": true
+  },
+  {
+   "label": "B1",
+   "box": [
+    128,
+    32,
+    128,
+    68
+   ],
+   "visible": true
+  },
+  {
+   "label": "C1",
+   "box": [
+    256,
+    32,
+    128,
+    68
+   ],
+   "visible": true
+  },
+  {
+   "label": "D1",
+   "box": [
+    384,
+    32,
+    128,
+    68
+   ],
+   "visible": true
+  },
+  {
+   "label": "E1",
+   "box": [
+    512,
+    32,
+    256,
+    68
+   ],
+   "visible": true
+  },
+  {
+   "label": "F1",
+   "box": [
+    768,
+    32,
+    256,
+    68
+   ],
+   "visible": true
+  },
+  {
+   "label": "A2",
+   "box": [
+    34,
+    161,
+    92,
+    77
+   ],
+   "visible": true
+  },
+  {
+   "label": "B2",
+   "box": [
+    256,
+    161,
+    128,
+    77
+   ],
+   "visible": true
+  },
+  {
+   "label": "A3",
+   "box": [
+    0,
+    288,
+    128,
+    79
+   ],
+   "visible": true
+  },
+  {
+   "label": "B3",
+   "box": [
+    127,
+    288,
+    129,
+    79
+   ],
+   "visible": true
+  },
+  {
+   "label": "C3",
+   "box": [
+    512,
+    289,
+    128,
+    76
+   ],
+   "visible": true
+  },
+  {
+   "label": "D3",
+   "box": [
+    639,
+    289,
+    129,
+    77
+   ],
+   "visible": true
+  },
+  {
+   "label": "E3",
+   "box": [
+    768,
+    288,
+    128,
+    79
+   ],
+   "visible": true
+  },
+  {
+   "label": "F3",
+   "box": [
+    896,
+    288,
+    128,
+    79
+   ],
+   "visible": true
+  },
+  {
+   "label": "A4",
+   "box": [
+    0,
+    417,
+    255,
+    68
+   ],
+   "visible": true
+  },
+  {
+   "label": "B4",
+   "box": [
+    255,
+    417,
+    256,
+    68
+   ],
+   "visible": true
+  },
+  {
+   "label": "A5",
+   "box": [
+    0,
+    528,
+    512,
+    76
+   ],
+   "visible": true
+  },
+  {
+   "label": "B5",
+   "box": [
+    512,
+    534,
+    512,
+    81
+   ],
+   "visible": true
+  },
+  {
+   "label": "A6",
+   "box": [
+    0,
+    670,
+    512,
+    70
+   ],
+   "visible": true
+  },
+  {
+   "label": "B6",
+   "box": [
+    512,
+    663,
+    512,
+    77
+   ],
+   "visible": true
+  },
+  {
+   "label": "A7",
+   "box": [
+    3,
+    821,
+    256,
+    67
+   ],
+   "visible": true
+  }
+ ]
+}

@@ -1,0 +1,183 @@
+{
+ "texture": "Okinawa_FieldWall01_ALB.png",
+ "size": [
+  1024,
+  1024
+ ],
+ "source": "texmapgen (UVs of the park's wall)",
+ "parks": [
+  "06"
+ ],
+ "panels": [
+  {
+   "label": "A1",
+   "box": [
+    0,
+    59,
+    128,
+    190
+   ],
+   "visible": true
+  },
+  {
+   "label": "B1",
+   "box": [
+    127,
+    59,
+    129,
+    190
+   ],
+   "visible": true
+  },
+  {
+   "label": "C1",
+   "box": [
+    247,
+    59,
+    138,
+    190
+   ],
+   "visible": true
+  },
+  {
+   "label": "D1",
+   "box": [
+    384,
+    59,
+    128,
+    190
+   ],
+   "visible": true
+  },
+  {
+   "label": "E1",
+   "box": [
+    512,
+    59,
+    128,
+    190
+   ],
+   "visible": true
+  },
+  {
+   "label": "F1",
+   "box": [
+    639,
+    59,
+    138,
+    190
+   ],
+   "visible": true
+  },
+  {
+   "label": "G1",
+   "box": [
+    768,
+    59,
+    129,
+    190
+   ],
+   "visible": true
+  },
+  {
+   "label": "H1",
+   "box": [
+    897,
+    59,
+    127,
+    190
+   ],
+   "visible": true
+  },
+  {
+   "label": "A2",
+   "box": [
+    0,
+    315,
+    512,
+    190
+   ],
+   "visible": true
+  },
+  {
+   "label": "B2",
+   "box": [
+    512,
+    315,
+    511,
+    190
+   ],
+   "visible": true
+  },
+  {
+   "label": "A3",
+   "box": [
+    0,
+    571,
+    256,
+    190
+   ],
+   "visible": true
+  },
+  {
+   "label": "B3",
+   "box": [
+    256,
+    571,
+    256,
+    190
+   ],
+   "visible": true
+  },
+  {
+   "label": "C3",
+   "box": [
+    512,
+    571,
+    256,
+    190
+   ],
+   "visible": true
+  },
+  {
+   "label": "D3",
+   "box": [
+    768,
+    571,
+    256,
+    190
+   ],
+   "visible": true
+  },
+  {
+   "label": "A4",
+   "box": [
+    150,
+    827,
+    128,
+    190
+   ],
+   "visible": true
+  },
+  {
+   "label": "B4",
+   "box": [
+    258,
+    827,
+    252,
+    190
+   ],
+   "visible": true
+  },
+  {
+   "label": "C4",
+   "box": [
+    512,
+    827,
+    127,
+    190
+   ],
+   "visible": true
+  }
+ ]
+}

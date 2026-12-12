@@ -1,0 +1,63 @@
+{
+ "texture": "S15_FieldWallPads_ALB.png",
+ "size": [
+  1024,
+  1024
+ ],
+ "source": "texmapgen (UVs of the park's wall)",
+ "parks": [
+  "15"
+ ],
+ "panels": [
+  {
+   "label": "A1",
+   "box": [
+    486,
+    76,
+    528,
+    139
+   ],
+   "visible": true
+  },
+  {
+   "label": "A2",
+   "box": [
+    128,
+    348,
+    139,
+    674
+   ],
+   "visible": true
+  },
+  {
+   "label": "A3",
+   "box": [
+    314,
+    406,
+    171,
+    579
+   ],
+   "visible": true
+  },
+  {
+   "label": "B3",
+   "box": [
+    560,
+    438,
+    171,
+    547
+   ],
+   "visible": true
+  },
+  {
+   "label": "A4",
+   "box": [
+    817,
+    516,
+    171,
+    469
+   ],
+   "visible": true
+  }
+ ]
+}

@@ -1,0 +1,213 @@
+{
+ "texture": "Seattle_FieldWallShort01_ALB.png",
+ "size": [
+  1024,
+  1024
+ ],
+ "source": "texmapgen (UVs of the park's wall)",
+ "parks": [
+  "07"
+ ],
+ "panels": [
+  {
+   "label": "A1",
+   "box": [
+    0,
+    31,
+    128,
+    69
+   ],
+   "visible": true
+  },
+  {
+   "label": "B1",
+   "box": [
+    128,
+    31,
+    128,
+    69
+   ],
+   "visible": true
+  },
+  {
+   "label": "C1",
+   "box": [
+    384,
+    31,
+    128,
+    69
+   ],
+   "visible": true
+  },
+  {
+   "label": "D1",
+   "box": [
+    512,
+    31,
+    128,
+    69
+   ],
+   "visible": true
+  },
+  {
+   "label": "E1",
+   "box": [
+    768,
+    31,
+    128,
+    69
+   ],
+   "visible": true
+  },
+  {
+   "label": "F1",
+   "box": [
+    896,
+    31,
+    128,
+    69
+   ],
+   "visible": true
+  },
+  {
+   "label": "A2",
+   "box": [
+    0,
+    288,
+    128,
+    80
+   ],
+   "visible": true
+  },
+  {
+   "label": "B2",
+   "box": [
+    128,
+    288,
+    128,
+    80
+   ],
+   "visible": true
+  },
+  {
+   "label": "C2",
+   "box": [
+    256,
+    288,
+    128,
+    80
+   ],
+   "visible": true
+  },
+  {
+   "label": "D2",
+   "box": [
+    384,
+    288,
+    128,
+    80
+   ],
+   "visible": true
+  },
+  {
+   "label": "E2",
+   "box": [
+    512,
+    288,
+    128,
+    80
+   ],
+   "visible": true
+  },
+  {
+   "label": "F2",
+   "box": [
+    640,
+    288,
+    128,
+    80
+   ],
+   "visible": true
+  },
+  {
+   "label": "G2",
+   "box": [
+    768,
+    288,
+    128,
+    80
+   ],
+   "visible": true
+  },
+  {
+   "label": "H2",
+   "box": [
+    896,
+    288,
+    128,
+    80
+   ],
+   "visible": true
+  },
+  {
+   "label": "A3",
+   "box": [
+    0,
+    539,
+    512,
+    77
+   ],
+   "visible": true
+  },
+  {
+   "label": "B3",
+   "box": [
+    512,
+    539,
+    512,
+    77
+   ],
+   "visible": true
+  },
+  {
+   "label": "A4",
+   "box": [
+    0,
+    673,
+    257,
+    68
+   ],
+   "visible": true
+  },
+  {
+   "label": "B4",
+   "box": [
+    255,
+    673,
+    257,
+    68
+   ],
+   "visible": true
+  },
+  {
+   "label": "C4",
+   "box": [
+    512,
+    673,
+    87,
+    68
+   ],
+   "visible": true
+  },
+  {
+   "label": "D4",
+   "box": [
+    937,
+    673,
+    87,
+    68
+   ],
+   "visible": true
+  }
+ ]
+}

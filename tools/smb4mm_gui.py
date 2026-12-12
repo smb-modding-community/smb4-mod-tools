@@ -14,9 +14,9 @@ from tkinter import filedialog, messagebox, ttk
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from smb4 import modmgr  # noqa: E402
-from smb4.modmgr import Manager, ModError  # noqa: E402
+from smb4.modmgr import Cancelled, Manager, ModError  # noqa: E402
 
-VERSION = "1.7.0"
+VERSION = "1.8.0"
 TITLE = f"SMB4 Mod Manager {VERSION}"
 
 
@@ -52,6 +52,18 @@ def restore_shortcut_cmd():
     return (pyw if os.path.isfile(pyw) else sys.executable), f'-I "{os.path.abspath(__file__)}" --restore'
 
 
+def sibling_app(name):
+    """Command that starts a sister tool ("SMB4TextureTool" or "SMB4LogoTool"), or None when it is not there.
+    Frozen: the exe in the same folder as this one. From source: the tool's script next to this file."""
+    if getattr(sys, "frozen", False):
+        exe = os.path.join(os.path.dirname(sys.executable), name + ".exe")
+        return [exe] if os.path.isfile(exe) else None
+    script = {"SMB4TextureTool": "smb4texture_app.py", "SMB4LogoTool": "smb4logo_app.py"}.get(name)
+    if not script:
+        return None
+    return [sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), script)]
+
+
 class App:
     def __init__(self, root):
         self.root = root
@@ -74,7 +86,8 @@ class App:
         """Changes when another program (e.g. the SMB4 Logo Tool) adds or turns on a mod."""
         st = os.path.join(self.home, "state.json")
         try:
-            return os.path.getmtime(st), len(os.listdir(os.path.join(self.home, "mods")))
+            # state.json also holds the profiles, so a profile added/renamed/switched elsewhere changes the stamp
+            return os.path.getmtime(st), os.path.getsize(st), len(os.listdir(os.path.join(self.home, "mods")))
         except OSError:
             return None
 
@@ -115,6 +128,18 @@ class App:
         self.game_lbl.pack(side="left", padx=6)
         ttk.Button(top, text="Change...", command=self.pick_game).pack(side="right")
 
+        prof = ttk.Frame(r)
+        prof.pack(fill="x", padx=8)
+        ttk.Label(prof, text="Profile:").pack(side="left")
+        self.profile_var = tk.StringVar()
+        self.profile_box = ttk.Combobox(prof, textvariable=self.profile_var, state="readonly", width=24)
+        self.profile_box.pack(side="left", padx=6)
+        self.profile_box.bind("<<ComboboxSelected>>", lambda e: self.pick_profile())
+        self._profile_btns = [ttk.Button(prof, text=t, command=c, width=9) for t, c in (
+            ("New...", self.new_profile), ("Rename...", self.rename_profile), ("Delete", self.delete_profile))]
+        for b in self._profile_btns:
+            b.pack(side="left", padx=2)
+
         self.warn = tk.Label(r, text="", anchor="w", padx=8, pady=6, font=("Segoe UI", 10, "bold"))
         self.warn.pack(fill="x", padx=8)
 
@@ -139,7 +164,9 @@ class App:
         self.buttons = []
         for text, cmd in (("Get mods...", self.get_mods), (None, None), ("Turn on / off", self.toggle), ("Move up", lambda: self.move(-1)),
                           ("Move down", lambda: self.move(1)), (None, None), ("Add mod (.zip)...", self.add_zip),
-                          ("Add mod folder...", self.add_folder), ("Remove mod", self.remove)):
+                          ("Add mod folder...", self.add_folder), ("Remove mod", self.remove), (None, None),
+                          ("Make a texture pack...", lambda: self.open_tool("SMB4TextureTool", "texture pack")),
+                          ("Make a logo...", lambda: self.open_tool("SMB4LogoTool", "logo"))):
             if text is None:
                 ttk.Separator(side).pack(fill="x", pady=6)
                 continue
@@ -158,7 +185,11 @@ class App:
         self.restore_btn.pack(side="left", padx=6)
         self.shortcut_btn = ttk.Button(bot, text="Restore shortcut on desktop", command=self.make_shortcut)
         self.shortcut_btn.pack(side="left")
-        self.buttons += [self.apply_btn, self.restore_btn, self.shortcut_btn]
+        self.cancel_btn = ttk.Button(bot, text="Cancel", command=self.cancel_job)
+        self.cancel_btn.pack(side="left", padx=6)
+        self.cancel_btn.state(["disabled"])
+        self.job_mm = None
+        self.buttons += [self.apply_btn, self.restore_btn, self.shortcut_btn] + self._profile_btns
         ttk.Label(bot, text="Later mods in the list win when two change the same thing.", foreground="#777").pack(side="right")
 
         self.logbox = tk.Text(r, height=8, state="disabled", wrap="word", bg="#f7f7f7", relief="flat")
@@ -180,13 +211,15 @@ class App:
     def _refresh(self):
         self.game_lbl.configure(text=self.game or "NOT FOUND - click Change...")
         self.tree.delete(*self.tree.get_children())
-        self._banner(False)
+        self._banner("original")
         try:
             mm = self.manager()
         except ModError as e:
             self.status.set(str(e))
             return
         self.lib = mm.library()
+        self.profile_box.configure(values=mm.profiles())
+        self.profile_var.set(mm.active_profile())
         en = mm.state["enabled"]
         for mid in en + sorted(m for m in self.lib if m not in en):
             m = self.lib.get(mid)
@@ -209,18 +242,24 @@ class App:
         else:
             self.status.set(f"Game build {build}: original game files (no mods installed).")
         files, extra = installed(mm)
-        self._banner(bool(files or extra))
+        state = mm.online_state()
+        if state == "original" and files:   # files changed that the applied list doesn't explain
+            state = "offline"
+        self._banner(state)
         if extra:
             self.status.set(f"WARNING: not a game file next to the exe: {', '.join(extra)} (runtime add-on?) - remove "
                             f"it before online play. " + self.status.get())
 
-    def _banner(self, modded):
-        if modded:
+    def _banner(self, state):
+        if state == "looks":
+            self.warn.configure(text="Mods are installed: All mods are suitable for online play",
+                                bg="#e3f4e1", fg="#1b5e20")
+        elif state == "offline":
             self.warn.configure(text="MODS ARE INSTALLED: play offline only. Click 'Restore originals' before any "
                                      "online or ranked game.", bg="#c62828", fg="white")
         else:
-            self.warn.configure(text="Game files are original. Mods are for offline play only: restore before going "
-                                     "online.", bg="#fff4d6", fg="#6b4b00")
+            self.warn.configure(text="Game files are original. Gameplay mods and add-ons are for offline play only; "
+                                     "looks-only mods are fine online.", bg="#fff4d6", fg="#6b4b00")
 
     def show_desc(self):
         sel = self.tree.selection()
@@ -363,6 +402,60 @@ class App:
         if mid and messagebox.askyesno(TITLE, f"Remove '{mid}' from the list? (Turn it off and apply first.)"):
             self.guarded(lambda: self.manager().remove(mid))
 
+    # ---------- profiles and sister tools ----------
+    def _ask_name(self, title, prompt, initial=""):
+        from tkinter import simpledialog
+        return simpledialog.askstring(title, prompt, initialvalue=initial, parent=self.root)
+
+    def pick_profile(self):
+        want = self.profile_var.get()
+        try:
+            cur = self.manager().active_profile()
+        except ModError as e:
+            messagebox.showerror(TITLE, str(e))
+            return
+        if want == cur:
+            return
+        if messagebox.askyesno(TITLE, f"Switch to {want}? This puts your game back to original and installs that "
+                                      "profile's mods."):
+            self.run_bg(f"Switch to {want}", lambda mm: mm.switch_profile(want))
+        else:
+            self.profile_var.set(cur)
+
+    def new_profile(self):
+        name = self._ask_name(TITLE, "Name for the new profile:")
+        if not name:
+            return
+        try:
+            cur = self.manager().active_profile()
+        except ModError as e:
+            messagebox.showerror(TITLE, str(e))
+            return
+        copy = messagebox.askyesno(TITLE, f"Start with the mods of '{cur}'?\n\n(No = start with no mods turned on.)")
+        self.guarded(lambda: self.manager().new_profile(name, copy_from=cur if copy else None))
+
+    def rename_profile(self):
+        old = self.profile_var.get()
+        new = self._ask_name(TITLE, f"New name for {old}:", old)
+        if new and new.strip() != old:
+            self.guarded(lambda: self.manager().rename_profile(old, new))
+
+    def delete_profile(self):
+        name = self.profile_var.get()
+        if messagebox.askyesno(TITLE, f"Delete the profile {name}? Its mods stay in your library."):
+            self.guarded(lambda: self.manager().delete_profile(name))
+
+    def open_tool(self, name, what):
+        cmd = sibling_app(name)
+        if not cmd or (not getattr(sys, "frozen", False) and not os.path.isfile(cmd[-1])):
+            messagebox.showinfo(TITLE, f"The {what} tool is not next to the mod manager; download the full SMB4 Mod "
+                                       "Tools zip.")
+            return
+        try:
+            subprocess.Popen(cmd)
+        except OSError as e:
+            messagebox.showerror(TITLE, f"Could not start the {what} tool: {e}")
+
     def pick_game(self):
         p = filedialog.askdirectory(title="Pick the 'Super Mega Baseball 4' folder")
         if not p:
@@ -382,15 +475,32 @@ class App:
             b.state(["disabled"])
         self.log(f"--- {what} ---")
 
+        self.cancel_btn.state(["!disabled"])
+
         def work():
             try:
-                fn(self.manager())
+                self.job_mm = mm = self.manager()
+                fn(mm)
                 self.q.put(("done", None))
+            except Cancelled as e:
+                self.q.put(("cancelled", str(e)))
             except ModError as e:
                 self.q.put(("error", str(e)))
             except Exception as e:  # noqa: BLE001  (show anything unexpected instead of dying silently)
                 self.q.put(("error", f"unexpected error: {e!r}"))
         threading.Thread(target=work, daemon=True).start()
+
+    def cancel_job(self):
+        mm = self.job_mm
+        if not self.busy or mm is None:
+            return
+        if mm.writing:
+            self.log("Already writing game files: it can't stop halfway safely. Wait a moment, then 'Restore "
+                     "originals' if you don't want these mods.")
+            return
+        mm.cancel_event.set()
+        self.cancel_btn.state(["disabled"])
+        self.log("Cancelling... (stops before anything is written to the game)")
 
     def apply(self):
         self.run_bg("Apply changes", lambda mm: mm.apply())
@@ -418,13 +528,21 @@ class App:
 
     def on_close(self):
         if self.busy:
-            messagebox.showinfo(TITLE, "Still working - wait until it says done.")
+            mm = self.job_mm
+            if mm is not None and not mm.writing and messagebox.askyesno(
+                    TITLE, "Still working. Cancel it and close? Nothing has been written to the game yet."):
+                self.closing = True
+                self.cancel_job()
+            elif mm is None or mm.writing:
+                messagebox.showinfo(TITLE, "Writing game files - wait until it says done.")
             return
         try:
-            files, extra = installed(self.manager())
+            mm = self.manager()
+            files, extra = installed(mm)
+            state = mm.online_state()
         except ModError:
-            files, extra = [], []
-        if files:
+            files, extra, state = [], [], "original"
+        if files and state != "looks":
             a = messagebox.askyesnocancel(TITLE, "Mods are still installed, so the game must be played OFFLINE.\n\n"
                                                  "Restore the original files now?\n(Your mod list stays as it is; "
                                                  "'Apply changes' puts them back later.)")
@@ -447,9 +565,16 @@ class App:
                     self.log(msg)
                 else:
                     self.busy = False
+                    self.job_mm = None
+                    self.cancel_btn.state(["disabled"])
                     for b in self.buttons:
                         b.state(["!disabled"])
-                    if kind == "error":
+                    if kind == "cancelled":
+                        self.log(msg)
+                        if getattr(self, "closing", False):
+                            self.root.destroy()
+                            return
+                    elif kind == "error":
                         self.log("ERROR: " + msg)
                         messagebox.showerror(TITLE, msg)
                     else:

@@ -1,0 +1,33 @@
+{
+ "texture": "Boston_FieldWall02_ALB.png",
+ "size": [
+  1024,
+  1024
+ ],
+ "source": "texmapgen (UVs of the park's wall)",
+ "parks": [
+  "11"
+ ],
+ "panels": [
+  {
+   "label": "A1",
+   "box": [
+    384,
+    48,
+    640,
+    183
+   ],
+   "visible": true
+  },
+  {
+   "label": "A2",
+   "box": [
+    384,
+    768,
+    640,
+    122
+   ],
+   "visible": true
+  }
+ ]
+}

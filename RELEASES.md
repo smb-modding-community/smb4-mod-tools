@@ -1,5 +1,25 @@
 # Release notes
 
+## 1.8.0 (2026-12-12, pre-release: still being tested): texture packs and mod profiles
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **SMB4 Texture Tool** (new app, `SMB4TextureTool.exe`): make looks-only packs without touching game files.
+  - **Stadium packs:** pick a park and a piece (outfield wall, ad boards, seats...), click a ready-made **panel**
+    (every park's outfield and foul-side walls, one panel per ad spot, labelled A1, B1...) or drag a box, and put
+    your own picture there (fit, fill or stretch). Or edit the whole piece in your own photo editor.
+    A test pattern shows which part of a picture lands where.
+  - **Equipment packs:** paint the colour zones of catcher's gear, guards, cleats and batting gloves (the game
+    still colours them with each team's colours), plus bat and ball pictures.
+  - Packs are saved as a mod (folder + `.zip` to share) and can go straight into the mod manager.
+  - Guide: `tutorials/texture_packs.md`.
+- **Mod profiles** in the mod manager: keep several mod lists (for example "Online looks" and "Park testing") and
+  switch between them. Command line: `smb4mm profile list|new|use|rename|delete`.
+- **Green bar for looks-only mods:** when everything installed only changes looks (texture packs, logos, sounds,
+  menu text), the top bar turns green. Red still means something changes how the game plays: restore before online
+  play. (Green is this project's judgement; EA's terms are unchanged.)
+- **Cancel** while the mod manager applies mods: it stops before anything is written to the game.
+- The Texture Tool asks first before adding a pack to a profile that already has other mods turned on.
+
 ## 1.7.0 (2026-12-11, pre-release: still being tested): get mods in one click, exact team colours
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 

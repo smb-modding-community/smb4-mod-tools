@@ -1,4 +1,4 @@
-"""smb4logo: make your own PNG logos pickable in Super Mega Baseball 4's logo editor (offline play only).
+"""smb4logo: make your own PNG logos pickable in Super Mega Baseball 4's logo editor (looks only: fine for online play).
 
 Each logo replaces the art of one existing Mascot, Prop or Shape (the game can't take extra ones). The result is a
 normal smb4mm mod: turn it on in the mod manager and Apply, then in the game open a team's logo editor >

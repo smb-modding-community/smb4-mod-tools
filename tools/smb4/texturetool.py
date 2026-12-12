@@ -1,0 +1,648 @@
+"""texturetool: the UI-free library behind the Texture Tool (list a park's textures, friendly names, upright
+originals). Importable without Tk. Later pieces (diff -> edit steps, box placement, pack saving) extend it.
+
+Players never see file names: every texture gets a plain label and a group ("Outfield wall" / "Walls").
+Park and logo textures are stored upside down (knowledge-base/formats/stadium_textures.md), so `load_original` flips them
+and `to_stored` flips an edited image back.
+"""
+import json
+import os
+import re
+import sys
+import threading
+
+TOOLS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if TOOLS not in sys.path:
+    sys.path.insert(0, TOOLS)
+import smb4paths  # noqa: E402
+
+PARKS = [f"Stadium{i:02d}" for i in range(24)]
+
+# (regex on the file name, label, group); first match wins
+RULES = [
+    (r"WallShort", "Foul-side wall", "Walls"),
+    (r"BackstopWall", "Backstop wall", "Walls"),
+    (r"FieldWall", "Outfield wall", "Walls"),
+    (r"Adboard|Billboard|Sign", "Ad boards", "Ads & signs"),
+    (r"Seat", "Seats", "Stands"),
+    (r"Grass", "Grass", "Field"),
+    (r"Dirt|Clay", "Dirt", "Field"),
+    (r"Warning|Track", "Warning track", "Field"),
+    (r"Scoreboard|Jumbo", "Scoreboard", "Ads & signs"),
+    (r"Building", "Buildings", "Outside"),
+]
+_ALBEDO = re.compile(r"_ALBA?\.png$", re.I)
+
+
+def park_names(assets=None):
+    """{ 'Stadium05': 'Motor Yard', ... } from the English localization; the id itself where a key is missing."""
+    from smb4 import clusterwrite as W, localization as L
+    assets = assets or smb4paths.ASSETS
+    s = {}
+    try:
+        with open(os.path.join(assets, "localization", "localization.en-US.mt"), "rb") as f:
+            s, _ = L.strings(W.decode(L.inflate(f.read())))
+    except (OSError, ValueError):
+        pass
+    return {p: (s.get(f"StadiumNames/{p}") or p) for p in PARKS}
+
+
+def _clean(fn):
+    base = re.sub(r"(_ALBA?)?\.png$", "", fn, flags=re.I)
+    parts = [p for p in base.split("_") if p]
+    if len(parts) > 1:
+        parts = parts[1:]                                    # drop the city prefix
+    words = re.sub(r"(?<=[a-z])(?=[A-Z0-9])|(?<=[0-9])(?=[A-Za-z])", " ", " ".join(parts))
+    return words.strip() or base
+
+
+def friendly_name(asset):
+    """-> (label, group) for a texture asset path (rules table above, on the file name)."""
+    fn = asset.replace("\\", "/").split("/")[-1]
+    for rx, label, group in RULES:
+        if re.search(rx, fn, re.I):
+            return label, group
+    return _clean(fn), "Other"
+
+
+def _dims(detail):
+    m = re.match(r"(\S+) (\d+)x(\d+)", detail or "")
+    return (m.group(1), int(m.group(2)), int(m.group(3))) if m else ("", 0, 0)
+
+
+def _cache_dir(cache_dir=None):
+    if cache_dir:
+        return cache_dir
+    from smb4 import modmgr
+    return os.path.join(modmgr.state_home(say=None), "texturetool",
+                        smb4paths.build_id(smb4paths.MANIFEST) or "unknown")
+
+
+def _rows(park, assets, cache_dir):
+    path = os.path.join(_cache_dir(cache_dir), f"{park}.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        pass
+    import smb4assets
+    rows = [r for r in smb4assets.scan(assets, only=f"^{park}$", say=lambda *a: None) if r["kind"] == "texture"]
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(rows, f)
+    return rows
+
+
+def park_textures(park, assets=None, cache_dir=None, advanced=False):
+    """TexRef dicts for one park: {op, container, asset, width, height, fmt, label, group, editable}. Default shows
+    the colour (albedo) textures only; `advanced` shows every texture, the not-yet-editable ones with editable False."""
+    assets = assets or smb4paths.ASSETS
+    refs, seen, used = [], {}, set()
+    for r in sorted(_rows(park, assets, cache_dir), key=lambda r: r["asset"].lower()):
+        if not advanced and (not _ALBEDO.search(r["asset"]) or "/tools/" in r["asset"].replace("\\", "/").lower()
+                             or r["asset"].replace("\\", "/").split("/")[-1].startswith("PT_")):
+            continue
+        fmt, w, h = _dims(r["detail"])
+        label, group = friendly_name(r["asset"])
+        base, n = label, seen.get(label, 1)
+        while label in used:                                 # " 2", " 3" ... for repeats, never a clash
+            n += 1
+            label = f"{base} {n}"
+        seen[base] = n
+        used.add(label)
+        refs.append(dict(op=r["op"], container=r["container"], asset=r["asset"], width=w, height=h, fmt=fmt,
+                         label=label, group=group, editable=bool(r["op"])))
+    return refs
+
+
+def stored_flipped(ref):
+    """True when the game stores this texture upside down. Parks and logos: proven in game. Gear (catcher's gear,
+    guards, cleats, batting gloves, bat, ball): offline from the 3D models' UVs (knowledge-base/formats/gear_textures.md,
+    smb4/gearuv.py): the exported image hangs upside down on every item (chest/shin/ankle/cleat front: 94-99% of
+    the area; bat: knob at the top of the image = barrel down; glove: fingers toward the bottom)."""
+    return True
+
+
+def stored_mirrored(ref):
+    """True when a design drawn upright must also be mirrored left-right before storing. Never: the character's
+    Right pieces, the bat and the ball show the (vertically flipped) image unmirrored; the Left pieces share the
+    texture on mirrored geometry and so always show it mirrored (the game's own limit, nothing to correct)."""
+    return False
+
+
+def to_stored(img, ref=None):
+    from PIL import Image
+    if ref is None or stored_flipped(ref):
+        img = img.transpose(Image.FLIP_TOP_BOTTOM)
+    if ref is not None and stored_mirrored(ref):
+        img = img.transpose(Image.FLIP_LEFT_RIGHT)
+    return img
+
+
+def to_upright(img, ref=None):
+    return to_stored(img, ref)                               # flips and mirrors undo themselves
+
+
+# One park archive is a single DEFLATE stream (about 1 GB inflated, ~2 s): keep the listed pieces' clusters of the
+# archive last read in memory (about 250 MB for a park's colour pictures), so opening pieces and saving is instant.
+_LOCK = threading.Lock()
+_CACHE = {"key": None, "data": {}}
+_WANT = {}                                                   # container -> asset names worth keeping
+
+
+def _archive_key(cont, assets):
+    import mtarchive
+    files = [os.path.join(assets, cont + ".mt.index")] + mtarchive.chunk_files(cont, assets)
+    sig = []
+    for f in files:
+        try:
+            st = os.stat(f)
+            sig.append((os.path.basename(f), st.st_size, st.st_mtime_ns))
+        except OSError:
+            sig.append((os.path.basename(f), None, None))
+    return (cont, os.path.abspath(assets), tuple(sig))
+
+
+def remember(refs):
+    """Tell the cache which pieces of their archives to keep (the park list the window shows)."""
+    by = {}
+    for r in refs:
+        if r["container"] != "(loose)":
+            by.setdefault(r["container"], set()).add(r["asset"])
+    with _LOCK:
+        _WANT.update(by)
+
+
+def _cluster(cont, asset, assets):
+    """The raw cluster bytes of one texture in an archive, from the cache when the archive is unchanged."""
+    import mtarchive
+    key = _archive_key(cont, assets)
+    with _LOCK:
+        if _CACHE["key"] == key and asset in _CACHE["data"]:
+            return _CACHE["data"][asset]
+        keep = set(_WANT.get(cont, ())) | {asset}
+        if _CACHE["key"] == key:
+            keep |= set(_CACHE["data"])
+        blob = mtarchive.inflate_archive(cont, assets)
+        data = {nm: blob[o:o + n] for o, n, nm in mtarchive.clusters(blob) if nm in keep}
+        del blob
+        _CACHE.update(key=key, data=data)
+        if asset not in data:
+            raise ValueError(f"{asset} not found in {cont}")
+        return data[asset]
+
+
+def preload(refs, assets=None):
+    """Read the pieces' archives once (in the background) so the first click on a piece is instant."""
+    assets = assets or smb4paths.ASSETS
+    remember(refs)
+    for r in refs:
+        if r["container"] != "(loose)":
+            _cluster(r["container"], r["asset"], assets)
+            break
+
+
+def _decode(ref, assets):
+    import phyretex
+    if ref["container"] == "(loose)":
+        with open(os.path.join(assets, ref["asset"]), "rb") as f:
+            return phyretex.to_image(phyretex.parse(phyretex.inflate(f.read())))
+    return phyretex.to_image(phyretex.parse(_cluster(ref["container"], ref["asset"], assets)))
+
+
+def load_original(ref, assets=None):
+    """The game's original of this texture as an upright RGBA image."""
+    assets = assets or smb4paths.ASSETS
+    return to_upright(_decode(ref, assets).convert("RGBA"), ref)
+
+
+def thumbnails(refs, size=48, assets=None, cache_dir=None):
+    """Yield (ref, upright RGBA thumbnail at most size x size, or None when it can't be decoded). Thumbnails are
+    kept on disk per game build, so a park seen before lists at once; the archive is read at most once."""
+    import hashlib
+    from PIL import Image
+    assets = assets or smb4paths.ASSETS
+    remember(refs)
+    tdir = os.path.join(_cache_dir(cache_dir), "thumbs")
+    for r in refs:
+        h = hashlib.sha1(f"{r['container']}|{r['asset']}|{size}".encode()).hexdigest()[:20]
+        path = os.path.join(tdir, h + ".png")
+        img = None
+        try:
+            with Image.open(path) as im:
+                img = im.convert("RGBA")
+        except (OSError, ValueError):
+            try:
+                img = to_upright(_decode(r, assets).convert("RGBA"), r)
+                img.thumbnail((size, size), Image.LANCZOS)
+                try:
+                    os.makedirs(tdir, exist_ok=True)
+                    img.save(path + ".tmp", "PNG")
+                    os.replace(path + ".tmp", path)
+                except OSError:
+                    pass
+            except Exception:  # noqa: BLE001  (formats we can't decode yet get a plain placeholder)
+                img = None
+        yield r, img
+
+
+def read_work_png(path, size, keep_alpha_from=None):
+    """Open any PNG as RGBA at `size` (Lanczos if different). Returns (image, notes). When the saved PNG has no
+    transparency (RGB, grey, palette without a transparent colour: e.g. MS Paint 24-bit) and `keep_alpha_from` (the
+    picture the tool wrote to the work file) is given, its alpha is kept, so holes stay holes."""
+    from PIL import Image
+    with Image.open(path) as im:
+        im.load()
+        mode = im.mode
+        has_alpha = mode in ("RGBA", "LA", "PA", "RGBa", "La") or "transparency" in im.info
+        if im.mode in ("I;16", "I;16L", "I;16B", "I"):
+            import numpy as np
+            a = np.asarray(im, np.float64)
+            a = a / 257.0 if a.max() > 255 else a
+            im = Image.fromarray(np.clip(np.round(a), 0, 255).astype(np.uint8), "L")
+        img = im.convert("RGBA")
+    notes = []
+    if mode != "RGBA":
+        notes.append("converted from %s" % {"RGB": "a picture without transparency", "P": "a palette picture",
+                                             "L": "a grey picture", "LA": "a grey picture"}.get(
+                                                 mode, "a 16-bit picture" if mode.startswith("I") else mode))
+    if img.size != tuple(size):
+        notes.append("resized from %dx%d to %dx%d" % (img.size + tuple(size)))
+        img = img.resize(tuple(size), Image.LANCZOS)
+    if not has_alpha and keep_alpha_from is not None:
+        keep = keep_alpha_from.convert("RGBA")
+        if keep.size != img.size:
+            keep = keep.resize(img.size, Image.LANCZOS)
+        img.putalpha(keep.getchannel("A"))
+    return img, notes
+
+
+def changes_to_steps(original, edited, out_dir, key, tol=2):
+    """Upright original/edited (same size) -> overlay + mask edit steps holding only the changed pixels,
+    written in stored orientation. None when nothing changed by more than `tol`/255 in any channel.
+    Colour only: changed pixels become opaque. Callers must use `full_replace` instead when
+    `alpha_changed(original, edited)` is True."""
+    import numpy as np
+    from PIL import Image
+    a = np.asarray(original.convert("RGBA"), np.int16)
+    b = np.asarray(edited.convert("RGBA"), np.int16)
+    if a.shape != b.shape:
+        raise ValueError("images differ in size")
+    changed = (np.abs(a - b) > tol).any(axis=2)
+    if not changed.any():
+        return None
+    ov = np.asarray(edited.convert("RGBA"), np.uint8).copy()
+    ov[~changed] = 0
+    ov[changed, 3] = 255
+    f = changed.astype(np.float32)
+    p = np.pad(f, 1)
+    h, w = f.shape
+    blur = sum(p[y:y + h, x:x + w] for y in range(3) for x in range(3)) / 9.0
+    mask = (np.maximum(f, blur) * 255).round().astype(np.uint8)
+    os.makedirs(os.path.join(out_dir, "tex"), exist_ok=True)
+    flip = lambda im: to_stored(im)
+    flip(Image.fromarray(ov, "RGBA")).save(os.path.join(out_dir, "tex", key + "_overlay.png"))
+    flip(Image.fromarray(mask, "L")).save(os.path.join(out_dir, "tex", key + "_mask.png"))
+    return [{"overlay": "tex/%s_overlay.png" % key, "mask": "tex/%s_mask.png" % key}]
+
+
+def differs(a, b):
+    """True when two pictures differ in any pixel or channel. (Pillow's getbbox() on an RGBA difference only looks
+    at alpha, so colour-only changes would read as "the same".)"""
+    from PIL import ImageChops
+    return ImageChops.difference(a.convert("RGBA"), b.convert("RGBA")).getbbox(alpha_only=False) is not None
+
+
+def alpha_changed(original, edited, tol=2, floor=240):
+    """True when any changed pixel has original or edited alpha below `floor` (overlay steps can't carry it). The
+    floor ignores the near-opaque noise (alpha 251) some originals carry, which an opaque overlay reproduces within 4/255."""
+    import numpy as np
+    a = np.asarray(original.convert("RGBA"), np.int16)
+    b = np.asarray(edited.convert("RGBA"), np.int16)
+    changed = (np.abs(a - b) > tol).any(axis=2)
+    low = (a[..., 3] < floor) | (b[..., 3] < floor)
+    return bool((changed & low).any())
+
+
+def full_replace(edited, out_dir, key):
+    """Save the whole edited image (stored orientation); returns its path relative to out_dir."""
+    os.makedirs(os.path.join(out_dir, "tex"), exist_ok=True)
+    to_stored(edited.convert("RGBA")).save(os.path.join(out_dir, "tex", key + ".png"))
+    return "tex/%s.png" % key
+
+
+def place_picture(base, png, box, mode="fit"):
+    """Upright `base` with the picture `png` drawn into `box` = (x, y, w, h). `fit` keeps the aspect and centres it
+    (transparent margins show the base), `fill` keeps the aspect and crops to the box, `stretch` ignores the aspect.
+    The picture's own alpha is respected; the box is clipped to the image. Returns a new RGBA image."""
+    from PIL import Image
+    x, y, w, h = [int(v) for v in box]
+    if w < 1 or h < 1:
+        raise ValueError("box is empty")
+    with Image.open(png) as im:
+        pic = im.convert("RGBA")
+    pw, ph = pic.size
+    if mode == "stretch":
+        pic = pic.resize((w, h), Image.LANCZOS)
+    elif mode in ("fit", "fill"):
+        k = min(w / pw, h / ph) if mode == "fit" else max(w / pw, h / ph)
+        nw, nh = max(1, round(pw * k)), max(1, round(ph * k))
+        pic = pic.resize((nw, nh), Image.LANCZOS)
+        if mode == "fill":
+            l, t = (nw - w) // 2, (nh - h) // 2
+            pic = pic.crop((l, t, l + w, t + h))
+        else:
+            layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+            layer.paste(pic, ((w - nw) // 2, (h - nh) // 2))
+            pic = layer
+    else:
+        raise ValueError("mode must be fit, fill or stretch")
+    out = base.convert("RGBA")
+    layer = Image.new("RGBA", out.size, (0, 0, 0, 0))
+    layer.paste(pic, (x, y))
+    return Image.alpha_composite(out, layer)
+
+
+MAPS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "texmaps")   # bundle this folder in the exe
+
+
+def panel_map(ref):
+    """The panel map for a texture ({"texture", "size", "panels": [{"label", "box", "visible"}]}, upright pixels),
+    or None when we have none. Looks up texmaps/<file name without .png>.json next to this module."""
+    fn = ref["asset"].replace("\\", "/").split("/")[-1]
+    path = os.path.join(MAPS, re.sub(r"\.png$", "", fn, flags=re.I) + ".json")
+    if not os.path.isfile(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def test_pattern(size, cells=8):
+    """Upright labelled grid (A.. across, 1.. down) in loud alternating colours, big black labels. Paint it on a
+    park texture to see in game which part lands where."""
+    from PIL import Image, ImageDraw, ImageFont
+    w, h = size
+    cw, ch = w // cells, h // cells
+    colours = [(255, 0, 255), (255, 230, 0), (0, 230, 255), (40, 255, 40),
+               (255, 120, 0), (120, 60, 255), (255, 255, 255), (255, 40, 40)]
+    img = Image.new("RGB", (w, h), (0, 0, 0))
+    d = ImageDraw.Draw(img)
+    try:
+        font = ImageFont.truetype("arialbd.ttf", max(8, min(cw, ch) // 3))
+    except OSError:
+        font = ImageFont.load_default()
+    for r in range(cells):
+        for c in range(cells):
+            x, y = c * cw, r * ch
+            d.rectangle([x, y, x + cw - 1, y + ch - 1], fill=colours[(r + c) % len(colours)],
+                        outline=(0, 0, 0), width=max(2, min(cw, ch) // 40))
+            d.text((x + cw // 2, y + ch // 2), "%s%d" % (chr(65 + c % 26), r + 1), fill=(0, 0, 0), font=font, anchor="mm")
+    return img.convert("RGBA")
+
+
+# --- packs: save, zip, add to the mod manager ---------------------------------------------------------------------
+
+MADE_WITH = "SMB4 Texture Tool"
+
+
+def pack_id(name, taken):
+    """Mod id from a pack name: lowercase, accents stripped, anything but a-z0-9 becomes "-", at most 40 characters;
+    "-2", "-3"... while the id is in `taken`."""
+    import unicodedata
+    s = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode("ascii").lower()
+    base = re.sub(r"[^a-z0-9]+", "-", s).strip("-")[:40].strip("-") or "texture-pack"
+    pid, n = base, 1
+    while pid in taken:
+        n += 1
+        pid = "%s-%d" % (base, n)
+    return pid
+
+
+def work_dir(pid):
+    """Where a pack's work PNGs live: <SMB4 Mods>/../SMB4 Texture Packs/<id>/work."""
+    from smb4 import logotool
+    return os.path.normpath(os.path.join(logotool.default_mods_dir(), "..", "SMB4 Texture Packs", pid, "work"))
+
+
+def _contact_sheet(images, cell=256):
+    from PIL import Image
+    cols = min(len(images), 3)
+    rows = -(-len(images) // cols)
+    sheet = Image.new("RGBA", (cols * cell, rows * cell), (40, 40, 40, 255))
+    for i, im in enumerate(images):
+        t = im.convert("RGBA")
+        t.thumbnail((cell, cell), Image.LANCZOS)
+        sheet.paste(t, ((i % cols) * cell + (cell - t.width) // 2, (i // cols) * cell + (cell - t.height) // 2), t)
+    return sheet
+
+
+def save_pack(pack, out_dir, assets=None, home=None):
+    """Write a pack as an smb4mm package into out_dir (mod.json, tex/ steps or PNGs, preview.png) and a .zip next to
+    it. Only pieces that really changed are kept (edit steps when only colour changed, a full PNG when `replace` is
+    set or alpha changed). The player's work PNGs are not copied. Returns the mod.json dict. The pack is built in a
+    folder next to out_dir and swapped in only on success, so an error leaves the previous pack (and .zip) intact."""
+    import shutil
+    assets = assets or smb4paths.ASSETS
+    if not pack.get("id"):                                   # never reuse an id of a library mod or a sibling pack
+        from smb4.modmgr import Manager
+        lib = os.path.join(Manager(home=home, check_running=False, on_log=lambda s: None).home, "mods")
+        taken = set(os.listdir(lib)) if os.path.isdir(lib) else set()
+        parent = os.path.dirname(os.path.abspath(out_dir))
+        me = os.path.basename(os.path.abspath(out_dir))
+        taken |= {d for d in (os.listdir(parent) if os.path.isdir(parent) else []) if d != me}
+        pack["id"] = pack_id(pack.get("name"), taken)
+    pid = pack["id"]
+    # gear items carry "zones" (upright zone pictures, one per colour zone; smb4/gear.py) instead of "edited"
+    used = lambda it: it.get("edited") or (it.get("zones") and it["ref"].get("op") == "gear")
+    seen = set()
+    for it in pack.get("items", []):
+        k = (it["ref"].get("container"), it["ref"].get("asset"))
+        if used(it) and k in seen:
+            raise ValueError("%s is in the pack twice" % it["ref"].get("label", "a piece"))
+        seen.add(k)
+    items = [it for it in pack.get("items", []) if used(it)]
+    for it in items:
+        if not it["ref"].get("editable", True):
+            raise ValueError("%s can't be edited yet" % it["ref"].get("label", "that piece"))
+    final = out_dir.rstrip("\\/")
+    out_dir = final + ".saving"
+    shutil.rmtree(out_dir, ignore_errors=True)
+    os.makedirs(out_dir)
+    try:
+        mod = _build_pack(pack, items, pid, out_dir, assets)
+        zip_tmp = _zip_package(out_dir, final + ".zip.saving")
+    except BaseException:
+        shutil.rmtree(out_dir, ignore_errors=True)
+        _remove(final + ".zip.saving")
+        raise
+    old = final + ".old"
+    shutil.rmtree(old, ignore_errors=True)
+    if os.path.isdir(final):
+        os.rename(final, old)
+    try:
+        os.rename(out_dir, final)
+    except OSError:
+        if os.path.isdir(old):
+            os.rename(old, final)
+        raise
+    shutil.rmtree(old, ignore_errors=True)
+    os.replace(zip_tmp, final + ".zip")
+    return mod
+
+
+def _zip_package(folder, zip_path):
+    from smb4 import logotool
+    return logotool.zip_package(folder, zip_path)
+
+
+def _remove(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def _build_pack(pack, items, pid, out_dir, assets):
+    ops, shown, names = [], [], []
+    for i, it in enumerate(items, 1):
+        ref = it["ref"]
+        if ref.get("op") == "gear":
+            from smb4 import gear
+            gops, shot = gear.pack_ops(gear.ITEMS[ref["gear"]], it["zones"], out_dir, "t%02d" % i, assets,
+                                       painted=it.get("painted"))
+            if gops:
+                ops += gops
+                shown.append(shot)
+                names.append(ref["label"])
+            continue
+        orig = load_original(ref, assets)
+        edited, _ = read_work_png(it["edited"], orig.size)
+        key = "t%02d" % i
+        src = None
+        if it.get("replace") or alpha_changed(orig, edited):
+            if not differs(orig, edited) and not it.get("replace"):
+                continue
+            src = {"png": full_replace(edited, out_dir, key)}
+        else:
+            steps = changes_to_steps(orig, edited, out_dir, key)
+            if steps is None:
+                continue
+            src = {"edit": steps}
+        op = ({"op": "texture", "archive": ref["container"], "asset": ref["asset"]} if ref["op"] == "texture"
+              else {"op": "loose", "path": ref["asset"]})
+        op.update(src)
+        ops.append(op)
+        shown.append(edited)
+        names.append(ref.get("label") or ref["asset"])
+    if not ops:
+        raise ValueError("nothing changed yet")
+    park = pack.get("park")
+    where = ""
+    if park:
+        where = " for %s" % park_names(assets).get(park, park)
+    desc = "%s pack%s: %s." % ("Equipment" if pack.get("kind") == "equipment" else "Texture", where, ", ".join(names))
+    mod = {"id": pid, "name": pack.get("name") or pid, "version": pack.get("version") or "1.0.0",
+           "author": pack.get("author") or "", "made_with": MADE_WITH, "format": 1, "description": desc, "ops": ops}
+    with open(os.path.join(out_dir, "mod.json"), "w", encoding="utf-8", newline="\n") as f:
+        json.dump(mod, f, indent=1)
+    _contact_sheet(shown).save(os.path.join(out_dir, "preview.png"))
+    return mod
+
+
+def add_to_manager(out_dir, home=None):
+    """Add the saved pack to the mod manager and enable it in the active profile. Returns the mod id."""
+    from smb4.modmgr import Manager, load_mod
+    mm = Manager(home=home, check_running=False, on_log=lambda s: None)
+    mine = load_mod(out_dir)["id"]
+    old = os.path.join(mm.mod_dir(mine), "mod.json")
+    if os.path.isfile(old):
+        with open(old, encoding="utf-8-sig") as f:
+            if json.load(f).get("made_with") != MADE_WITH:
+                raise ValueError("A mod called '%s' is already in your mod manager; give this pack another name." % mine)
+    mid = mm.add(out_dir)
+    mm.enable(mid)
+    return mid
+
+
+def load_mod_id(out_dir):
+    from smb4.modmgr import load_mod
+    return load_mod(out_dir)["id"]
+
+
+def manager_profile(home=None, skip=None):
+    """(active profile name, [(mod id, looks_only)] of the other mods turned on in it) - so the tool can say what
+    'Apply changes' will install together with a new pack."""
+    from smb4.modmgr import Manager, load_mod, looks_only
+    mm = Manager(home=home, check_running=False, on_log=lambda s: None)
+    others = []
+    for mid in mm.state["enabled"]:
+        if mid == skip:
+            continue
+        try:
+            others.append((mid, looks_only(load_mod(mm.mod_dir(mid)))))
+        except Exception:  # noqa: BLE001  (a mod that won't load is treated as more than looks)
+            others.append((mid, False))
+    return mm.active_profile(), others
+
+
+def overlaps(out_dir, home=None):
+    """[(other enabled mod id, asset)] for every target this pack shares with a mod enabled in the active profile."""
+    from smb4.modmgr import Manager, load_mod, op_key
+    mine = load_mod(out_dir)
+    keys = {op_key(o): o for o in mine["ops"]}
+    mm = Manager(home=home, check_running=False, on_log=lambda s: None)
+    out = []
+    for mid in mm.state["enabled"]:
+        if mid == mine["id"]:
+            continue
+        try:
+            ops = load_mod(mm.mod_dir(mid))["ops"]
+        except Exception:
+            continue
+        for o in ops:
+            if op_key(o) in keys:
+                out.append((mid, o.get("asset") or o.get("path")))
+    return out
+
+
+# --- photo editor round trip ---------------------------------------------------------------------------------------
+
+class FileWatcher:
+    """Watches one work PNG that a photo editor saves. `poll()` -> "changed" (new mtime/size and the PNG reads),
+    "unchanged", "missing" (no file) or "unreadable" (half-written or locked; retried on the next poll). After
+    "changed", `image` / `notes` hold the read result (at `size` when one is given, see read_work_png; a PNG saved
+    without transparency keeps the alpha of `keep_alpha_from`)."""
+
+    def __init__(self, path, size=None, keep_alpha_from=None):
+        self.path, self.size, self.keep_alpha_from = path, size, keep_alpha_from
+        self.sig, self.image, self.notes = None, None, []
+
+    def poll(self):
+        try:
+            st = os.stat(self.path)
+        except OSError:
+            self.sig = None
+            return "missing"
+        sig = (st.st_mtime_ns, st.st_size)
+        if sig == self.sig:
+            return "unchanged"
+        try:
+            if self.size:
+                img, notes = read_work_png(self.path, self.size, self.keep_alpha_from)
+            else:
+                from PIL import Image
+                with Image.open(self.path) as im:
+                    im.load()
+                    img, notes = im.convert("RGBA"), []
+        except Exception:  # noqa: BLE001  (truncated, locked, not a PNG yet: try again next poll)
+            return "unreadable"
+        self.sig, self.image, self.notes = sig, img, notes
+        return "changed"
+
+
+def open_in_editor(path):
+    """Open a PNG in the player's photo editor (the Windows "Edit" verb, else the default app)."""
+    try:
+        os.startfile(path, "edit")
+    except OSError:
+        os.startfile(path)

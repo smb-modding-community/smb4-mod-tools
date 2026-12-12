@@ -1,0 +1,223 @@
+{
+ "texture": "Detroit_FieldWallShort01_ALB.png",
+ "size": [
+  1024,
+  1024
+ ],
+ "source": "texmapgen (UVs of the park's wall)",
+ "parks": [
+  "05"
+ ],
+ "panels": [
+  {
+   "label": "A1",
+   "box": [
+    0,
+    29,
+    128,
+    72
+   ],
+   "visible": true
+  },
+  {
+   "label": "B1",
+   "box": [
+    128,
+    29,
+    143,
+    72
+   ],
+   "visible": true
+  },
+  {
+   "label": "C1",
+   "box": [
+    256,
+    29,
+    128,
+    72
+   ],
+   "visible": true
+  },
+  {
+   "label": "D1",
+   "box": [
+    384,
+    29,
+    128,
+    72
+   ],
+   "visible": true
+  },
+  {
+   "label": "E1",
+   "box": [
+    512,
+    29,
+    256,
+    72
+   ],
+   "visible": true
+  },
+  {
+   "label": "F1",
+   "box": [
+    768,
+    29,
+    256,
+    72
+   ],
+   "visible": true
+  },
+  {
+   "label": "A2",
+   "box": [
+    3,
+    287,
+    125,
+    82
+   ],
+   "visible": true
+  },
+  {
+   "label": "B2",
+   "box": [
+    128,
+    287,
+    128,
+    82
+   ],
+   "visible": true
+  },
+  {
+   "label": "C2",
+   "box": [
+    256,
+    287,
+    128,
+    82
+   ],
+   "visible": true
+  },
+  {
+   "label": "D2",
+   "box": [
+    384,
+    287,
+    128,
+    82
+   ],
+   "visible": true
+  },
+  {
+   "label": "E2",
+   "box": [
+    512,
+    287,
+    128,
+    82
+   ],
+   "visible": true
+  },
+  {
+   "label": "F2",
+   "box": [
+    640,
+    287,
+    128,
+    82
+   ],
+   "visible": true
+  },
+  {
+   "label": "G2",
+   "box": [
+    768,
+    287,
+    128,
+    82
+   ],
+   "visible": true
+  },
+  {
+   "label": "H2",
+   "box": [
+    896,
+    287,
+    128,
+    82
+   ],
+   "visible": true
+  },
+  {
+   "label": "A3",
+   "box": [
+    0,
+    537,
+    512,
+    80
+   ],
+   "visible": true
+  },
+  {
+   "label": "B3",
+   "box": [
+    512,
+    537,
+    512,
+    80
+   ],
+   "visible": true
+  },
+  {
+   "label": "A4",
+   "box": [
+    0,
+    672,
+    255,
+    71
+   ],
+   "visible": true
+  },
+  {
+   "label": "B4",
+   "box": [
+    255,
+    672,
+    256,
+    71
+   ],
+   "visible": true
+  },
+  {
+   "label": "C4",
+   "box": [
+    512,
+    672,
+    512,
+    71
+   ],
+   "visible": true
+  },
+  {
+   "label": "A5",
+   "box": [
+    512,
+    800,
+    165,
+    71
+   ],
+   "visible": true
+  },
+  {
+   "label": "B5",
+   "box": [
+    663,
+    800,
+    361,
+    71
+   ],
+   "visible": true
+  }
+ ]
+}

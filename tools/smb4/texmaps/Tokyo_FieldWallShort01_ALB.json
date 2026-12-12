@@ -1,0 +1,213 @@
+{
+ "texture": "Tokyo_FieldWallShort01_ALB.png",
+ "size": [
+  1024,
+  1024
+ ],
+ "source": "texmapgen (UVs of the park's wall)",
+ "parks": [
+  "02"
+ ],
+ "panels": [
+  {
+   "label": "A1",
+   "box": [
+    0,
+    32,
+    256,
+    66
+   ],
+   "visible": true
+  },
+  {
+   "label": "B1",
+   "box": [
+    512,
+    32,
+    232,
+    66
+   ],
+   "visible": true
+  },
+  {
+   "label": "C1",
+   "box": [
+    768,
+    32,
+    256,
+    66
+   ],
+   "visible": true
+  },
+  {
+   "label": "A2",
+   "box": [
+    0,
+    163,
+    234,
+    65
+   ],
+   "visible": true
+  },
+  {
+   "label": "B2",
+   "box": [
+    516,
+    161,
+    492,
+    73
+   ],
+   "visible": true
+  },
+  {
+   "label": "A3",
+   "box": [
+    0,
+    290,
+    104,
+    75
+   ],
+   "visible": true
+  },
+  {
+   "label": "B3",
+   "box": [
+    127,
+    290,
+    129,
+    75
+   ],
+   "visible": true
+  },
+  {
+   "label": "C3",
+   "box": [
+    834,
+    287,
+    190,
+    82
+   ],
+   "visible": true
+  },
+  {
+   "label": "A4",
+   "box": [
+    0,
+    412,
+    102,
+    74
+   ],
+   "visible": true
+  },
+  {
+   "label": "B4",
+   "box": [
+    140,
+    412,
+    372,
+    74
+   ],
+   "visible": true
+  },
+  {
+   "label": "C4",
+   "box": [
+    768,
+    412,
+    110,
+    74
+   ],
+   "visible": true
+  },
+  {
+   "label": "D4",
+   "box": [
+    922,
+    412,
+    102,
+    74
+   ],
+   "visible": true
+  },
+  {
+   "label": "A5",
+   "box": [
+    0,
+    540,
+    512,
+    74
+   ],
+   "visible": true
+  },
+  {
+   "label": "B5",
+   "box": [
+    512,
+    540,
+    512,
+    74
+   ],
+   "visible": true
+  },
+  {
+   "label": "A6",
+   "box": [
+    0,
+    668,
+    512,
+    74
+   ],
+   "visible": true
+  },
+  {
+   "label": "B6",
+   "box": [
+    512,
+    654,
+    512,
+    74
+   ],
+   "visible": true
+  },
+  {
+   "label": "A7",
+   "box": [
+    0,
+    796,
+    102,
+    74
+   ],
+   "visible": true
+  },
+  {
+   "label": "B7",
+   "box": [
+    145,
+    796,
+    111,
+    74
+   ],
+   "visible": true
+  },
+  {
+   "label": "C7",
+   "box": [
+    512,
+    796,
+    448,
+    74
+   ],
+   "visible": true
+  },
+  {
+   "label": "A8",
+   "box": [
+    922,
+    924,
+    102,
+    74
+   ],
+   "visible": true
+  }
+ ]
+}

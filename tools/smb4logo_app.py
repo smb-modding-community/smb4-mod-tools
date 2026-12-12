@@ -1,5 +1,5 @@
 """SMB4 Logo Tool: turn your own PNG logos into a mod that makes them pickable in Super Mega Baseball 4's logo editor.
-Offline play only. Separate from the mod manager: it saves a logo mod (folder + .zip) and can add it to the mod
+Logos only change looks. Separate from the mod manager: it saves a logo mod (folder + .zip) and can add it to the mod
 manager's list, where you turn it on and Apply like any mod.
 
 Run: python -I tools/smb4logo_app.py        Build the exe: tools/build_exe.ps1 -App logo
@@ -20,7 +20,7 @@ sys.path.append(site.getusersitepackages())
 from smb4 import logotool, modmgr  # noqa: E402
 from smb4.modmgr import Manager, ModError  # noqa: E402
 
-VERSION = "1.7.0"
+VERSION = "1.8.0"
 TITLE = f"SMB4 Logo Tool {VERSION}"
 KIND = {"prop": "Prop", "mascot": "Mascot", "shape": "Shape"}
 TABS = ("prop", "mascot", "shape")
@@ -138,7 +138,7 @@ class App:
         ttk.Button(top, text="Change...", command=self.pick_game).pack(side="right")
         intro = ("Your PNG logos become pieces you can pick in the game's logo editor (a team > Edit Team Logos > "
                  "Create Layer > Image). Each logo takes the place of one Mascot, Prop or Shape and can get its own "
-                 "name. The result is a mod: add it to the SMB4 Mod Manager, turn it on and Apply. Offline play only.")
+                 "name. The result is a mod: add it to the SMB4 Mod Manager, turn it on and Apply. Logos only change looks: fine for online play.")
         ttk.Label(r, text=intro, wraplength=830, foreground="#333").pack(anchor="w", **pad)
         nm = ttk.Frame(r)
         nm.pack(fill="x", **pad)

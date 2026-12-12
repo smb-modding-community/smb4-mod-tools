@@ -515,6 +515,93 @@ def modmgr_reports_extras_next_to_exe():
         shutil.rmtree(tmp, ignore_errors=True)
 
 @test
+def modmgr_online_safety_by_op():
+    # Texture packs T1: looks-only mods (textures, sounds, text, logos) get the online-OK state; anything else, or
+    # any file next to the exe, stays offline-only.
+    import tempfile, shutil, json
+    from smb4 import modmgr as M
+    tmp = tempfile.mkdtemp(prefix='smb4mm_online_')
+    try:
+        g = os.path.join(tmp, 'game'); a = os.path.join(g, 'D3D12', 'assets'); os.makedirs(a)
+        for f in ('game.cfg', 'steam_api64.dll', 'supermegabaseball.exe'):
+            open(os.path.join(g, f), 'wb').close()
+        home = os.path.join(tmp, 'home')
+        mm = M.Manager(home=home, assets=a, check_running=False, on_log=lambda s: None)
+        ops = {'tex': {'op': 'texture', 'archive': 'A', 'asset': 'x.png', 'png': 'x.png'},
+               'logo': {'op': 'logo_component', 'component': 'Fuzzy', 'png': 'x.png'},
+               'fence': {'op': 'fence', 'stadium': 'Stadium05', 'scale': 1.0}}
+        for mid, op in ops.items():
+            d = os.path.join(home, 'mods', mid); os.makedirs(d)
+            open(os.path.join(d, 'x.png'), 'wb').close()
+            json.dump({'id': mid, 'name': mid, 'version': '1', 'ops': [op]}, open(os.path.join(d, 'mod.json'), 'w'))
+        loaded = {mid: M.load_mod(mm.mod_dir(mid)) for mid in ops}
+        assert [M.looks_only(loaded[m]) for m in ('tex', 'logo', 'fence')] == [True, True, False]
+        mm.state['applied'] = []
+        assert mm.online_state() == 'original'
+        mm.state['applied'] = ['tex', 'logo']
+        assert mm.online_state() == 'looks'
+        mm.state['applied'] = ['tex', 'logo', 'fence']
+        assert mm.online_state() == 'offline'
+        mm.state['applied'] = ['tex', 'gone']          # a mod that no longer loads counts as offline
+        assert mm.online_state() == 'offline'
+        mm.state['applied'] = ['tex', 'logo']
+        # final review (2026-12-11): the bar only fails toward red. apply() records whether what it applied was
+        # looks-only; editing the library afterwards (a looks-only copy over an applied fence mod) changes nothing
+        mm.compose = lambda targets: ({}, {})        # no stadium in this fake game: compose nothing, keep the flow
+        mm.state['enabled'][:] = ['tex', 'fence']
+        mm.apply()
+        assert mm.state['applied_looks'] is False and mm.online_state() == 'offline'
+        json.dump({'id': 'fence', 'name': 'fence', 'version': '2', 'ops': [ops['tex']]},
+                  open(os.path.join(home, 'mods', 'fence', 'mod.json'), 'w'))
+        assert M.looks_only(M.load_mod(mm.mod_dir('fence')))
+        assert mm.online_state() == 'offline', 'library edited after apply must not turn the bar green'
+        assert M.Manager(home=home, assets=a, check_running=False, on_log=lambda s: None).online_state() == 'offline'
+        mm.state['enabled'][:] = ['tex', 'logo']
+        mm.apply()
+        assert mm.state['applied_looks'] is True and mm.online_state() == 'looks'
+        mm.state['enabled'][:] = ['tex', 'gone']
+        mm.compose = lambda targets: ({}, {})
+        mm.plan = lambda: ({}, [])                   # a mod that doesn't load: applied_looks False
+        mm.apply()
+        assert mm.state['applied_looks'] is False and mm.online_state() == 'offline'
+        mm.restore()
+        assert 'applied_looks' not in mm.state and mm.online_state() == 'original'
+        mm.state['applied'] = ['tex', 'logo']
+        open(os.path.join(g, 'version.dll'), 'wb').close()
+        assert mm.online_state() == 'offline'
+        os.remove(os.path.join(g, 'version.dll'))
+        # 2026-12-12: Cancel stops apply before anything is written (window's Cancel / close while busy)
+        c = M.Manager(home=home, assets=a, check_running=False, on_log=lambda s: None)
+        c.state['enabled'][:] = ['tex', 'fence']
+        before = json.dumps(c.state, sort_keys=True)
+        c.plan = lambda: ({}, [])
+        c.cancel_event.set()
+        try:
+            c.apply(); raise AssertionError('apply ran although cancelled')
+        except M.Cancelled:
+            pass
+        assert not c.writing and json.loads(before)['applied'] == c.state['applied']
+        seen = []
+        c.plan = lambda: ({('loose', 'p', 'x'): ('tex', {'op': 'loose', 'path': 'p'}, '')}, [])
+        c.original = lambda rel: seen.append(rel)
+        try:
+            c.apply(); raise AssertionError('apply ran although cancelled')
+        except M.Cancelled:
+            pass
+        assert seen == [], 'compose must stop before reading the first target'
+        c.cancel_event.clear(); c.compose = lambda t: ({}, {}); c.plan = lambda: ({}, [])
+        c.apply()
+        assert c.state['applied'] == ['tex', 'fence'] and not c.writing
+        # Texture Tool's Save and add names the profile and the other mods it would install with the pack
+        json.dump({'id': 'fence', 'name': 'fence', 'version': '3', 'ops': [ops['fence']]},
+                  open(os.path.join(home, 'mods', 'fence', 'mod.json'), 'w'))   # a gameplay mod again
+        from smb4 import texturetool as T
+        prof, others = T.manager_profile(home=home, skip='tex')
+        assert prof == c.active_profile() and dict(others) == {'fence': False}, (prof, others)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
 def modmgr_save_snapshots():
     # S2: apply/restore snapshot the save folder first (real game only; a test copy of assets turns it off unless
     # saves= is given); zip == folder content; only the newest KEEP_SAVE_BACKUPS stay.
@@ -1446,6 +1533,135 @@ def modmgr_logo_slot_op():
         shutil.rmtree(tmp, ignore_errors=True)
 
 @test
+def modmgr_profiles():
+    # Profiles (2026-12-11): one library, an on/off list per profile; state["enabled"] mirrors the active list (old exes).
+    # Switching = ensure_closed + apply (files no longer wanted are restored first); restore() is byte-exact.
+    import json, shutil, tempfile
+    import site; sys.path.append(site.getusersitepackages())
+    from PIL import Image
+    from smb4.modmgr import Manager, ModError
+    need_game()
+    A = os.path.join(smb4.GAME, 'D3D12', 'assets')
+    maps = 'characters/baseball/Props/maps/'
+    files = {'a': maps + 'Bat_HandleTape_01_ALB.png.mt.stream', 'b': maps + 'Bat_Branding_Chumpton_MSK.png.mt.stream'}
+    tmp = tempfile.mkdtemp(prefix='smb4mm_profiles_')
+    try:
+        fake = os.path.join(tmp, 'assets')
+        for rel in files.values():
+            os.makedirs(os.path.dirname(os.path.join(fake, *rel.split('/'))), exist_ok=True)
+            shutil.copyfile(os.path.join(A, *rel.split('/')), os.path.join(fake, *rel.split('/')))
+        snap = lambda: {rel: open(os.path.join(fake, *rel.split('/')), 'rb').read() for rel in files.values()}
+        orig = snap()
+        home = os.path.join(tmp, 'home')
+        mk = lambda **k: Manager(home=home, assets=fake, check_running=k.get('check_running', False), on_log=lambda s: None)
+        mm = mk()
+        for mid, rel in files.items():          # two tiny mods on different loose textures (solid colour at the texture's size)
+            import phyretex
+            t = phyretex.parse(phyretex.inflate(mm.original_readonly(rel)))
+            d = os.path.join(tmp, 'src_' + mid); os.makedirs(d)
+            Image.new('RGBA', (t['width'], t['height']), (255, 0, 0, 255) if mid == 'a' else (0, 0, 255, 255)).save(
+                os.path.join(d, 'x.png'))
+            json.dump({'id': mid, 'name': mid, 'version': '1', 'format': 1,
+                       'ops': [{'op': 'loose', 'path': rel, 'png': 'x.png'}]}, open(os.path.join(d, 'mod.json'), 'w'))
+            mm.add(d)
+        # old-style state (no profiles) migrates to "Default"
+        mm.enable('a'); mm.apply()
+        s = json.load(open(os.path.join(home, 'state.json')))
+        for k in ('profiles', 'profile'):
+            s.pop(k, None)
+        json.dump(s, open(os.path.join(home, 'state.json'), 'w'))
+        mm = mk()
+        assert mm.profiles() == ['Default'] and mm.active_profile() == 'Default'
+        assert mm.state['profiles'] == {'Default': ['a']} and mm.state['enabled'] == ['a']
+        after_a = snap()
+        assert after_a[files['a']] != orig[files['a']] and after_a[files['b']] == orig[files['b']]
+        # a new empty profile; enabling acts on it, Default keeps its list
+        mm.new_profile('Testing')
+        for bad in (lambda: mm.new_profile('Testing'), lambda: mm.new_profile('  '), lambda: mm.new_profile('x', 'Nope'),
+                    lambda: mm.use_profile('Nope'), lambda: mm.delete_profile('Nope'), lambda: mm.rename_profile('Nope', 'y'),
+                    lambda: mm.rename_profile('Testing', 'Default')):
+            try:
+                bad(); raise AssertionError('should raise')
+            except ModError:
+                pass
+        mm.use_profile('Testing')
+        assert mm.state['enabled'] == [] and mm.active_profile() == 'Testing'
+        mm.enable('b')
+        assert mm.state['enabled'] == ['b'] and mm.state['profiles'] == {'Default': ['a'], 'Testing': ['b']}
+        assert json.load(open(os.path.join(home, 'state.json')))['enabled'] == ['b']      # old exes read this
+        try:
+            mm.delete_profile('Testing'); raise AssertionError('deleting the active profile must fail')
+        except ModError:
+            pass
+        mm.apply()
+        assert snap()[files['b']] != orig[files['b']] and snap()[files['a']] == orig[files['a']]
+        # switching = apply of the other list alone
+        mm.switch_profile('Default')
+        assert mm.state['applied'] == ['a'] and snap() == after_a
+        # game running: switch is refused and nothing changes
+        mm2 = mk(check_running=True)
+        def running():
+            raise ModError('the game is running')
+        mm2.ensure_closed = running
+        try:
+            mm2.switch_profile('Testing'); raise AssertionError('switch must be refused')
+        except ModError:
+            pass
+        assert mm2.active_profile() == 'Default' and mm2.state['enabled'] == ['a'] and snap() == after_a
+        assert mk().active_profile() == 'Default'
+        # final review (2026-12-11): an older exe (<= 1.7.0) changed and applied "enabled" only -> kept on load,
+        # written into the active profile (the same list object)
+        st = json.load(open(os.path.join(home, 'state.json')))
+        st['enabled'] = ['a', 'b']
+        json.dump(st, open(os.path.join(home, 'state.json'), 'w'))
+        old_exe = mk()
+        assert old_exe.state['profiles']['Default'] == ['a', 'b'] and old_exe.state['enabled'] is old_exe.state['profiles']['Default']
+        st['enabled'] = ['a']
+        json.dump(st, open(os.path.join(home, 'state.json'), 'w'))
+        mm = mk()
+        assert mm.state['profiles']['Default'] == ['a'] and mm.state['profiles']['Testing'] == ['b']
+        # copy, rename, delete
+        mm.new_profile('Both', copy_from='Default'); assert mm.state['profiles']['Both'] == ['a']
+        mm.state['profiles']['Both'].append('b')
+        mm.rename_profile('Both', 'Pair'); assert mm.state['profiles']['Pair'] == ['a', 'b'] and 'Both' not in mm.profiles()
+        mm.rename_profile('Default', 'Main'); assert mm.active_profile() == 'Main' and mm.state['enabled'] == ['a']
+        mm.delete_profile('Pair'); mm.delete_profile('Testing')
+        try:
+            mm.delete_profile('Main'); raise AssertionError('last/active profile must stay')
+        except ModError:
+            pass
+        # remove() refuses a mod that any profile lists; switch refuses a profile with a missing mod
+        mm.new_profile('Other'); mm.state['profiles']['Other'].append('b'); mm.save()
+        try:
+            mm.remove('b'); raise AssertionError('remove must be refused')
+        except ModError as e:
+            assert 'Other' in str(e)
+        shutil.rmtree(mm.mod_dir('b'))     # simulate a vanished mod
+        try:
+            mm.switch_profile(' Other '); raise AssertionError('switch must be refused')
+        except ModError:
+            pass
+        assert mm.active_profile() == 'Main' and snap() == after_a
+        # apply failing mid-switch: previous profile is put back
+        d = os.path.join(tmp, 'src_b'); mm.add(d)
+        real = mm.apply
+        def boom(*a, **k):
+            raise ModError('boom')
+        mm.apply = boom
+        try:
+            mm.switch_profile('Other'); raise AssertionError('must raise')
+        except ModError:
+            pass
+        mm.apply = real
+        assert mm.active_profile() == 'Main' and mm.state['enabled'] == ['a'] and snap() == after_a
+        assert mk().active_profile() == 'Main' and mk().state['enabled'] == ['a']
+        mm.delete_profile(' Other ')
+        mm.restore()
+        assert snap() == orig
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
 def modmgr_logo_component_op():
     # Logo tool (2026-11-28, in game ✅): "logo_component" replaces an editor Mascot/Prop/Shape: first layer = the
     # fitted PNG, other layers transparent, tint "none" switches the first layer's default team tint off in the agx.
@@ -1792,6 +2008,33 @@ def mod_manager_polish_offline():
         tgt, args = G.restore_shortcut_cmd()
         assert '--restore' in args and os.path.isfile(tgt)
     finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+@test
+def gui_sibling_app_command():
+    import tempfile, shutil
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import smb4mm_gui as G
+    assert G.sibling_app("SMB4TextureTool")[-1].endswith("smb4texture_app.py")
+    assert G.sibling_app("SMB4LogoTool")[-1].endswith("smb4logo_app.py")
+    assert G.sibling_app("SMB4LogoTool")[1] == "-I"
+    d = tempfile.mkdtemp()
+    old = (getattr(sys, 'frozen', None), sys.executable)
+    try:
+        sys.frozen = True
+        sys.executable = os.path.join(d, 'SMB4ModManager.exe')
+        assert G.sibling_app("SMB4LogoTool") is None
+        exe = os.path.join(d, 'SMB4LogoTool.exe')
+        open(exe, 'wb').close()
+        assert G.sibling_app("SMB4LogoTool") == [exe]
+        assert G.sibling_app("SMB4TextureTool") is None
+    finally:
+        sys.executable = old[1]
+        if old[0] is None:
+            del sys.frozen
+        else:
+            sys.frozen = old[0]
         shutil.rmtree(d, ignore_errors=True)
 
 
@@ -2441,6 +2684,619 @@ def polo_layout():
         assert abs(math.hypot(cx, cy) / 0.3048 - line - 0.98) < 0.1, (n, math.hypot(cx, cy) / 0.3048)
     mods = [json.load(open(lab_pkg(f'mods/packages/{k}/mod.json'))) for k in ('lab-polo-field', 'lab-polo-walls')]
     assert [m['id'] for m in mods] == ['lab-polo-field', 'lab-polo-walls']
+
+@test
+def texturetool_park_list_and_upright():
+    # Task 4 (2026-12-11): a park's texture list with friendly names, served from a per-build cache; originals upright.
+    import tempfile
+    import smb4assets, mtarchive, phyretex
+    from smb4 import texturetool as T
+    need_game()
+    assert len(T.PARKS) == 24 and T.PARKS[5] == 'Stadium05'
+    assert T.park_names()['Stadium05'] == 'Motor Yard'
+    assert T.friendly_name('assets/maps/stadiums/_Detroit/Detroit_FieldWall01_ALB.png') == ('Outfield wall', 'Walls')
+    with tempfile.TemporaryDirectory() as cd:
+        refs = T.park_textures('Stadium05', cache_dir=cd)
+        wall = [r for r in refs if r['label'] == 'Outfield wall']
+        assert wall and wall[0]['asset'].endswith('Detroit_FieldWall01_ALB.png'), [r['label'] for r in refs]
+        wall = wall[0]
+        assert wall['width'] == wall['height'] == 2048 and wall['editable'] and wall['group'] == 'Walls'
+        assert not any('_NRM' in r['asset'] for r in refs)
+        short = [r for r in refs if r['asset'].endswith('Detroit_FieldWallShort01_ALB.png')]
+        assert short and short[0]['label'] == 'Foul-side wall', short
+        assert not any('/tools/' in r['asset'] or r['asset'].split('/')[-1].startswith('PT_') for r in refs)
+        labels = [r['label'] for r in refs]
+        assert len(labels) == len(set(labels)), labels
+        orig = smb4assets.scan
+        smb4assets.scan = lambda *a, **k: (_ for _ in ()).throw(AssertionError('scan called: not cached'))
+        try:
+            adv = T.park_textures('Stadium05', cache_dir=cd, advanced=True)
+        finally:
+            smb4assets.scan = orig
+        assert any('_NRM' in r['asset'] for r in adv) and len(adv) > len(refs)
+        assert any('/tools/' in r['asset'] for r in adv)
+        rows = [r for r in smb4assets.scan(only='^Stadium05$', say=lambda *a: None) if r['kind'] == 'texture']
+        assert len(adv) == len(rows)
+        assert sum(not r['editable'] for r in adv) == sum(not r['op'] for r in rows)
+        img = T.load_original(wall)
+        blob = mtarchive.inflate_archive(wall['container'], smb4paths.ASSETS)
+        (o, n), = [(o, n) for o, n, nm in mtarchive.clusters(blob) if nm == wall['asset']]
+        raw = phyretex.to_image(phyretex.parse(blob[o:o + n])).convert('RGBA')
+        from PIL import Image, ImageChops
+        assert img.size == (2048, 2048)
+        assert ImageChops.difference(img, raw.transpose(Image.FLIP_TOP_BOTTOM)).getbbox() is None
+        assert ImageChops.difference(T.to_stored(img, wall), raw).getbbox() is None
+        th = dict((r['asset'], im) for r, im in T.thumbnails([wall] + refs[:2], 48))
+        assert len(th) == 3 and th[wall['asset']].size == (48, 48)
+        assert ImageChops.difference(th[wall['asset']], img.resize((48, 48), Image.LANCZOS)).getbbox() is None
+
+@test
+def texturetool_changes_to_steps():
+    # Task 5 (2026-12-11): only changed pixels become overlay+mask steps (stored orientation); no game needed.
+    import tempfile
+    from smb4 import texturetool as T, edits     # edits adds the user site (numpy, PIL) under -I
+    import numpy as np
+    from PIL import Image
+    g = np.zeros((256, 256, 4), np.uint8)
+    g[..., 0] = np.arange(256)[None, :]
+    g[..., 1] = np.arange(256)[:, None]
+    g[..., 2] = 90
+    g[..., 3] = 255
+    orig = Image.fromarray(g, 'RGBA')
+    with tempfile.TemporaryDirectory() as d:
+        assert T.changes_to_steps(orig, orig.copy(), d, 'a') is None
+        noisy = np.clip(g.astype(int) + np.random.RandomState(1).randint(-1, 2, g.shape), 0, 255).astype(np.uint8)
+        noisy[..., 3] = 255
+        assert T.changes_to_steps(orig, Image.fromarray(noisy, 'RGBA'), d, 'b') is None
+        e = g.copy()
+        e[10:30, 10:50] = (255, 0, 0, 255)
+        edited = Image.fromarray(e, 'RGBA')
+        steps = T.changes_to_steps(orig, edited, d, 'c')
+        assert steps == [{'overlay': 'tex/c_overlay.png', 'mask': 'tex/c_mask.png'}], steps
+        out = T.to_upright(edits.apply_texture(T.to_stored(orig), steps, d))
+        o = np.asarray(out, int)
+        assert np.abs(o[10:30, 10:50] - e[10:30, 10:50]).max() <= 1
+        m = np.ones((256, 256), bool)
+        m[8:32, 8:52] = False
+        assert (o[m] == g[m].astype(int)).all()
+        ov = np.asarray(Image.open(os.path.join(d, 'tex/c_overlay.png')).convert('RGBA').transpose(Image.FLIP_TOP_BOTTOM))
+        assert (ov[..., 3][m] == 0).all() and ov[20, 20, 3] == 255
+        assert Image.open(os.path.join(d, 'tex/c_mask.png')).mode == 'L'
+        ga = g.copy()
+        ga[100:140, 100:140, 3] = 0
+        oa = Image.fromarray(ga, 'RGBA')
+        def box(arr, ys, xs, v):
+            c = arr.copy(); c[ys, xs] = v; return Image.fromarray(c, 'RGBA')
+        assert not T.alpha_changed(oa, box(ga, slice(10, 30), slice(10, 50), (255, 0, 0, 255)))
+        assert T.alpha_changed(oa, box(ga, slice(110, 130), slice(110, 130), (255, 0, 0, 255)))
+        assert T.alpha_changed(oa, box(ga, slice(10, 30), slice(10, 50), (255, 0, 0, 100)))
+        assert not T.alpha_changed(oa, oa.copy())
+        rel = T.full_replace(edited, d, 'c')
+        assert os.path.isfile(os.path.join(d, rel))
+        back = Image.open(os.path.join(d, rel)).convert('RGBA').transpose(Image.FLIP_TOP_BOTTOM)
+        assert np.array_equal(np.asarray(back), e)
+        Image.new('RGB', (100, 50), (1, 2, 3)).save(os.path.join(d, 'rgb.png'))
+        im, notes = T.read_work_png(os.path.join(d, 'rgb.png'), (256, 256))
+        assert im.mode == 'RGBA' and im.size == (256, 256) and any('resized' in n for n in notes), notes
+        assert 'converted from a picture without transparency' in notes, notes
+        Image.new('P', (256, 256), 3).save(os.path.join(d, 'pal.png'))
+        im, notes = T.read_work_png(os.path.join(d, 'pal.png'), (256, 256))
+        assert im.mode == 'RGBA' and im.size == (256, 256) and notes == ['converted from a palette picture'], notes
+        Image.new('RGBA', (256, 256), (1, 2, 3, 255)).save(os.path.join(d, 'ok.png'))
+        assert T.read_work_png(os.path.join(d, 'ok.png'), (256, 256))[1] == []
+        Image.fromarray(np.full((256, 256), 40000, np.uint16)).save(os.path.join(d, 'sx.png'))
+        im, notes = T.read_work_png(os.path.join(d, 'sx.png'), (256, 256))
+        assert im.mode == 'RGBA' and im.size == (256, 256) and notes == ['converted from a 16-bit picture'], notes
+        # final review (2026-12-11): an editor that saves without transparency (MS Paint 24-bit) keeps the alpha of
+        # the picture the tool wrote out, so holes stay holes and a colour edit stays an edit step
+        rgb = ga[..., :3].copy()
+        rgb[10:30, 10:50] = (255, 0, 0)
+        Image.fromarray(rgb, 'RGB').save(os.path.join(d, 'paint.png'))
+        im, notes = T.read_work_png(os.path.join(d, 'paint.png'), (256, 256), keep_alpha_from=oa)
+        assert np.array_equal(np.asarray(im)[..., 3], ga[..., 3]), 'alpha of the written picture not kept'
+        assert not T.alpha_changed(oa, im)
+        assert T.changes_to_steps(oa, im, d, 'k') is not None
+        assert T.read_work_png(os.path.join(d, 'paint.png'), (256, 256))[0].getpixel((120, 120))[3] == 255
+        w = T.FileWatcher(os.path.join(d, 'paint.png'), (256, 256), keep_alpha_from=oa)
+        assert w.poll() == 'changed' and np.array_equal(np.asarray(w.image)[..., 3], ga[..., 3])
+        Image.fromarray(np.dstack([rgb, np.full((256, 256), 200, np.uint8)]), 'RGBA').save(os.path.join(d, 'pa.png'))
+        im, _ = T.read_work_png(os.path.join(d, 'pa.png'), (256, 256), keep_alpha_from=oa)
+        assert (np.asarray(im)[..., 3] == 200).all(), 'a saved alpha must win'
+
+@test
+def texturetool_box_maps_pattern():
+    # Task 6 (2026-12-11): draw-a-box placement, Motor Yard wall panel map, labelled test pattern; no game needed.
+    import json, tempfile
+    from smb4 import texturetool as T, edits     # edits adds the user site (numpy, PIL) under -I
+    import numpy as np
+    from PIL import Image
+    with tempfile.TemporaryDirectory() as d:
+        pic = os.path.join(d, 'red.png')
+        Image.new('RGBA', (100, 50), (255, 0, 0, 255)).save(pic)
+        base = Image.new('RGBA', (256, 256), (255, 255, 255, 255))
+        def red(im):
+            a = np.asarray(im)
+            return (a[..., 0] == 255) & (a[..., 1] == 0)
+        r = red(T.place_picture(base, pic, (0, 0, 200, 200), 'fit'))
+        assert set(np.nonzero(r.any(axis=1))[0]) == set(range(50, 150)), np.nonzero(r.any(axis=1))[0][[0, -1]]
+        assert r[50:150, :200].all() and not r[:, 200:].any()      # 100x50 scaled up to 200x100, centred
+        assert red(T.place_picture(base, pic, (0, 0, 200, 200), 'fill'))[:200, :200].all()
+        assert not red(T.place_picture(base, pic, (0, 0, 200, 200), 'fill'))[200:, :].any()
+        assert red(T.place_picture(base, pic, (0, 0, 200, 200), 'stretch'))[:200, :200].all()
+        assert T.place_picture(base, pic, (0, 0, 200, 200)).size == (256, 256)
+        assert np.asarray(base)[..., 1].min() == 255                 # base untouched
+        Image.new('RGBA', (50, 50), (0, 0, 255, 0)).save(pic)      # transparent picture shows the base
+        assert not (np.asarray(T.place_picture(base, pic, (0, 0, 200, 200), 'stretch'))[..., 0] < 255).any()
+    ref = {'asset': 'x/y/Detroit_FieldWall01_ALB.png', 'container': 'x'}
+    m = T.panel_map(ref)
+    assert m and m['texture'] == 'Detroit_FieldWall01_ALB.png' and '05' in m['parks']
+    # snap maps from the parks' own wall UVs (tools/texmapgen.py, 2026-12-12): every park 01-23 has one
+    maps = [json.load(open(os.path.join(T.MAPS, f), encoding='utf-8')) for f in os.listdir(T.MAPS) if f.endswith('.json')]
+    assert {p for mm in maps for p in mm['parks']} == {'%02d' % n for n in range(1, 24)}
+    for mm in maps:
+        W, H = mm['size']
+        labels = [p['label'] for p in mm['panels']]
+        assert labels and len(set(labels)) == len(labels), mm['texture']
+        boxes = [p['box'] for p in mm['panels']]
+        for x, y, w, h in boxes:
+            assert x >= 0 and y >= 0 and w > 0 and h > 0 and x + w <= W and y + h <= H, (mm['texture'], x, y, w, h)
+        for i, a in enumerate(boxes):                       # no two panels overlap by more than 20% of the smaller
+            for b in boxes[i + 1:]:
+                ov = max(0, min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])) * max(0, min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]))
+                assert ov <= 0.2 * min(a[2] * a[3], b[2] * b[3]) + 1, (mm['texture'], a, b)
+    # Motor Yard: the two big ads of row 4 (Pyramid Investments, Bro Boom) are each one panel, half the width
+    big = [p['box'] for p in m['panels'] if abs(p['box'][2] - m['size'][0] // 2) <= 2 and p['box'][3] > m['size'][1] // 6]
+    assert len(big) == 2, big
+    assert T.panel_map({'asset': 'a/Nothing_Here_ALB.png', 'container': 'x'}) is None
+    pat = T.test_pattern((2048, 2048))
+    assert pat.size == (2048, 2048)
+    a = np.asarray(pat.convert('RGB'))
+    for r_ in range(8):
+        for c_ in range(8):
+            cell = a[r_ * 256:(r_ + 1) * 256, c_ * 256:(c_ + 1) * 256].reshape(-1, 3)
+            assert len(np.unique(cell, axis=0)) >= 2, (r_, c_)
+
+@test
+def texturetool_pack_save_apply_restore():
+    # Task 7 (2026-12-11): a pack of edit steps from the player's install: save, zip, add, apply, restore, overlaps.
+    import json, shutil, tempfile
+    from smb4 import texturetool as T, edits, logotool, modcheck
+    from smb4.modmgr import Manager, parse_index, load_mod
+    import numpy as np
+    from PIL import Image
+    need_game()
+    A = smb4paths.ASSETS
+    tmp = tempfile.mkdtemp(prefix='smb4mm_texpack_')
+    try:
+        fake = os.path.join(tmp, 'assets'); os.makedirs(fake)
+        idx = 'Stadium05.mt.index'
+        for rel in [idx] + parse_index(open(os.path.join(A, idx), 'rb').read()):
+            shutil.copyfile(os.path.join(A, rel), os.path.join(fake, rel))
+        snap = lambda: {os.path.relpath(os.path.join(r, f), fake): open(os.path.join(r, f), 'rb').read()
+                        for r, _, fs in os.walk(fake) for f in fs}
+        before = snap()
+        cd = os.path.join(tmp, 'cache')
+        refs = T.park_textures('Stadium05', assets=fake, cache_dir=cd)
+        wall = [r for r in refs if r['label'] == 'Outfield wall'][0]
+        assert T.pack_id('M\u00f6tor Y\u00e4rd! \U0001f389', {'motor-yard'}) == 'motor-yard-2'
+        assert T.pack_id('Motor Yard', {'motor-yard', 'motor-yard-2'}) == 'motor-yard-3'
+        assert T.pack_id('!!!', set()) == 'texture-pack' and len(T.pack_id('a' * 90, set())) <= 40
+        orig = T.load_original(wall, fake)
+        pmap = T.panel_map(wall)
+        sx, sy = orig.width / pmap['size'][0], orig.height / pmap['size'][1]
+        px = lambda b: (round(b[0] * sx), round(b[1] * sy), round(b[2] * sx), round(b[3] * sy))
+        painted, other = px(pmap['panels'][0]['box']), px(pmap['panels'][-1]['box'])
+        red = os.path.join(tmp, 'red.png'); Image.new('RGBA', (64, 64), (255, 0, 0, 255)).save(red)
+        edited = T.place_picture(orig, red, painted, 'stretch')
+        work = os.path.join(tmp, 'wall.png'); edited.save(work)
+        pack = {'name': 'Mine', 'author': 'me', 'version': '1.0.0', 'kind': 'stadium', 'park': 'Stadium05',
+                'items': [{'ref': wall, 'edited': work, 'replace': False, 'zones': None},
+                          {'ref': refs[0], 'edited': None, 'replace': False}]}
+        out = os.path.join(tmp, 'mine')
+        mod = T.save_pack(pack, out, assets=fake)
+        m = load_mod(out)
+        assert [(o['op'], o['archive'], o['asset']) for o in m['ops']] == [('texture', 'Stadium05', wall['asset'])]
+        assert 'edit' in m['ops'][0] and 'png' not in m['ops'][0] and m['id'] == 'mine' and mod['format'] == 1
+        assert not modcheck.check(out).errors, modcheck.check(out).errors
+        assert os.path.isfile(os.path.join(out, 'preview.png')) and not os.path.exists(os.path.join(out, 'wall.png'))
+        assert os.path.isfile(logotool.zip_package(out)) and mod['made_with'] == 'SMB4 Texture Tool'
+        assert mod['id'] == 'mine'
+        home = os.path.join(tmp, 'home')
+        assert T.add_to_manager(out, home=home) == 'mine'
+        mm = Manager(home=home, assets=fake, check_running=False, on_log=lambda s: None)
+        assert 'mine' in mm.state['enabled']
+        mm.apply()
+        got = T.load_original(wall, fake)
+        a, b = np.asarray(got, int), np.asarray(orig, int)
+        x, y, w, h = painted
+        assert a[y + 4:y + h - 4, x + 4:x + w - 4, 0].mean() > 200 and a[y + 4:y + h - 4, x + 4:x + w - 4, 1].mean() < 60
+        x, y, w, h = other
+        assert np.abs(a[y:y + h, x:x + w] - b[y:y + h, x:x + w]).max() <= 2
+        mm.restore()
+        assert snap() == before
+        # nothing changed / not editable
+        for bad in ({'items': [{'ref': wall, 'edited': None, 'replace': False}]},
+                    {'items': []}):
+            try:
+                T.save_pack(dict(pack, **bad), os.path.join(tmp, 'bad'), assets=fake); raise AssertionError('no raise')
+            except ValueError as e:
+                assert 'nothing changed' in str(e)
+        same = os.path.join(tmp, 'same.png'); orig.save(same)
+        try:
+            T.save_pack(dict(pack, items=[{'ref': wall, 'edited': same, 'replace': False}]), os.path.join(tmp, 'bad'), assets=fake)
+            raise AssertionError('no raise')
+        except ValueError as e:
+            assert 'nothing changed' in str(e)
+        try:
+            T.save_pack(dict(pack, items=[{'ref': dict(wall, editable=False), 'edited': work, 'replace': False}]),
+                        os.path.join(tmp, 'bad'), assets=fake)
+            raise AssertionError('no raise')
+        except ValueError as e:
+            assert "can't be edited" in str(e)
+        # alpha change -> full replace (png), replace flag -> png
+        ga = Image.open(same).convert('RGBA'); arr = np.asarray(ga).copy(); arr[100:140, 100:140, 3] = 0
+        alpha = os.path.join(tmp, 'alpha.png'); Image.fromarray(arr, 'RGBA').save(alpha)
+        out2 = os.path.join(tmp, 'alphapack')
+        T.save_pack(dict(pack, name='Alpha', id=None, items=[{'ref': wall, 'edited': alpha, 'replace': False}]), out2, assets=fake)
+        o2 = load_mod(out2)['ops'][0]
+        assert 'png' in o2 and 'edit' not in o2 and os.path.isfile(os.path.join(out2, o2['png']))
+        out3 = os.path.join(tmp, 'replpack')
+        T.save_pack(dict(pack, name='Repl', id=None, items=[{'ref': wall, 'edited': work, 'replace': True}]), out3, assets=fake)
+        assert 'png' in load_mod(out3)['ops'][0]
+        # ids never collide with library mods; a foreign mod is never replaced; own packs are
+        lib = os.path.join(home, 'mods', 'brewers'); os.makedirs(lib)
+        json.dump({'id': 'brewers', 'name': 'Brewers', 'version': '1', 'ops': []}, open(os.path.join(lib, 'mod.json'), 'w'))
+        pk = dict(pack, name='Brewers', id=None, items=[{'ref': wall, 'edited': work, 'replace': False}])
+        ob = os.path.join(tmp, 'brewers-pack')
+        assert T.save_pack(pk, ob, assets=fake, home=home)['id'] == 'brewers-2' and pk['id'] == 'brewers-2'
+        pk2 = dict(pk, id='brewers'); ob2 = os.path.join(tmp, 'b2')
+        T.save_pack(pk2, ob2, assets=fake, home=home)
+        mj = open(os.path.join(lib, 'mod.json'), 'rb').read()
+        try:
+            T.add_to_manager(ob2, home=home); raise AssertionError('no raise')
+        except ValueError as e:
+            assert "'brewers' is already in your mod manager" in str(e)
+        assert open(os.path.join(lib, 'mod.json'), 'rb').read() == mj
+        T.save_pack(pk, ob, assets=fake, home=home)
+        assert pk['id'] == 'brewers-2' and T.add_to_manager(ob, home=home) == 'brewers-2'
+        assert T.add_to_manager(ob, home=home) == 'brewers-2'
+        try:
+            T.save_pack(dict(pack, items=[{'ref': wall, 'edited': work}] * 2), os.path.join(tmp, 'bad'), assets=fake)
+            raise AssertionError('no raise')
+        except ValueError as e:
+            assert 'twice' in str(e)
+        # overlaps
+        mm.disable('mine')
+        assert T.overlaps(out2, home=home) == []
+        T.add_to_manager(out, home=home)
+        assert T.overlaps(out2, home=home) == [('mine', wall['asset'])], T.overlaps(out2, home=home)
+        assert T.overlaps(out, home=home) == []
+        assert T.work_dir('mine').replace('\\', '/').endswith('SMB4 Texture Packs/mine/work')
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def texturetool_watcher():
+    # Task 8 (2026-12-11): the photo-editor round trip watches the work PNG; no game needed.
+    import tempfile
+    from smb4 import texturetool as T, edits     # edits adds the user site (numpy, PIL) under -I
+    from PIL import Image
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, 'work.png')
+        w = T.FileWatcher(p)
+        assert w.poll() == 'missing'
+        Image.new('RGBA', (64, 64), (1, 2, 3, 255)).save(p)
+        assert w.poll() == 'changed'
+        assert w.poll() == 'unchanged'
+        Image.new('RGBA', (64, 32), (9, 9, 9, 255)).save(p)
+        os.utime(p, (time.time() + 5, time.time() + 5))
+        assert w.poll() == 'changed'
+        assert w.poll() == 'unchanged'
+        good = open(p, 'rb').read()
+        with open(p, 'wb') as f:
+            f.write(good[:len(good) // 2])
+        os.utime(p, (time.time() + 10, time.time() + 10))
+        assert w.poll() == 'unreadable'
+        assert w.poll() == 'unreadable'          # retried every poll until it reads
+        os.remove(p)
+        assert w.poll() == 'missing'
+        Image.new('RGBA', (64, 64), (200, 2, 3, 255)).save(p)
+        assert w.poll() == 'changed'
+        assert w.poll() == 'unchanged'
+        assert callable(T.open_in_editor)
+
+@test
+def gear_orientation_rules():
+    # Task 9 (2026-12-11): gear textures hang upside down like parks (offline, from the models' UVs); none is mirrored.
+    from smb4 import texturetool as T, edits     # edits adds the user site (PIL) under -I
+    from PIL import Image
+    bodies = 'characters/baseball/Bodies/maps/'
+    gear = [bodies + 'Player_CatchersGear_ChestProtector_Col1_MSK.png', bodies + 'Player_CatchersGear_ShinGuard_Col1_MSK.png',
+            bodies + 'Player_ElbowGuard_Col1_MSK.png', bodies + 'Player_AnkleGuard_Col1_MSK.png',
+            bodies + 'Player_Male_Arm_BattingGlove_01_MSK.png', bodies + 'Player_Cleats_LowCut_01_Leather_MSK.png',
+            bodies + 'Player_Cleats_MidCut_02_Sole_MSK.png', bodies + 'Player_Cleats_HighCut_03_Laces_MSK.png',
+            'characters/baseball/Props/maps/Bat_PaintStyle_01_MSK.png', 'assets/characters/baseball/Props/maps/ball/Ball_ALB.png']
+    park = {'op': 'texture', 'container': 'Stadium05', 'asset': 'assets/stadium05/maps/x_ALB.png'}
+    for ref in [park] + [{'op': 'loose', 'container': '(loose)', 'asset': a} for a in gear]:
+        assert T.stored_flipped(ref) is True, ref['asset']
+        assert T.stored_mirrored(ref) is False, ref['asset']
+    img = Image.new('RGBA', (4, 2), (0, 0, 0, 255))
+    img.putpixel((0, 0), (255, 0, 0, 255))                      # top-left red
+    out = T.to_stored(img, {'asset': gear[0]})
+    assert out.getpixel((0, 1))[:3] == (255, 0, 0) and out.getpixel((0, 0))[:3] == (0, 0, 0)   # bottom-left, not mirrored
+    assert T.to_upright(out, {'asset': gear[0]}).tobytes() == img.tobytes()
+
+@test
+def gear_uv_orientation():
+    # Task 9 (2026-12-11) 🔬: UV gradients of the gear models (needs the game files).
+    need_game()
+    import zlib
+    import mtarchive
+    from smb4 import gearuv
+
+    def body(n):
+        raw = open(f'{smb4paths.ASSETS}/{gearuv.BODY}{n}.DAE.mt.stream', 'rb').read()
+        return gearuv.body_mesh(zlib.decompressobj(-15).decompress(raw))
+    for part in ('CatchersGear_ChestProtector', 'ElbowGuard', 'AnkleGuard'):
+        for side, chi in (('Right', 1.0), ('Left', 0.0)):
+            o = gearuv.orientation(*body(f'Player_Male_Average_{part}_{side}'))
+            assert abs(o['chirality'] - chi) < 0.01, (part, side, o)          # Left pieces share the texture, so show it mirrored
+            assert o['top_up'] < 0.4, (part, side, o)               # the image hangs upside down
+    P, UV, I = body('Player_Male_Average_CatchersGear_ShinGuard')
+    assert gearuv.orientation(P, UV, I, select=lambda c: c[0] > 0)['chirality'] < 0.01     # left leg
+    assert gearuv.orientation(P, UV, I, select=lambda c: c[0] < 0)['chirality'] > 0.99     # right leg
+    blob = mtarchive.inflate_archive('StaticAssetsStadiumShared')
+    cl = {nm: (o, n) for o, n, nm in mtarchive.clusters(blob)}
+    o, n = cl['assets/characters/baseball/Props/export/Props_Bat.DAE']
+    P, UV, I = gearuv.static_mesh(blob[o:o + n])
+    lo = [t[1] for p, t in zip(P, UV) if p[0] < 0]
+    hi = [t[1] for p, t in zip(P, UV) if p[0] > 0.9]
+    assert sum(lo) / len(lo) < sum(hi) / len(hi)                   # v (image row) grows knob -> barrel: knob at the image top
+    ob = gearuv.orientation(P, UV, I, up=(1, 0, 0))                # barrel up
+    assert ob['top_up'] < 0.1 and ob['chirality'] > 0.99, ob
+    o, n = cl['assets/characters/baseball/Props/export/Props_Ball.DAE']
+    assert gearuv.orientation(*gearuv.static_mesh(blob[o:o + n]))['chirality'] > 0.99
+
+@test
+def gear_zones_and_pack():
+    # Task 10 (2026-12-11): equipment packs. Paint colours -> zone masks; gear items save loose ops (+ flatten steps);
+    # the ball is a plain texture op. Applies on a fake copy of the loose files and restores byte-identical.
+    import shutil, tempfile
+    from smb4 import gear, texturetool as T, edits, modcheck   # edits adds the user site (numpy, PIL) under -I
+    from smb4.modmgr import Manager, load_mod
+    import numpy as np
+    from PIL import Image
+    # zones_from_paint: zone k = max(0, c_k - max(other channels)); black/white/grey -> 0
+    a = np.zeros((64, 64, 3), np.uint8)
+    a[:, :21] = (255, 0, 0); a[:, 21] = (128, 0, 0); a[:, 22:43] = (0, 255, 0); a[:, 43:] = (0, 0, 255)
+    a[0, :] = (255, 255, 255); a[1, :] = (90, 90, 90)
+    z = [np.asarray(im, int) for im in gear.zones_from_paint(Image.fromarray(a, 'RGB'), 3)]
+    assert all(im.mode == 'L' and im.size == (64, 64) for im in gear.zones_from_paint(Image.fromarray(a, 'RGB'), 3))
+    assert (z[0][2:, :21] == 255).all() and (z[0][2:, 21] == 128).all() and (z[0][2:, 22:] == 0).all()
+    assert (z[1][2:, 22:43] == 255).all() and (z[1][2:, :22] == 0).all() and (z[2][2:, 43:] == 255).all()
+    assert (z[0][:2] == 0).all() and (z[1][:2] == 0).all() and (z[2][:2] == 0).all()
+    assert (z[0] + z[1] + z[2]).max() <= 255
+    assert len(gear.zones_from_paint(Image.fromarray(a, 'RGB'), 1)) == 1
+    # transparent paint counts as no colour
+    t = Image.new('RGBA', (4, 4), (255, 0, 0, 0))
+    assert T.differs(Image.new('RGBA', (4, 4), (0, 0, 0, 255)), Image.new('RGBA', (4, 4), (255, 0, 0, 255)))   # colour only
+    assert not T.differs(t, t.copy()) and T.differs(t, Image.new('RGBA', (4, 4), (255, 0, 0, 255)))
+    assert np.asarray(gear.zones_from_paint(t, 1)[0]).max() == 0
+    # final review ruling (2026-12-11): keep where unpainted. A pixel equal to the guide (tol 2) keeps the game's own
+    # mask values in every zone; painted pixels (black included) follow the formula.
+    gd = np.full((8, 8), 255, np.uint8); gd[0] = 190
+    guide_img = Image.fromarray(gd, 'L')
+    game = [Image.fromarray(np.full((8, 8), v, np.uint8), 'L') for v in (40, 90, 160)]
+    pt = np.asarray(guide_img.convert('RGBA')).copy()
+    pt[2:4, 2:4] = (255, 0, 0, 255); pt[5, 5] = (0, 0, 0, 255); pt[6, 6] = (254, 253, 255, 255)   # last: within tol
+    zk = [np.asarray(im, int) for im in gear.zones_from_paint(Image.fromarray(pt, 'RGBA'), 3, guide=guide_img, game=game)]
+    pm = np.asarray(gear.painted_mask(Image.fromarray(pt, 'RGBA'), guide_img)) > 0
+    assert pm.sum() == 5 and pm[2:4, 2:4].all() and pm[5, 5] and not pm[6, 6]
+    for k, v in enumerate((40, 90, 160)):
+        assert (zk[k][~pm] == v).all(), 'unpainted pixels must keep the game value of zone %d' % (k + 1)
+        assert zk[k][5, 5] == 0, 'black paint clears'
+    assert (zk[0][2:4, 2:4] == 255).all() and (zk[1][2:4, 2:4] == 0).all() and (zk[2][2:4, 2:4] == 0).all()
+    allred = Image.new('RGBA', (8, 8), (255, 0, 0, 255))
+    za = [np.asarray(im, int) for im in gear.zones_from_paint(allred, 3, guide=guide_img, game=game)]
+    assert (za[0] == 255).all() and (za[1] == 0).all() and (za[2] == 0).all(), 'all one colour = whole piece that colour'
+    # the item list
+    keys = [g['key'] for g in gear.GEAR]
+    assert len(keys) == len(set(keys))
+    for k in ['chest_protector', 'shin_guards', 'elbow_guard', 'ankle_guard', 'ball'] + \
+             ['batting_glove_%02d' % i for i in range(1, 7)] + ['bat_paint_%02d' % i for i in range(1, 7)] + \
+             ['bat_stripe_01', 'bat_stripe_02', 'bat_grip_01', 'bat_grip_02', 'cleats_lowcut_01', 'cleats_highcut_03',
+              'cleats_midcut_02']:
+        assert k in gear.ITEMS, k
+    for g in gear.GEAR:
+        assert set(g) >= {'key', 'label', 'scope', 'zones', 'base_flatten', 'guides', 'fixed'}, g['key']
+        assert g['scope'] in ('slot', 'everyone') and g['guides'] in (1, 2)
+        assert ('_' not in g['label']) and not any(c.isdigit() for c in g['label'].split(' style ')[0]), g['label']
+        if g['scope'] == 'everyone':
+            assert g['note'] == 'Every player wears this', g['key']
+    cp = gear.ITEMS['chest_protector']
+    assert [z_['label'] for z_ in cp['zones']] == ['Colour 1', 'Colour 2', 'Colour 3'] and cp['scope'] == 'everyone'
+    assert [z_['label'] for z_ in gear.ITEMS['batting_glove_03']['zones']] == ['Main', 'Fabric', 'Leather']
+    assert [z_['label'] for z_ in gear.ITEMS['cleats_lowcut_01']['zones']] == ['Leather', 'Laces', 'Sole']
+    assert len(gear.ITEMS['bat_paint_01']['zones']) == 1 and gear.ITEMS['bat_paint_01']['scope'] == 'slot'
+    assert all(len(z_['masks']) == 2 for z_ in gear.ITEMS['batting_glove_03']['zones']) and gear.ITEMS['batting_glove_03']['guides'] == 1
+    assert len(gear.ITEMS['batting_glove_03']['base_flatten']) == 4 and len(gear.ITEMS['batting_glove_06']['base_flatten']) == 2
+    assert cp['base_flatten'] == [] and gear.ITEMS['bat_paint_02']['base_flatten'] == []
+    assert gear.ITEMS['cleats_midcut_01']['base_flatten'] and gear.ITEMS['cleats_midcut_01']['mirror_note']
+    ball = gear.ITEMS['ball']
+    assert ball['fixed'] and ball['zones'] == [] and ball['ref']['op'] == 'texture'
+    assert ball['ref']['container'] == 'StaticAssetsStadiumShared' and ball['ref']['asset'].endswith('/Ball_ALB.png')
+    need_game()
+    A = smb4paths.ASSETS
+    paths = sorted({p for g in gear.GEAR for z_ in g['zones'] for p in z_['masks']} |
+                   {p for g in gear.GEAR for p in g['base_flatten']})
+    missing = [p for p in paths if not os.path.isfile(os.path.join(A, p))]
+    assert not missing, missing
+    g = gear.guide(cp)
+    assert g.size == (512, 512) and g.mode == 'L'
+    ga = np.asarray(g)
+    assert (ga == 255).mean() > 0.8 and 0 < (ga < 255).mean() < 0.2 and ga.min() > 100     # white, faint outline
+    tmp = tempfile.mkdtemp(prefix='smb4mm_gear_')
+    try:
+        fake = os.path.join(tmp, 'assets')
+        for p in paths:
+            os.makedirs(os.path.dirname(os.path.join(fake, p)), exist_ok=True)
+            shutil.copyfile(os.path.join(A, p), os.path.join(fake, p))
+        snap = lambda: {os.path.relpath(os.path.join(r, f), fake): open(os.path.join(r, f), 'rb').read()
+                        for r, _, fs in os.walk(fake) for f in fs}
+        before = snap()
+        # a paint: red top half, green bottom-left, blue bottom-right (upright)
+        paint = Image.new('RGB', (300, 300), (0, 0, 0))
+        paint.paste((255, 0, 0), (0, 0, 300, 150)); paint.paste((0, 255, 0), (0, 150, 150, 300))
+        paint.paste((0, 0, 255), (150, 150, 300, 300))
+        def zone_files(item, name):
+            out = []
+            for i, im in enumerate(gear.zones_from_paint(paint, len(item['zones']))):
+                p = os.path.join(tmp, '%s_z%d.png' % (name, i)); im.save(p); out.append(p)
+            return out
+        prev = gear.preview(cp, [Image.open(p) for p in zone_files(cp, 'cp')])
+        assert prev.size == (512, 512) and prev.mode == 'RGBA'
+        assert np.asarray(prev)[100, 256, :3].tolist() == list(gear.SAMPLE[0])     # top = colour 1 (navy)
+        work = os.path.join(tmp, 'ball.png'); Image.new('RGBA', (512, 512), (255, 120, 0, 255)).save(work)
+        pack = {'name': 'Gear', 'author': 'me', 'version': '1.0.0', 'kind': 'equipment',
+                'items': [{'ref': gear.ref(cp), 'zones': zone_files(cp, 'cp')},
+                          {'ref': gear.ref(gear.ITEMS['batting_glove_03']),
+                           'zones': zone_files(gear.ITEMS['batting_glove_03'], 'bg')},
+                          {'ref': gear.ref(ball), 'edited': work, 'replace': False}]}
+        out = os.path.join(tmp, 'gearpack')
+        home = os.path.join(tmp, 'home')
+        mod = T.save_pack(pack, out, assets=A, home=home)              # read-only: the ball sits in an archive
+        m = load_mod(out)
+        assert m['id'] == 'gear' and mod['made_with'] == 'SMB4 Texture Tool'
+        loose = [o for o in m['ops'] if o['op'] == 'loose']
+        cpo = [o for o in loose if 'ChestProtector' in o['path']]
+        assert [o['path'] for o in cpo] == cp['zones'][0]['masks'] + cp['zones'][1]['masks'] + cp['zones'][2]['masks']
+        for o in cpo:
+            im = Image.open(os.path.join(out, o['png']))
+            assert 'png' in o and im.size == (512, 512)
+        stored = np.asarray(Image.open(os.path.join(out, cpo[0]['png'])).convert('L'))
+        assert stored[-50, 256] == 255 and stored[50, 256] == 0          # red top half, stored upside down
+        bg = [o for o in loose if 'BattingGlove_03' in o['path']]
+        msk = [o['path'] for o in bg if 'png' in o]
+        assert len(msk) == 6 and any('Female' in p for p in msk) and any('Male' in p for p in msk)
+        flat = [o for o in bg if 'edit' in o]
+        assert sorted(o['path'] for o in flat) == sorted(gear.ITEMS['batting_glove_03']['base_flatten'])
+        nrm = [o for o in flat if o['path'].endswith('_NRM.png.mt.stream')][0]
+        assert nrm['edit'][0]['fill'] == [128, 128, 255] and 'mask' in nrm['edit'][0]
+        tex = [o for o in m['ops'] if o['op'] == 'texture']
+        assert [(o['archive'], o['asset']) for o in tex] == [('StaticAssetsStadiumShared', ball['ref']['asset'])]
+        assert not modcheck.check(out).errors, modcheck.check(out).errors
+        # apply the loose ops on the fake copy (the ball's archive is not in it: a pack without the ball)
+        out2 = os.path.join(tmp, 'gearpack2')
+        T.save_pack(dict(pack, name='Gear two', id=None, items=pack['items'][:2]), out2, assets=fake, home=home)
+        assert T.add_to_manager(out2, home=home) == 'gear-two'
+        mm = Manager(home=home, assets=fake, check_running=False, on_log=lambda s: None)
+        mm.apply()
+        got = T.load_original({'op': 'loose', 'container': '(loose)', 'asset': cp['zones'][0]['masks'][0]}, fake)
+        gl = np.asarray(got.convert('L'), int)
+        assert gl[100, 256] > 240 and gl[400, 256] < 15                  # upright again: colour 1 on top
+        n = T.load_original({'op': 'loose', 'container': '(loose)', 'asset': nrm['path']}, fake)
+        assert np.abs(np.asarray(n.convert('RGB'), int)[512, 512] - [128, 128, 255]).max() <= 3   # flattened under paint
+        mm.restore()
+        assert snap() == before
+        # same zones as the game -> nothing changed
+        orig_z = []
+        for i, z_ in enumerate(cp['zones']):
+            p = os.path.join(tmp, 'o%d.png' % i)
+            T.load_original({'op': 'loose', 'container': '(loose)', 'asset': z_['masks'][0]}, fake).convert('L').save(p)
+            orig_z.append(p)
+        try:
+            T.save_pack(dict(pack, items=[{'ref': gear.ref(cp), 'zones': orig_z}]), os.path.join(tmp, 'bad'), assets=fake)
+            raise AssertionError('no raise')
+        except ValueError as e:
+            assert 'nothing changed' in str(e)
+        # final review (2026-12-11): a failed save leaves the previous pack (folder + zip) as it was
+        keep = {os.path.relpath(os.path.join(r, f), out): open(os.path.join(r, f), 'rb').read()
+                for r, _, fs in os.walk(out) for f in fs}
+        keep_zip = open(out + '.zip', 'rb').read()
+        try:
+            T.save_pack(dict(pack, items=[{'ref': gear.ref(cp), 'zones': orig_z}]), out, assets=fake)
+            raise AssertionError('no raise')
+        except ValueError as e:
+            assert 'nothing changed' in str(e)
+        assert {os.path.relpath(os.path.join(r, f), out): open(os.path.join(r, f), 'rb').read()
+                for r, _, fs in os.walk(out) for f in fs} == keep, 'previous pack damaged by a failed save'
+        assert open(out + '.zip', 'rb').read() == keep_zip
+        assert not [x for x in os.listdir(tmp) if x.endswith(('.saving', '.old', '.zip.saving'))], os.listdir(tmp)
+        # one zone painted exactly like the game's, the others new -> no op (and no png) for the unchanged zone's files
+        od = os.path.join(tmp, 'partial_ops')
+        mixed = [orig_z[0]] + zone_files(cp, 'mx')[1:]
+        ops, _pv = gear.pack_ops(cp, mixed, od, 'cp', assets=fake)
+        got_paths = {o['path'] for o in ops}
+        assert got_paths == set(cp['zones'][1]['masks'] + cp['zones'][2]['masks']), got_paths
+        assert not any(p_ in got_paths for p_ in cp['zones'][0]['masks'])
+        assert sorted(os.listdir(os.path.join(od, 'tex'))) == sorted(os.path.basename(o['png']) for o in ops), os.listdir(os.path.join(od, 'tex'))
+        # all unchanged -> no ops and nothing written
+        od2 = os.path.join(tmp, 'same_ops')
+        assert gear.pack_ops(cp, orig_z, od2, 'cp', assets=fake) == ([], None) and not os.path.exists(od2)
+        # keep where unpainted on the real chest protector: a red box inside zone 1's part; the rest of the work
+        # picture is the guide the tool wrote out -> outside the box all three masks keep the game's values
+        gz = gear.game_zones(cp, assets=fake)
+        gpic = gear.guide(cp, assets=fake)
+        z1 = np.asarray(gz[0], int)
+        ys, xs = np.nonzero(z1 > 200)
+        cy, cx = int(np.median(ys)), int(np.median(xs))
+        work_p = np.asarray(gpic.convert('RGBA')).copy()
+        work_p[cy - 4:cy + 4, cx - 4:cx + 4] = (0, 0, 0, 255)                           # explicit black: clears
+        wimg = Image.fromarray(work_p, 'RGBA')
+        kz = gear.zones_from_paint(wimg, 3, guide=gpic, game=gz)
+        box = np.zeros(z1.shape, bool); box[cy - 4:cy + 4, cx - 4:cx + 4] = True
+        for k in range(3):
+            assert np.array_equal(np.asarray(kz[k], int)[~box], np.asarray(gz[k], int)[~box]), k
+        assert np.asarray(kz[0])[box].max() == 0
+        kfiles = []
+        for i, im in enumerate(kz):
+            p_ = os.path.join(tmp, 'keep_z%d.png' % i); im.save(p_); kfiles.append(p_)
+        kops, _ = gear.pack_ops(cp, kfiles, os.path.join(tmp, 'keep_ops'), 'cp', assets=fake)
+        assert {o['path'] for o in kops} == set(cp['zones'][0]['masks']), kops     # only zone 1 really changed
+        # gloves: the flatten uses only painted pixels (a box), not every pixel of a changed zone
+        gl3k = gear.ITEMS['batting_glove_03']
+        gg, gzz = gear.guide(gl3k, assets=fake), gear.game_zones(gl3k, assets=fake)
+        gw = np.asarray(gg.convert('RGBA')).copy()
+        m1 = np.asarray(gzz[0], int)
+        ys, xs = np.nonzero(m1 > 200)
+        cy, cx = int(np.median(ys)), int(np.median(xs))
+        gw[cy - 10:cy + 10, cx - 10:cx + 10] = (0, 255, 0, 255)
+        gwi = Image.fromarray(gw, 'RGBA')
+        gfiles = []
+        for i, im in enumerate(gear.zones_from_paint(gwi, 3, guide=gg, game=gzz)):
+            p_ = os.path.join(tmp, 'gk_z%d.png' % i); im.save(p_); gfiles.append(p_)
+        pmask = os.path.join(tmp, 'gk_painted.png'); gear.painted_mask(gwi, gg).save(pmask)
+        gops, _ = gear.pack_ops(gl3k, gfiles, os.path.join(tmp, 'gk_ops'), 'bg', assets=fake, painted=pmask)
+        fl = [o for o in gops if 'edit' in o][0]
+        fm = np.asarray(Image.open(os.path.join(tmp, 'gk_ops', fl['edit'][0]['mask'])).convert('L').transpose(Image.FLIP_TOP_BOTTOM)) > 0
+        sy, sx = fm.shape[0] / m1.shape[0], fm.shape[1] / m1.shape[1]
+        assert fm.sum() <= (20 * sy + 6) * (20 * sx + 6), ('flatten reaches past the paint', fm.sum())
+        assert fm[int(cy * sy), int(cx * sx)]
+        # partial paint (top half only) on a glove: the flatten reaches only under the paint
+        gl3 = gear.ITEMS['batting_glove_03']
+        top = Image.new('RGB', (300, 300), (0, 0, 0)); top.paste((255, 0, 0), (0, 0, 300, 150))
+        tz = []
+        for i, im in enumerate(gear.zones_from_paint(top, len(gl3['zones']))):
+            p_ = os.path.join(tmp, 'top_z%d.png' % i); im.save(p_); tz.append(p_)
+        out3 = os.path.join(tmp, 'gloves')
+        T.save_pack(dict(pack, name='Half glove', id=None, items=[{'ref': gear.ref(gl3), 'zones': tz}]), out3, assets=fake, home=home)
+        nrm_path = gl3['base_flatten'][0]
+        assert nrm_path.endswith('_NRM.png.mt.stream') or any(x.endswith('_NRM.png.mt.stream') for x in gl3['base_flatten'])
+        nrm_path = [x for x in gl3['base_flatten'] if x.endswith('_NRM.png.mt.stream')][0]
+        ref_n = {'op': 'loose', 'container': '(loose)', 'asset': nrm_path}
+        n0 = np.asarray(T.load_original(ref_n, fake).convert('RGB'), int)
+        assert T.add_to_manager(out3, home=home) == 'half-glove'
+        mm = Manager(home=home, assets=fake, check_running=False, on_log=lambda s: None)
+        mm.apply()
+        n1 = np.asarray(T.load_original(ref_n, fake).convert('RGB'), int)
+        h = n0.shape[0]
+        # design top half = painted; the shown image is upright, so the paint is rows 0..h/2 of the loaded picture
+        assert np.abs(n1[h // 2 + 40:] - n0[h // 2 + 40:]).max() <= 16, 'normal map changed outside the paint'   # BC5 re-encode noise only
+        assert np.abs(n1[8:h // 2 - 40] - [128, 128, 255]).max() <= 3 and np.abs(n0[8:h // 2 - 40] - [128, 128, 255]).max() > 3
+        mm.restore()
+        assert snap() == before
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 if __name__ == '__main__':
     pat = sys.argv[1] if len(sys.argv) > 1 else ''

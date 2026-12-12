@@ -1,13 +1,56 @@
 # Build a one-file exe (no console, no Python needed) with PyInstaller.
-# Run from anywhere:  powershell -ExecutionPolicy Bypass -File tools\build_exe.ps1 [-App mm|logo]
+# Run from anywhere:  powershell -ExecutionPolicy Bypass -File tools\build_exe.ps1 [-App mm|logo|texture|all]
 #   -App mm (default): dist\SMB4ModManager.exe from tools\smb4mm_gui.py
 #   -App logo:         dist\SMB4LogoTool.exe  from tools\smb4logo_app.py
+#   -App texture:      dist\SMB4TextureTool.exe from tools\smb4texture_app.py (bundles the panel maps, tools\smb4\texmaps)
+#   -App all:          builds all three, then dist\SMB4ModTools-<ver>.zip (the three exes + README.txt; keep them in one
+#                      folder: the mod manager's "Make a texture pack..." opens the Texture Tool next to it)
 # Icon and version info are generated into build\ (tools\smb4\icon.py, VERSION in the app's script).
 # vgmstream (ext\vgmstream\bin, for sound edit steps) is bundled into the mod manager when present; its COPYING goes in with it.
-param([ValidateSet('mm', 'logo')][string]$App = 'mm')
+param([ValidateSet('mm', 'logo', 'texture', 'all')][string]$App = 'mm')
 $ErrorActionPreference = 'Stop'
+if ($App -eq 'all') {
+    foreach ($a in 'mm', 'logo', 'texture') {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -App $a
+        if ($LASTEXITCODE -ne 0) { throw "build of $a failed" }
+    }
+    $root = Split-Path -Parent $PSScriptRoot
+    Set-Location $root
+    $ver = (Select-String -Path 'tools\smb4mm_gui.py' -Pattern '^VERSION = "([0-9.]+)"').Matches[0].Groups[1].Value
+    foreach ($s in 'tools\smb4logo_app.py', 'tools\smb4texture_app.py') {
+        $v = (Select-String -Path $s -Pattern '^VERSION = "([0-9.]+)"').Matches[0].Groups[1].Value
+        if ($v -ne $ver) { throw "$s is version $v, the mod manager is $ver" }
+    }
+    $stage = Join-Path $root 'build\bundle'
+    if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+    New-Item -ItemType Directory -Force $stage | Out-Null
+    foreach ($e in 'SMB4ModManager', 'SMB4LogoTool', 'SMB4TextureTool') { Copy-Item "dist\$e.exe" $stage }
+    @"
+SMB4 Mod Tools $ver
+=================
+Unzip this whole folder and keep the three programs together:
+
+  SMB4ModManager.exe   turn mods on and off (Apply changes, Restore originals)
+  SMB4TextureTool.exe  make a texture pack: stadium art or player equipment looks
+  SMB4LogoTool.exe     turn your PNG logos into logo-editor pieces
+
+Start with SMB4ModManager.exe. Its "Make a texture pack..." button opens the Texture Tool from this folder.
+Close the game before you click Apply changes. Texture packs and logos only change looks, so they are fine for
+online play; the mod manager's top bar says when everything installed is.
+
+Windows may say "Windows protected your PC" because the programs are not signed: More info, then Run anyway.
+Not affiliated with EA or Metalhead Software. MIT licence. Guides: the project's repository.
+"@ | Set-Content -Encoding utf8 (Join-Path $stage 'README.txt')
+    $zip = Join-Path $root "dist\SMB4ModTools-$ver.zip"
+    if (Test-Path $zip) { Remove-Item $zip }
+    Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip
+    Get-Item $zip | Select-Object Name, Length
+    return
+}
 if ($App -eq 'logo') {
     $script = 'tools\smb4logo_app.py'; $exe = 'SMB4LogoTool'; $prod = 'SMB4 Logo Tool'
+} elseif ($App -eq 'texture') {
+    $script = 'tools\smb4texture_app.py'; $exe = 'SMB4TextureTool'; $prod = 'SMB4 Texture Tool'
 } else {
     $script = 'tools\smb4mm_gui.py'; $exe = 'SMB4ModManager'; $prod = 'SMB4 Mod Manager'
 }
@@ -26,7 +69,7 @@ VSVersionInfo(
                     date=(0, 0)),
   kids=[
     StringFileInfo([StringTable('040904B0', [
-      StringStruct('FileDescription', '$prod (offline play only)'),
+      StringStruct('FileDescription', '$prod'),
       StringStruct('ProductName', '$prod'),
       StringStruct('FileVersion', '$ver'),
       StringStruct('ProductVersion', '$ver'),
@@ -44,6 +87,11 @@ if ($App -eq 'mm') {
     } else {
         Write-Warning "ext\vgmstream\bin not found: the exe will need vgmstream next to it for sound edit steps"
     }
+}
+if ($App -eq 'texture') {
+    $extra += @('--add-data', "$root\tools\smb4\texmaps;smb4/texmaps", '--hidden-import', 'smb4logo_app',
+                '--hidden-import', 'smb4assets', '--hidden-import', 'smb4texture_view',
+                '--hidden-import', 'smb4texture_gear_ui')
 }
 
 python -m PyInstaller --noconfirm --clean --onefile --windowed --name $exe `

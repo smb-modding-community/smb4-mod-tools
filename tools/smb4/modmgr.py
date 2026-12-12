@@ -58,6 +58,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import zipfile
 import zlib
 
@@ -250,6 +251,8 @@ OPS = {"texture": ("archive", "asset"), "loose": ("path",), "wwise": ("bank", "m
        "physics_shape": ("stadium", "shape"), "mesh_cut": ("archive", "asset", "mesh", "region"),
        "crowd": ("stadium",), "mesh_add": ("archive", "asset", "template", "mesh"),
        "camera": ("stadium", "camera"), "mesh_place": ("archive", "asset", "mesh")}
+# Ops that only change how the game looks or sounds (no gameplay data): mods made of these only are fine online.
+LOOKS_ONLY = frozenset({"texture", "loose", "logo", "logo_slot", "logo_component", "strings", "wwise", "stream"})
 LOGO_ARCHIVE = "FrontEndShared"
 LOGO_LABEL = "LogoEditor/LogoComponent/*/"   # + component name: resolved to its Mascot/Prop/Shape text key
 LOGO_LABEL_ALIAS = {"Baloon": "Balloon"}      # component names whose text key is spelled differently
@@ -262,6 +265,15 @@ def logo_slot_asset(slot):
 
 class ModError(Exception):
     pass
+
+
+class Cancelled(ModError):
+    """Apply was cancelled before anything was written to the game."""
+
+
+def looks_only(mod):
+    """True when every op of the loaded mod is in LOOKS_ONLY."""
+    return all(op.get("op") in LOOKS_ONLY for op in mod["ops"])
 
 
 def sha1(b):
@@ -627,6 +639,8 @@ def op_key(op):
 class Manager:
     def __init__(self, home=None, assets=None, manifest=MANIFEST, check_running=True, on_log=print, saves=None,
                  save_backups=None):
+        self.cancel_event = threading.Event()        # set from another thread to stop apply before it writes
+        self.writing = False
         self.home = home or state_home(say=on_log)
         # save snapshots before apply/restore: on by default for the real game, off for a test copy (assets given)
         self.saves = saves if saves is not None else (SAVE_BASE if assets is None else None)
@@ -640,6 +654,13 @@ class Manager:
         self.state.setdefault("enabled", [])
         self.state.setdefault("files", {})   # rel -> {"orig": sha1, "written": sha1}
         self.state.setdefault("added", {})   # rel -> sha1 (chunk files we created)
+        # profiles (shared library, own on/off list each); state["enabled"] always mirrors the active profile
+        # (exes <= 1.7.0 only know "enabled": when it differs from the active profile's list on load, such an exe
+        # changed and applied it, so it is kept and becomes the active profile's list)
+        if not self.state.get("profiles") or self.state.get("profile") not in self.state["profiles"]:
+            self.state["profiles"] = {"Default": list(self.state["enabled"])}
+            self.state["profile"] = "Default"
+        self.state["profiles"][self.state["profile"]] = self.state["enabled"]
         self.log = []
         self.on_log = on_log
 
@@ -751,6 +772,9 @@ class Manager:
     def remove(self, mid):
         if mid in self.state["enabled"]:
             raise ModError(f"{mid} is enabled: disable it and apply first")
+        users = [p for p, ids in self.state["profiles"].items() if mid in ids]
+        if users:
+            raise ModError(f"{mid} is used by profile(s) {', '.join(users)}: take it out of them first")
         shutil.rmtree(self.mod_dir(mid))
         self.say(f"removed {mid} from the library")
 
@@ -763,6 +787,75 @@ class Manager:
     def disable(self, mid):
         if mid in self.state["enabled"]:
             self.state["enabled"].remove(mid)
+        self.save()
+
+    # ---------- profiles ----------
+    def profiles(self):
+        return list(self.state["profiles"])
+
+    def active_profile(self):
+        return self.state["profile"]
+
+    def _profile_name(self, name):
+        name = (name or "").strip()
+        if not name:
+            raise ModError("a profile needs a name")
+        return name
+
+    def _known_profile(self, name):
+        name = (name or "").strip()
+        if name not in self.state["profiles"]:
+            raise ModError(f"there is no profile called {name!r}")
+        return name
+
+    def new_profile(self, name, copy_from=None):
+        name = self._profile_name(name)
+        if name in self.state["profiles"]:
+            raise ModError(f"a profile called {name!r} already exists")
+        src = self.state["profiles"][self._known_profile(copy_from)] if copy_from is not None else []
+        self.state["profiles"][name] = list(src)
+        self.save()
+
+    def use_profile(self, name):
+        """Make a profile the active one (its list becomes "enabled"). Does not apply."""
+        name = self._known_profile(name)
+        self.state["profile"] = name
+        self.state["enabled"] = self.state["profiles"][name]
+        self.save()
+
+    def switch_profile(self, name):
+        """Close-check, activate, apply. Nothing changes when the game is running."""
+        name = self._known_profile(name)
+        have = set(os.listdir(os.path.join(self.home, "mods")))
+        missing = [m for m in self.state["profiles"][name] if m not in have]
+        if missing:
+            raise ModError(f"profile {name!r} needs mods that are not in the library: {', '.join(missing)}")
+        self.ensure_closed()
+        prev = self.state["profile"]
+        self.use_profile(name)
+        try:
+            return self.apply()
+        except BaseException:
+            self.use_profile(prev)
+            raise
+
+    def rename_profile(self, old, new):
+        old = self._known_profile(old)
+        new = self._profile_name(new)
+        if new != old and new in self.state["profiles"]:
+            raise ModError(f"a profile called {new!r} already exists")
+        self.state["profiles"] = {(new if k == old else k): v for k, v in self.state["profiles"].items()}
+        if self.state["profile"] == old:
+            self.state["profile"] = new
+        self.save()
+
+    def delete_profile(self, name):
+        name = self._known_profile(name)
+        if name == self.state["profile"]:
+            raise ModError("switch to another profile before deleting this one")
+        if len(self.state["profiles"]) <= 1:
+            raise ModError("the last profile cannot be deleted")
+        del self.state["profiles"][name]
         self.save()
 
     # ---------- planning ----------
@@ -827,6 +920,10 @@ class Manager:
         return open(cur, "rb").read()
 
     # ---------- composing ----------
+    def _cancel_point(self):
+        if self.cancel_event.is_set():
+            raise Cancelled("Cancelled: nothing was written to the game.")
+
     def compose(self, targets):
         """-> (files {rel: bytes}, added {rel: bytes}). Nothing is written to the game here."""
         files, added = {}, {}
@@ -836,6 +933,7 @@ class Manager:
 
         retarget, wwise_groups = {}, {}
         for g, items in sorted(groups.items()):
+            self._cancel_point()
             kind = g[0]
             if kind == "wwise":
                 wwise_groups[g[1]] = items           # banks are written last: stream ops also patch them
@@ -1251,6 +1349,7 @@ class Manager:
         edits, logo_ops, logo_dirs, comp_ops, mesh_ops, phys_ops, crowd_ops = {}, [], [], [], [], [], []
         add_ops, cam_ops = [], []
         for k, mid, op, d in items:
+            self._cancel_point()
             if op["op"] == "logo":
                 logo_ops.append(op); logo_dirs.append(d)
                 continue
@@ -1396,7 +1495,12 @@ class Manager:
         targets, conflicts = self.plan()
         for k, a, b in conflicts:
             self.say(f"conflict: {a} and {b} both change {k[-1]} - {b} wins (later in the list)")
-        files, added = self.compose(targets)
+        try:
+            files, added = self.compose(targets)
+            self._cancel_point()
+        except Cancelled:
+            self.save()  # backups taken during compose are real and recorded
+            raise
         if out_dir:
             for rel, b in {**files, **added}.items():
                 p = os.path.join(out_dir, *rel.split("/"))
@@ -1406,6 +1510,7 @@ class Manager:
         if dry_run or out_dir:
             self.save()  # backups taken during compose are real and recorded
             return files, added
+        self.writing = True                          # from here on, cancel waits for the end (files stay whole)
         self.backup_saves("before-apply")
         # 1) files we installed before that are no longer wanted -> original
         for rel in list(self.state["files"]):
@@ -1426,8 +1531,10 @@ class Manager:
         self._drop_added(keep=set(added))
         self.state["build"] = self.build_id()
         self.state["applied"] = list(self.state["enabled"])
+        self.state["applied_looks"] = self._all_looks_only(self.state["applied"])   # what the online bar trusts
         self.save()
         self.say(f"applied {len(self.state['enabled'])} mod(s): {len(files)} files changed, {len(added)} chunks added")
+        self.writing = False
         return files, added
 
     def _restore_one(self, rel):
@@ -1466,6 +1573,7 @@ class Manager:
             self._restore_one(rel)
         self._drop_added()
         self.state["applied"] = []
+        self.state.pop("applied_looks", None)
         self.save()
         self.say("restored: the game has no smb4mm changes")
 
@@ -1478,6 +1586,27 @@ class Manager:
         except OSError:
             return []
         return sorted(n for n in names if n.lower() not in ORIGINAL_ROOT)
+
+    def _all_looks_only(self, mids):
+        """True when every mod in mids loads and is looks-only; False when any is not or doesn't load."""
+        try:
+            return all(looks_only(load_mod(self.mod_dir(mid))) for mid in mids)
+        except (ModError, OSError, ValueError, KeyError):
+            return False
+
+    def online_state(self):
+        """'original' (nothing installed), 'looks' (only looks-only mods, nothing next to the exe) or 'offline'.
+        Trusts what apply() recorded (`applied_looks`), so editing the library afterwards can't turn the bar green;
+        states written by older versions fall back to reading the applied mods now."""
+        applied = self.state.get("applied", [])
+        if self.extras():
+            return "offline"
+        if not applied:
+            return "original"
+        ok = self.state.get("applied_looks")
+        if ok is None:
+            ok = self._all_looks_only(applied)
+        return "looks" if ok else "offline"
 
     def status(self):
         rows = []

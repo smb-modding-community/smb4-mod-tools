@@ -1,0 +1,183 @@
+{
+ "texture": "Seattle_FieldWall01_ALB.png",
+ "size": [
+  1024,
+  1024
+ ],
+ "source": "texmapgen (UVs of the park's wall)",
+ "parks": [
+  "07"
+ ],
+ "panels": [
+  {
+   "label": "A1",
+   "box": [
+    0,
+    59,
+    80,
+    186
+   ],
+   "visible": true
+  },
+  {
+   "label": "B1",
+   "box": [
+    129,
+    59,
+    63,
+    177
+   ],
+   "visible": true
+  },
+  {
+   "label": "C1",
+   "box": [
+    181,
+    61,
+    73,
+    176
+   ],
+   "visible": true
+  },
+  {
+   "label": "D1",
+   "box": [
+    512,
+    50,
+    157,
+    195
+   ],
+   "visible": true
+  },
+  {
+   "label": "A2",
+   "box": [
+    296,
+    98,
+    171,
+    160
+   ],
+   "visible": true
+  },
+  {
+   "label": "A3",
+   "box": [
+    0,
+    314,
+    512,
+    191
+   ],
+   "visible": true
+  },
+  {
+   "label": "B3",
+   "box": [
+    512,
+    315,
+    512,
+    190
+   ],
+   "visible": true
+  },
+  {
+   "label": "A4",
+   "box": [
+    0,
+    571,
+    256,
+    186
+   ],
+   "visible": true
+  },
+  {
+   "label": "B4",
+   "box": [
+    256,
+    571,
+    256,
+    227
+   ],
+   "visible": true
+  },
+  {
+   "label": "C4",
+   "box": [
+    512,
+    571,
+    256,
+    242
+   ],
+   "visible": true
+  },
+  {
+   "label": "D4",
+   "box": [
+    768,
+    571,
+    256,
+    186
+   ],
+   "visible": true
+  },
+  {
+   "label": "A5",
+   "box": [
+    1,
+    827,
+    128,
+    177
+   ],
+   "visible": true
+  },
+  {
+   "label": "B5",
+   "box": [
+    128,
+    827,
+    119,
+    177
+   ],
+   "visible": true
+  },
+  {
+   "label": "C5",
+   "box": [
+    256,
+    827,
+    128,
+    186
+   ],
+   "visible": true
+  },
+  {
+   "label": "D5",
+   "box": [
+    640,
+    827,
+    128,
+    177
+   ],
+   "visible": true
+  },
+  {
+   "label": "E5",
+   "box": [
+    768,
+    827,
+    130,
+    177
+   ],
+   "visible": true
+  },
+  {
+   "label": "F5",
+   "box": [
+    896,
+    827,
+    128,
+    177
+   ],
+   "visible": true
+  }
+ ]
+}

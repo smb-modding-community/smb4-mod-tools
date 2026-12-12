@@ -14,6 +14,7 @@ read via search excerpts; the page itself timed out).
   ways not expressly authorized, or that mines information from it. For online-capable games, EA's monitoring runs from
   launch to exit and may collect game files that were modified. §7.A: tampering with technical protections ends the license.
 - **Consequences (§6, §8):** warning, suspension, device ban, or account termination, without refunds.
+- **Looks-only mods (project policy):** we treat textures, logos, sounds and menu text as fine online; the mod manager's green bar marks that state. This is our own judgement, not a permission from EA: the terms above are unchanged. Everything below still applies to gameplay mods and add-ons.
 - **Offline:** no offline exception. Monitoring is tied to *online-capable* games, and SMB4 is one: it connects to EA
   on its own at the title screen ("ONLINE"), even when you only play offline modes. Offline play data is also uploaded
   when the device reconnects (§9).

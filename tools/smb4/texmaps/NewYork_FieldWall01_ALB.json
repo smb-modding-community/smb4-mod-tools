@@ -1,0 +1,193 @@
+{
+ "texture": "NewYork_FieldWall01_ALB.png",
+ "size": [
+  1024,
+  1024
+ ],
+ "source": "texmapgen (UVs of the park's wall)",
+ "parks": [
+  "01"
+ ],
+ "panels": [
+  {
+   "label": "A1",
+   "box": [
+    0,
+    60,
+    256,
+    188
+   ],
+   "visible": true
+  },
+  {
+   "label": "B1",
+   "box": [
+    256,
+    58,
+    128,
+    187
+   ],
+   "visible": true
+  },
+  {
+   "label": "C1",
+   "box": [
+    384,
+    58,
+    128,
+    187
+   ],
+   "visible": true
+  },
+  {
+   "label": "D1",
+   "box": [
+    512,
+    58,
+    128,
+    178
+   ],
+   "visible": true
+  },
+  {
+   "label": "E1",
+   "box": [
+    640,
+    58,
+    128,
+    178
+   ],
+   "visible": true
+  },
+  {
+   "label": "F1",
+   "box": [
+    768,
+    58,
+    256,
+    192
+   ],
+   "visible": true
+  },
+  {
+   "label": "A2",
+   "box": [
+    0,
+    314,
+    512,
+    191
+   ],
+   "visible": true
+  },
+  {
+   "label": "B2",
+   "box": [
+    512,
+    314,
+    512,
+    191
+   ],
+   "visible": true
+  },
+  {
+   "label": "A3",
+   "box": [
+    0,
+    570,
+    256,
+    187
+   ],
+   "visible": true
+  },
+  {
+   "label": "B3",
+   "box": [
+    512,
+    570,
+    256,
+    187
+   ],
+   "visible": true
+  },
+  {
+   "label": "C3",
+   "box": [
+    768,
+    570,
+    256,
+    189
+   ],
+   "visible": true
+  },
+  {
+   "label": "A4",
+   "box": [
+    38,
+    827,
+    90,
+    176
+   ],
+   "visible": true
+  },
+  {
+   "label": "B4",
+   "box": [
+    135,
+    826,
+    118,
+    177
+   ],
+   "visible": true
+  },
+  {
+   "label": "C4",
+   "box": [
+    256,
+    826,
+    128,
+    177
+   ],
+   "visible": true
+  },
+  {
+   "label": "D4",
+   "box": [
+    513,
+    826,
+    87,
+    177
+   ],
+   "visible": true
+  },
+  {
+   "label": "E4",
+   "box": [
+    640,
+    827,
+    128,
+    175
+   ],
+   "visible": true
+  },
+  {
+   "label": "F4",
+   "box": [
+    768,
+    826,
+    128,
+    177
+   ],
+   "visible": true
+  },
+  {
+   "label": "G4",
+   "box": [
+    896,
+    827,
+    128,
+    176
+   ],
+   "visible": true
+  }
+ ]
+}

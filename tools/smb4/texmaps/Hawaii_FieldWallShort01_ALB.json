@@ -1,0 +1,163 @@
+{
+ "texture": "Hawaii_FieldWallShort01_ALB.png",
+ "size": [
+  1024,
+  1024
+ ],
+ "source": "texmapgen (UVs of the park's wall)",
+ "parks": [
+  "08"
+ ],
+ "panels": [
+  {
+   "label": "A1",
+   "box": [
+    0,
+    29,
+    256,
+    72
+   ],
+   "visible": true
+  },
+  {
+   "label": "B1",
+   "box": [
+    376,
+    32,
+    384,
+    72
+   ],
+   "visible": true
+  },
+  {
+   "label": "C1",
+   "box": [
+    767,
+    29,
+    256,
+    72
+   ],
+   "visible": true
+  },
+  {
+   "label": "A2",
+   "box": [
+    0,
+    287,
+    101,
+    82
+   ],
+   "visible": true
+  },
+  {
+   "label": "B2",
+   "box": [
+    127,
+    287,
+    129,
+    82
+   ],
+   "visible": true
+  },
+  {
+   "label": "C2",
+   "box": [
+    768,
+    287,
+    129,
+    82
+   ],
+   "visible": true
+  },
+  {
+   "label": "D2",
+   "box": [
+    923,
+    287,
+    101,
+    82
+   ],
+   "visible": true
+  },
+  {
+   "label": "A3",
+   "box": [
+    23,
+    390,
+    114,
+    102
+   ],
+   "visible": true
+  },
+  {
+   "label": "B3",
+   "box": [
+    139,
+    390,
+    114,
+    102
+   ],
+   "visible": true
+  },
+  {
+   "label": "C3",
+   "box": [
+    258,
+    390,
+    232,
+    102
+   ],
+   "visible": true
+  },
+  {
+   "label": "D3",
+   "box": [
+    533,
+    390,
+    233,
+    102
+   ],
+   "visible": true
+  },
+  {
+   "label": "E3",
+   "box": [
+    771,
+    390,
+    114,
+    102
+   ],
+   "visible": true
+  },
+  {
+   "label": "F3",
+   "box": [
+    887,
+    390,
+    114,
+    102
+   ],
+   "visible": true
+  },
+  {
+   "label": "A4",
+   "box": [
+    21,
+    518,
+    468,
+    102
+   ],
+   "visible": true
+  },
+  {
+   "label": "B4",
+   "box": [
+    512,
+    537,
+    512,
+    80
+   ],
+   "visible": true
+  }
+ ]
+}

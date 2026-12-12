@@ -1,0 +1,85 @@
+{
+ "texture": "S07_FieldWall_ALB.png",
+ "size": [
+  1024,
+  1024
+ ],
+ "source": "texmapgen (UVs of the park's wall)",
+ "parks": [
+  "18",
+  "21",
+  "23"
+ ],
+ "panels": [
+  {
+   "label": "A1",
+   "box": [
+    625,
+    0,
+    204,
+    1024
+   ],
+   "visible": true
+  },
+  {
+   "label": "B1",
+   "box": [
+    829,
+    0,
+    195,
+    1024
+   ],
+   "visible": true
+  },
+  {
+   "label": "A2",
+   "box": [
+    0,
+    159,
+    635,
+    218
+   ],
+   "visible": true
+  },
+  {
+   "label": "A3",
+   "box": [
+    0,
+    404,
+    1024,
+    59
+   ],
+   "visible": true
+  },
+  {
+   "label": "A4",
+   "box": [
+    0,
+    456,
+    1024,
+    161
+   ],
+   "visible": true
+  },
+  {
+   "label": "A5",
+   "box": [
+    0,
+    636,
+    1024,
+    105
+   ],
+   "visible": true
+  },
+  {
+   "label": "A6",
+   "box": [
+    0,
+    806,
+    1024,
+    152
+   ],
+   "visible": true
+  }
+ ]
+}

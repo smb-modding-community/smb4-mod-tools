@@ -1,0 +1,123 @@
+{
+ "texture": "Set_FieldWall_Denver2_ALB.png",
+ "size": [
+  1024,
+  1024
+ ],
+ "source": "texmapgen (UVs of the park's wall)",
+ "parks": [
+  "12"
+ ],
+ "panels": [
+  {
+   "label": "A1",
+   "box": [
+    0,
+    48,
+    1024,
+    75
+   ],
+   "visible": true
+  },
+  {
+   "label": "A2",
+   "box": [
+    0,
+    304,
+    512,
+    183
+   ],
+   "visible": true
+  },
+  {
+   "label": "B2",
+   "box": [
+    512,
+    304,
+    511,
+    183
+   ],
+   "visible": true
+  },
+  {
+   "label": "A3",
+   "box": [
+    0,
+    560,
+    256,
+    183
+   ],
+   "visible": true
+  },
+  {
+   "label": "B3",
+   "box": [
+    256,
+    560,
+    256,
+    183
+   ],
+   "visible": true
+  },
+  {
+   "label": "C3",
+   "box": [
+    512,
+    573,
+    256,
+    170
+   ],
+   "visible": true
+  },
+  {
+   "label": "D3",
+   "box": [
+    769,
+    557,
+    60,
+    187
+   ],
+   "visible": true
+  },
+  {
+   "label": "E3",
+   "box": [
+    831,
+    573,
+    65,
+    170
+   ],
+   "visible": true
+  },
+  {
+   "label": "F3",
+   "box": [
+    895,
+    573,
+    65,
+    170
+   ],
+   "visible": true
+  },
+  {
+   "label": "G3",
+   "box": [
+    959,
+    573,
+    64,
+    170
+   ],
+   "visible": true
+  },
+  {
+   "label": "A4",
+   "box": [
+    0,
+    768,
+    640,
+    122
+   ],
+   "visible": true
+  }
+ ]
+}
