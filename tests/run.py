@@ -3344,6 +3344,279 @@ def modmgr_add_texture_pack_only():
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
+def _zip_dir(folder, zp, top=''):
+    """Test helper: zip a folder's files as zp, optionally under one top folder (GitHub 'Download ZIP' style)."""
+    import zipfile
+    os.makedirs(os.path.dirname(zp), exist_ok=True)
+    with zipfile.ZipFile(zp, 'w') as z:
+        for r, _, fs in os.walk(folder):
+            for f in fs:
+                p = os.path.join(r, f)
+                z.write(p, top + os.path.relpath(p, folder).replace(os.sep, '/'))
+    return zp
+
+@test
+def texturetool_read_stadium_pack():
+    # T22 (2026-12-12): an opened stadium pack gives back each piece as saved (painted within 2, whole picture exact).
+    import shutil, tempfile
+    from smb4 import texturetool as T, edits   # edits adds the user site (numpy, PIL) under -I
+    from smb4.modmgr import parse_index
+    import numpy as np
+    from PIL import Image
+    need_game()
+    A = smb4paths.ASSETS
+    tmp = tempfile.mkdtemp(prefix='readpack_')
+    try:
+        fake = os.path.join(tmp, 'assets'); os.makedirs(fake)
+        idx = 'Stadium05.mt.index'
+        for rel in [idx] + parse_index(open(os.path.join(A, idx), 'rb').read()):
+            shutil.copyfile(os.path.join(A, rel), os.path.join(fake, rel))
+        cd = os.path.join(tmp, 'cache')
+        refs = T.park_textures('Stadium05', assets=fake, cache_dir=cd)
+        wall = [r for r in refs if r['label'] == 'Outfield wall'][0]
+        other = [r for r in refs if r is not wall and r['editable']][0]
+        orig = T.load_original(wall, fake)
+        painted = orig.copy(); painted.paste((255, 0, 0, 255), (20, 20, 60, 60))
+        whole = Image.new('RGBA', (other['width'], other['height']), (0, 0, 255, 255))
+        w1, w2 = os.path.join(tmp, 'a.png'), os.path.join(tmp, 'b.png')
+        painted.save(w1); whole.save(w2)
+        pack = {'id': 'mine', 'name': 'Mine', 'author': 'me', 'version': '1.0.0', 'kind': 'stadium', 'park': 'Stadium05',
+                'items': [{'ref': wall, 'edited': w1, 'replace': False}, {'ref': other, 'edited': w2, 'replace': True}]}
+        zp = os.path.join(tmp, 'packs', 'Mine.zip')
+        T.save_pack(pack, os.path.join(tmp, 'ed', 'pack'), assets=fake, zip_path=zp)
+        nested = _zip_dir(os.path.join(tmp, 'ed', 'pack'), os.path.join(tmp, 'packs', 'Nested.zip'), 'mine-main/')
+        key = lambda r: r['container'] + '|' + r['asset']
+        for path in (zp, nested):
+            p = T.read_pack(path, assets=fake, cache_dir=cd)
+            assert (p['kind'], p['park'], p['id'], p['version'], p['name'], p['author']) == \
+                ('stadium', 'Stadium05', 'mine', '1.0.0', 'Mine', 'me'), p
+            assert p['file'] == path and p['advanced'] is False
+            got = {key(i['ref']): i for i in p['items']}
+            assert set(got) == {key(wall), key(other)}, set(got)
+            for k, ed, rep in ((key(wall), painted, False), (key(other), whole, True)):
+                d = np.abs(np.asarray(got[k]['image'].convert('RGBA'), np.int16) - np.asarray(ed, np.int16)).max()
+                assert d <= 2, (k, d)
+                assert got[k]['replace'] is rep
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def gear_read_pack_round_trip():
+    # T22: an opened equipment pack gives back paint that makes the same zones, painted only where it was painted;
+    # saving it again gives the same ops. Reads the game files only (packs go to a temp folder).
+    import shutil, tempfile
+    from smb4 import gear, texturetool as T, edits   # noqa: F401
+    from smb4.modmgr import load_mod
+    import numpy as np
+    from PIL import Image
+    need_game()
+    tmp = tempfile.mkdtemp(prefix='readgear_')
+    try:
+        glove, bat, ball = gear.ITEMS['batting_glove_01'], gear.ITEMS['bat_paint_01'], gear.ITEMS['ball']
+        paints, blocks = {}, {}
+        for g, fills in ((glove, [((255, 0, 0, 255), (100, 100, 300, 300)), ((0, 0, 0, 255), (500, 500, 700, 700))]),
+                         (bat, [((0, 255, 0, 255), (0, 400, 1024, 480))])):
+            p = gear.guide(g).convert('RGBA')
+            for col, box in fills:
+                p.paste(col, box)
+            paints[g['key']], blocks[g['key']] = p, [b for _, b in fills]
+        ballp = T.load_original(ball['ref']).copy(); ballp.paste((255, 0, 255, 255), (10, 10, 60, 60))
+
+        def items(ps, folder):
+            os.makedirs(folder, exist_ok=True)
+            out = []
+            for k, p in ps.items():
+                g = gear.ITEMS[k]
+                gd, gz = gear.guide(g), gear.game_zones(g)
+                zs = []
+                for i, z in enumerate(gear.zones_from_paint(p, len(g['zones']), guide=gd, game=gz), 1):
+                    f = os.path.join(folder, '%s_zone%d.png' % (k, i)); z.save(f); zs.append(f)
+                pm = os.path.join(folder, k + '_painted.png'); gear.painted_mask(p, gd).save(pm)
+                out.append({'ref': gear.ref(g), 'zones': zs, 'painted': pm})
+            bp = os.path.join(folder, 'ball.png'); ballp.save(bp)
+            return out + [{'ref': gear.ref(ball), 'edited': bp, 'replace': False}]
+        pack = {'id': 'gearpack', 'name': 'Gear', 'author': 'me', 'version': '1.0.0', 'kind': 'equipment'}
+        zp = os.path.join(tmp, 'packs', 'Gear.zip')
+        m1 = T.save_pack(dict(pack, items=items(paints, os.path.join(tmp, 'w1'))), os.path.join(tmp, 'ed1'), zip_path=zp)
+        p = T.read_pack(zp)
+        assert p['kind'] == 'equipment' and p['park'] is None and p['id'] == 'gearpack'
+        got = {i['key']: i['paint'] for i in p['items']}
+        assert set(got) == {'batting_glove_01', 'bat_paint_01', 'ball'}, set(got)
+        assert np.abs(np.asarray(got['ball'], np.int16) - np.asarray(ballp, np.int16)).max() <= 2
+        for k, paint in paints.items():
+            g = gear.ITEMS[k]
+            gd, gz = gear.guide(g), gear.game_zones(g)
+            a = gear.zones_from_paint(paint, len(g['zones']), guide=gd, game=gz)
+            b = gear.zones_from_paint(got[k], len(g['zones']), guide=gd, game=gz)
+            for za, zb in zip(a, b):
+                assert np.abs(np.asarray(za, np.int16) - np.asarray(zb, np.int16)).max() <= 2, k
+            near = np.zeros(paint.size[::-1], bool)
+            for x0, y0, x1, y1 in blocks[k]:
+                near[max(0, y0 - 3):y1 + 3, max(0, x0 - 3):x1 + 3] = True
+            pm = np.asarray(gear.painted_mask(got[k], gd)) > 0
+            assert not pm[~near].any(), (k, int(pm[~near].sum()))
+        m2 = T.save_pack(dict(pack, items=items({k: v for k, v in got.items() if k != 'ball'}, os.path.join(tmp, 'w2'))),
+                         os.path.join(tmp, 'ed2'), zip_path=os.path.join(tmp, 'Gear2.zip'))
+        sig = lambda m: sorted((o['op'], o.get('path') or o.get('asset'), 'png' in o) for o in m['ops'])
+        assert sig(m1) == sig(m2), (sig(m1), sig(m2))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def texturetool_save_opened_pack():
+    # T22: saving an opened pack replaces exactly that zip (renamed or not); another zip with the same id stays.
+    import json, shutil, tempfile
+    from smb4 import texturetool as T, logotool
+    tmp = tempfile.mkdtemp(prefix='saveopen_')
+    real = T._build_pack
+
+    def fake_build(pack, items, pid, out_dir, assets):
+        m = {'id': pid, 'name': pack['name'], 'version': pack['version'], 'author': pack.get('author', ''),
+             'made_with': T.MADE_WITH, 'format': 1, 'ops': []}
+        json.dump(m, open(os.path.join(out_dir, 'mod.json'), 'w', encoding='utf-8'))
+        return m
+    T._build_pack = fake_build
+    try:
+        assert [T.next_version(v) for v in ('1.0.0', '2.3.9', '1.0', '', 'x', None)] == \
+            ['1.0.1', '2.3.10', '1.0.1', '1.0.1', '1.0.1', '1.0.1']
+        d = os.path.join(tmp, 'packs')
+        mine, other = os.path.join(d, 'Mine.zip'), os.path.join(d, 'Other.zip')
+        _texpack(mine, 'p', name='Mine', made_with=T.MADE_WITH)
+        _texpack(other, 'p', name='Other', made_with=T.MADE_WITH)
+        before = open(other, 'rb').read()
+        assert T.opened_zip_path('Mine', mine) == mine and T.opened_zip_path('mine', mine) == mine
+        pack = {'id': 'p', 'name': 'Mine', 'version': '1.0.1', 'items': [{'ref': {}, 'edited': 'x'}]}
+        T.save_pack(pack, os.path.join(tmp, 'ed', 'pack'), zip_path=mine, replaces=mine)
+        assert json.loads(__import__('zipfile').ZipFile(mine).read('mod.json'))['version'] == '1.0.1'
+        assert open(other, 'rb').read() == before, 'same-id zip of someone else must stay'
+        new = T.opened_zip_path('New name', mine)
+        assert new == os.path.join(d, 'New name.zip'), new
+        T.save_pack(dict(pack, name='New name'), os.path.join(tmp, 'ed', 'pack'), zip_path=new, replaces=mine)
+        assert sorted(os.listdir(d)) == ['New name.zip', 'Other.zip'], os.listdir(d)
+        assert open(other, 'rb').read() == before
+        assert T.opened_zip_path('Other', new) == os.path.join(d, 'Other (2).zip'), 'never reuse an existing file'
+    finally:
+        T._build_pack = real
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def texture_app_open_arg():
+    # T22: `SMB4TextureTool --open <zip>` opens a pack straight away; --selftest stays as it was.
+    import smb4texture_app as A
+    assert A.parse_args(['--open', 'x.zip']) == {'open': 'x.zip'}
+    assert A.parse_args(['--selftest', 'f.txt']) == {'selftest': 'f.txt'}
+    assert A.parse_args([]) == {} and A.parse_args(['--open']) == {}
+
+@test
+def pack_open_review_fixes():
+    # T22 final review: I3 a name of only symbols keeps the opened zip's name; I2 refresh never takes another zip of
+    # the same id; I1 a refresh error after a good save still counts as saved (opened pack updated, says why).
+    import shutil, tempfile
+    from smb4 import texturetool as T
+    from smb4.modmgr import Manager
+    tmp = tempfile.mkdtemp(prefix='openfix_')
+    try:
+        d = os.path.join(tmp, 'packs')
+        a, b = os.path.join(d, 'A.zip'), os.path.join(d, 'B.zip')
+        _texpack(a, 'p', name='A'); _texpack(b, 'p', name='B')
+        assert T.opened_zip_path('...', b) == b and T.opened_zip_path('___', b) == b
+        home = os.path.join(tmp, 'home')
+        mm = Manager(home=home, check_running=False, on_log=lambda s: None)
+        mm.set_texture_packs(['p'], folder=d)
+        assert T.refresh_if_on('p', a, home=home) is True
+        try:
+            T.refresh_if_on('p', b, home=home); raise AssertionError('took another zip of the same id')
+        except ValueError as e:
+            assert 'same pack id' in str(e) and 'A.zip' in str(e), str(e)
+        assert T.refresh_if_on('q', b, home=home) is False
+        import tkinter as tk
+        import smb4texture_app as A
+        shown = []
+        old = (A.messagebox.showinfo, A.messagebox.showerror, A.os.startfile, A.T.save_pack, A.T.refresh_if_on)
+        A.messagebox.showinfo = lambda *x, **k: shown.append(('info', x[1]))
+        A.messagebox.showerror = lambda *x, **k: shown.append(('error', x[1]))
+        A.os.startfile = lambda *x, **k: None
+        A.T.save_pack = lambda *x, **k: None
+
+        def boom(*x, **k):
+            raise ValueError('state locked')
+        A.T.refresh_if_on = boom
+        root = tk.Tk()
+        try:
+            app = A.App(root)
+            app.opened = {'file': b, 'id': 'p', 'version': '1.0.0', 'kind': 'stadium'}
+            app.name, app.author = tk.StringVar(value='B'), tk.StringVar(value='')
+            app.save_btns, app.btns = [], []
+            new = os.path.join(d, 'C.zip')
+            app._save_pack({'id': 'p', 'name': 'C'}, os.path.join(tmp, 'out'), False,
+                           lambda: app._opened_saved('p', new, '1.0.1'), zip_path=new, replaces=b)
+            end = time.time() + 20
+            while app.saving and time.time() < end:
+                root.update(); time.sleep(0.02)
+            root.update()
+            assert app.opened['file'] == new and app.opened['version'] == '1.0.1', app.opened
+            assert not [m for k, m in shown if k == 'error'], shown
+            assert any('state locked' in m for k, m in shown), shown
+        finally:
+            (A.messagebox.showinfo, A.messagebox.showerror, A.os.startfile, A.T.save_pack, A.T.refresh_if_on) = old
+            root.destroy()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def smb4mm_edit_launch():
+    # T22: the Texture packs window's Edit... starts the Texture Tool with --open <zip>.
+    import smb4mm_gui as G
+    base = G.sibling_app('SMB4TextureTool')
+    assert G.sibling_app('SMB4TextureTool', ['--open', 'C:/x.zip']) == base + ['--open', 'C:/x.zip']
+    assert G.sibling_app('SMB4TextureTool', ()) == base and base[-1].endswith('smb4texture_app.py')
+
+@test
+def texturetool_read_pack_refusals():
+    # T22: packs the Texture Tool can't show are refused with a plain reason (no game needed: park lists faked).
+    import json, shutil, tempfile
+    from smb4 import texturetool as T, edits   # noqa: F401  (user site for PIL)
+    from smb4.modmgr import ModError
+    from PIL import Image
+    tmp = tempfile.mkdtemp(prefix='readpack_bad_')
+    real = T.park_textures
+    ref = lambda park, a: dict(op='texture', container=park, asset=a, width=8, height=8, fmt='BC7', label=a,
+                               group='Other', editable=True)
+    T.park_textures = lambda park, assets=None, cache_dir=None, advanced=False: \
+        {'Stadium01': [ref('Stadium01', 'a/one_ALB.png')], 'Stadium02': [ref('Stadium02', 'b/two_ALB.png')]}.get(park, [])
+    try:
+        assets = os.path.join(tmp, 'assets'); os.makedirs(assets)
+
+        def pack(name, ops):
+            d = os.path.join(tmp, 'src', name); os.makedirs(os.path.join(d, 'tex'))
+            Image.new('RGBA', (8, 8)).save(os.path.join(d, 'tex', 'x.png'))
+            json.dump({'id': name, 'name': name, 'version': '1.0.0', 'format': 1, 'ops': ops},
+                      open(os.path.join(d, 'mod.json'), 'w', encoding='utf-8'))
+            return _zip_dir(d, os.path.join(tmp, name + '.zip'))
+        tex = lambda park, a: {'op': 'texture', 'archive': park, 'asset': a, 'png': 'tex/x.png'}
+
+        def refused(path, words, a=assets):
+            try:
+                T.read_pack(path, assets=a)
+            except (ValueError, ModError) as e:
+                assert words in str(e), (words, str(e))
+                return
+            raise AssertionError('opened: ' + path)
+        refused(pack('two', [tex('Stadium01', 'a/one_ALB.png'), tex('Stadium02', 'b/two_ALB.png')]), 'more than one park')
+        refused(pack('unknown', [tex('Stadium01', 'a/nope_ALB.png')]), "can't show")
+        _texpack(os.path.join(tmp, 'fence.zip'), 'fence', op='fence')
+        refused(os.path.join(tmp, 'fence.zip'), 'not a texture pack')
+        import zipfile
+        with zipfile.ZipFile(os.path.join(tmp, 'empty.zip'), 'w') as z:
+            z.writestr('readme.txt', 'x')
+        refused(os.path.join(tmp, 'empty.zip'), 'no mod.json')
+        refused(pack('nogame', [tex('Stadium01', 'a/one_ALB.png')]), 'game', a=os.path.join(tmp, 'missing'))
+        p = T.read_pack(os.path.join(tmp, 'nogame.zip'), assets=assets)      # the good one opens (png op, no decode)
+        assert p['park'] == 'Stadium01' and p['items'][0]['replace'] is True
+    finally:
+        T.park_textures = real
+        shutil.rmtree(tmp, ignore_errors=True)
+
 def _texpack(dst, pid, name=None, version='1.0.0', op='texture', nested=False, as_zip=True, made_with=None):
     """Test helper: a picture-only pack (bat-stripes' texture ops) as dst (.zip or folder). op='fence' makes a
     non-texture pack (short-porch's ops). nested: mod.json inside one top folder of the zip."""

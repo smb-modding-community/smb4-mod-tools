@@ -362,10 +362,12 @@ class GearScreen:
             messagebox.showinfo(self.title, "Change at least one piece of gear first.")
             return
         name = a.name.get().strip() or "My equipment pack"
-        pid = self.saved_id or T.pack_id(name, a._taken_ids())
-        out, z = T.pack_paths(pid, name)
-        pack = {"id": pid, "name": name, "author": a.author.get().strip(), "version": "1.0.0", "kind": "equipment",
+        if self.saved_id and not a.opened:
+            a.saved_id = self.saved_id
+        pid, out, z, version, replaces = a.save_target(name, "equipment")
+        pack = {"id": pid, "name": name, "author": a.author.get().strip(), "version": version, "kind": "equipment",
                 "items": self.items(os.path.join(a._work_folder(), "saved"))}
         labels = {p: g["label"] for g in gear.GEAR for z in g["zones"] for p in z["masks"] + g["base_flatten"]}
         labels[gear.BALL_ASSET] = "the ball"
-        a._save_pack(pack, out, add, lambda: setattr(self, "saved_id", pid), labels, zip_path=z)
+        a._save_pack(pack, out, add, lambda: (setattr(self, "saved_id", pid), a._opened_saved(pid, z, version)),
+                     labels, zip_path=z, replaces=replaces)

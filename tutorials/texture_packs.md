@@ -78,6 +78,20 @@ In the mod manager, click **Texture packs...**:
   are listed under the lists as "Not listed" with the reason. Add those with **Add mod (.zip)...** instead.
 - Packs you made before this folder existed: the mod manager offers once to copy them in (your old files stay).
 
+### Edit a pack you already have
+Any pack in your folder can be changed again, yours or one you downloaded:
+- In the Texture Tool, click **Open a pack...** on the first screen and pick the `.zip`; or in the mod manager's
+  **Texture packs...** window, pick the pack and click **Edit...**.
+- The tool opens the pack's park (or the equipment screen) with every changed piece as the game shows it. Edit,
+  undo or add pieces as usual. **Undo last** on a piece goes back to the game's original.
+- **Save** replaces that pack's zip and raises its version (1.0.0 becomes 1.0.1), so people can tell it is newer.
+  Change the name or "Made by" before saving if you like; a new name renames the zip. No other zip is touched.
+- A downloaded pack is your copy: after saving, the original is only where you got it (download it again to get it
+  back).
+- If the pack is turned on, it stays on with the new pictures; click **Apply changes** (game closed) to see them.
+- Packs the tool can't open, with the reason: packs that cover more than one park, packs that mix park and equipment
+  pieces, and packs that change more than pictures.
+
 ## 5. Share your pack
 
 Send the `.zip` from your pack folder to a friend; they drop it into their own pack folder and turn it on. A pack

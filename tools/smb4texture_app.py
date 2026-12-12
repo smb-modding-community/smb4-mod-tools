@@ -24,7 +24,7 @@ from smb4logo_app import find_game_dir, mm_home, set_icon  # noqa: E402
 from smb4texture_view import EditorWatch, PictureView, Tooltip, safe_name  # noqa: E402
 import smb4texture_gear_ui as gear_ui  # noqa: E402
 
-VERSION = "1.9.1"
+VERSION = "1.10.0"
 TITLE = f"SMB4 Texture Tool {VERSION}"
 THUMB = 48
 UNDO_DEPTH = 12
@@ -34,7 +34,7 @@ HELP = ("Pick a park, then a piece of it on the left. Click a panel or drag a bo
 
 
 class App:
-    def __init__(self, root):
+    def __init__(self, root, open_path=None):
         self.root = root
         root.title(TITLE)
         root.geometry("1180x780")
@@ -50,6 +50,7 @@ class App:
         self.box, self.panel = None, None
         self._drag = None
         self.work_key, self.saved_id = None, None
+        self.opened, self._pending = None, None   # the pack being edited (read_pack minus pictures); one to load
         self.loading, self.saving = 0, False
         self.tip = Tooltip(root)
         self._build()
@@ -57,6 +58,8 @@ class App:
                                   lambda k: self.by_key[k]["label"] if k in self.by_key else "a piece", self._from_editor)
         self.enable_screen = lambda: self._enable(bool(self.cur in self.orig))   # the equipment screen sets its own
         root.after(100, self._pump)
+        if open_path:
+            root.after(200, lambda: self.open_pack(open_path))
 
     # ---------- plumbing ----------
     def assets(self):
@@ -109,6 +112,83 @@ class App:
                    style="Big.TButton", command=self.open_stadium).pack(fill="x", pady=6)
         ttk.Button(self.start, text="Equipment pack\nbats, gloves, cleats, catcher's gear, the ball",
                    style="Big.TButton", command=self.open_equipment).pack(fill="x", pady=6)
+        ttk.Button(self.start, text="Open a pack...\nedit one from your texture pack folder",
+                   style="Big.TButton", command=self.open_pack_dialog).pack(fill="x", pady=6)
+
+    # ---------- opening a pack again ----------
+    def open_pack_dialog(self):
+        p = filedialog.askopenfilename(title="Pick a texture pack to edit", initialdir=packs.default_dir(),
+                                       filetypes=[("Texture pack", "*.zip")])
+        if p:
+            self.open_pack(p)
+
+    def open_pack(self, path):
+        """Rebuild a pack's pieces (from the zip and the game's own pictures) and open the right screen with them.
+        Only from the start screen, so nothing unsaved is ever dropped."""
+        if not self.game:
+            messagebox.showerror(TITLE, "Game not found: click Change... and pick the Super Mega Baseball 4 folder "
+                                        "first (the game's own pictures are needed to open a pack).")
+            return
+        a = self.assets()
+
+        def work():
+            p = T.read_pack(path, assets=a)
+            if p["kind"] == "stadium":
+                for it in p["items"]:
+                    it["orig"] = T.load_original(it["ref"], a)
+            return p
+        self.bg(f"Opening {os.path.basename(path)} (the first time takes a few seconds)...", work, self._pack_read)
+
+    def _pack_read(self, p, err):
+        if err:
+            self.status.set("Not opened.")
+            messagebox.showerror(TITLE, f"Can't open that pack: {err}")
+            return
+        if not getattr(self, "start", None) or not self.start.winfo_exists():
+            return
+        self.opened = {"file": p["file"], "id": p["id"], "version": p["version"], "kind": p["kind"]}
+        if p["kind"] == "equipment":
+            self.open_equipment()
+            self.bottom_bar_fill(p)
+            for it in p["items"]:
+                self.gear.hist[it["key"]] = [it["paint"]]
+                self.gear.tiles[it["key"]].configure(text=self.gear._tile_text(gear_ui.gear.ITEMS[it["key"]]))
+            self.gear.choose(p["items"][0]["key"])
+        else:
+            self.open_stadium()
+            self.bottom_bar_fill(p)
+            self.adv.set(p["advanced"])
+            for it in p["items"]:
+                k = self.key(it["ref"])
+                self.by_key[k], self.orig[k], self.hist[k] = it["ref"], it["orig"], [(it["image"], it["replace"])]
+            self._pending = {"park": p["park"], "select": self.key(p["items"][0]["ref"])}
+        self.saved_id = self.work_key = p["id"]
+        self._title()
+
+    def bottom_bar_fill(self, p):
+        self.name.set(p["name"])
+        self.author.set(p["author"])
+
+    def _title(self):
+        o = self.opened
+        self.root.title(TITLE + (f"  -  editing {self.name.get().strip() or o['id']} {o['version']} "
+                                 "(saving replaces it)" if o else ""))
+
+    def save_target(self, name, kind_default):
+        """(pid, out folder, zip path, version, replaces) for a save: over the opened pack, or a new pack."""
+        if self.opened:
+            pid = self.opened["id"]
+            return (pid, T.pack_paths(pid, name)[0], T.opened_zip_path(name, self.opened["file"]),
+                    T.next_version(self.opened["version"]), self.opened["file"])
+        pid = self.saved_id or T.pack_id(name, self._taken_ids())
+        out, z = T.pack_paths(pid, name)
+        return pid, out, z, "1.0.0", None
+
+    def _opened_saved(self, pid, zip_path, version):
+        self.saved_id = pid
+        if self.opened:
+            self.opened.update(file=zip_path, version=version)
+            self._title()
 
     def open_equipment(self):
         self.start.destroy()
@@ -234,6 +314,10 @@ class App:
         self.park_cb.configure(values=[self.names[p] for p in T.PARKS])
         self.park = None
         self.status.set("Pick a park to start." if not err else f"Could not read the park names: {err}")
+        if self._pending:                                    # an opened pack: its park, with its pieces
+            park = self._pending["park"]
+            self.park_cb.set(self.names.get(park, park))
+            self.load_park(park)
 
     def choose_park(self):
         park = T.PARKS[self.park_cb.current()]
@@ -251,6 +335,8 @@ class App:
         self.orig, self.hist, self.by_key = {}, {}, {}
         self.editor.clear()
         self.cur, self.box, self.panel, self.saved_id, self.work_key, self.map = None, None, None, None, None, None
+        self.opened, self._pending = None, None                # another park: a new pack from here on
+        self._title()
         self.cv.delete("all")
         self.piece_lbl.configure(text="")
         self._enable(False)
@@ -298,6 +384,10 @@ class App:
                              tags=() if r["editable"] else ("off",))
         if self.cur in self.by_key:
             self.tree.selection_set(self.cur)
+        if self._pending and self.tree.exists(self._pending["select"]):
+            k, self._pending = self._pending["select"], None
+            self.tree.selection_set(k)
+            self.tree.see(k)
 
     def _row_text(self, r):
         k = self.key(r)
@@ -568,11 +658,10 @@ class App:
             messagebox.showinfo(TITLE, "Change at least one piece first.")
             return
         name = self.name.get().strip() or "My stadium pack"
-        pid = self.saved_id or T.pack_id(name, self._taken_ids())
-        out, z = T.pack_paths(pid, name)
-        pack = {"id": pid, "name": name, "author": self.author.get().strip(), "version": "1.0.0", "kind": "stadium",
+        pid, out, z, version, replaces = self.save_target(name, "stadium")
+        pack = {"id": pid, "name": name, "author": self.author.get().strip(), "version": version, "kind": "stadium",
                 "park": self.park, "items": self._write_items(os.path.join(self._work_folder(), "saved"))}
-        self._save_pack(pack, out, add, lambda: setattr(self, "saved_id", pid), zip_path=z)
+        self._save_pack(pack, out, add, lambda: self._opened_saved(pid, z, version), zip_path=z, replaces=replaces)
 
     def pattern(self):
         if self.saving:
@@ -607,18 +696,25 @@ class App:
         out, z = T.pack_paths(pid, name)
         self._save_pack(pack, out, add, None, zip_path=z)
 
-    def _save_pack(self, pack, out, add, on_saved, labels=None, zip_path=None):
+    def _save_pack(self, pack, out, add, on_saved, labels=None, zip_path=None, replaces=None):
         a, home = self.assets(), mm_home()
         if os.path.isdir(out) and not os.path.isfile(os.path.join(out, "mod.json")) and os.listdir(out):
             messagebox.showerror(TITLE, f"{out} is a folder that is not a pack; give the pack another name.")
             return
 
+        warn = []
+
         def work():
-            T.save_pack(pack, out, assets=a, home=home, zip_path=zip_path)
+            T.save_pack(pack, out, assets=a, home=home, zip_path=zip_path, replaces=replaces)
+            if replaces and not add:                         # an opened pack that is on stays on, new pictures
+                try:
+                    T.refresh_if_on(pack["id"], zip_path, home=home)
+                except Exception as e:  # noqa: BLE001  (the pack IS saved: say so, then why the manager isn't updated)
+                    warn.append(str(e))
             return T.overlaps(out, home=home) if add else []
         self._busy(True)
         self.bg("Saving the pack (each changed piece is compared with the game's own)...", work,
-                lambda res, err: self._saved(pack, out, add, on_saved, res, err, labels, zip_path))
+                lambda res, err: self._saved(pack, out, add, on_saved, res, err, labels, zip_path, warn))
 
     def _busy(self, on):
         self.saving = on
@@ -627,7 +723,7 @@ class App:
             w.state(["disabled" if on else "!disabled"])
         self.enable_screen()
 
-    def _saved(self, pack, out, add, on_saved, clash, err, labels=None, zip_path=None):
+    def _saved(self, pack, out, add, on_saved, clash, err, labels=None, zip_path=None, warn=()):
         self._busy(False)
         if err:
             self.status.set("Not saved.")
@@ -637,6 +733,8 @@ class App:
             on_saved()
         z = zip_path or out.rstrip("\\/") + ".zip"
         msg = f"Saved '{pack['name']}' in your texture pack folder:\n{z}\n(send this file to share it)"
+        if warn:
+            msg += "\n\nThe mod manager still has the old copy of this pack: " + "; ".join(warn)
         if add:
             labels = labels or {r["asset"]: r["label"] for r in self.by_key.values()}
             if clash:
@@ -685,13 +783,21 @@ def selftest(out):
                 f"equipment pieces: {len(gear_ui.gear.GEAR)}\n")
 
 
+def parse_args(argv):
+    """{"selftest": file} | {"open": pack zip} | {} from the command line (after the program name)."""
+    if len(argv) > 1 and argv[0] in ("--selftest", "--open"):
+        return {argv[0][2:]: argv[1]}
+    return {}
+
+
 def main():
-    if len(sys.argv) > 2 and sys.argv[1] == "--selftest":
-        selftest(sys.argv[2])
+    args = parse_args(sys.argv[1:])
+    if "selftest" in args:
+        selftest(args["selftest"])
         return
     root = tk.Tk()
     set_icon(root)
-    App(root)
+    App(root, open_path=args.get("open"))
     root.mainloop()
 
 

@@ -467,12 +467,13 @@ def _contact_sheet(images, cell=256):
     return sheet
 
 
-def save_pack(pack, out_dir, assets=None, home=None, zip_path=None):
+def save_pack(pack, out_dir, assets=None, home=None, zip_path=None, replaces=None):
     """Write a pack as an smb4mm package into out_dir (mod.json, tex/ steps or PNGs, preview.png) and a .zip next to
     it. Only pieces that really changed are kept (edit steps when only colour changed, a full PNG when `replace` is
     set or alpha changed). The player's work PNGs are not copied. Returns the mod.json dict. The pack is built in a
     folder next to out_dir and swapped in only on success, so an error leaves the previous pack (and .zip) intact.
-    zip_path: write the .zip there instead (the pack folder: packs.pack_paths)."""
+    zip_path: write the .zip there instead (the pack folder: packs.pack_paths). replaces: the zip of an opened pack
+    (read_pack): only that zip is removed when zip_path differs (a rename); other zips, same id or not, stay."""
     import shutil
     assets = assets or smb4paths.ASSETS
     if not pack.get("id"):                                   # never reuse an id of a library mod or a sibling pack
@@ -521,9 +522,34 @@ def save_pack(pack, out_dir, assets=None, home=None, zip_path=None):
         raise
     shutil.rmtree(old, ignore_errors=True)
     os.replace(zip_tmp, zip_path or final + ".zip")
-    if zip_path:
+    if zip_path and replaces:
+        if os.path.normcase(os.path.abspath(replaces)) != os.path.normcase(os.path.abspath(zip_path)):
+            _remove(replaces)
+    elif zip_path:
         drop_older_copies(pid, zip_path)
     return mod
+
+
+def next_version(v):
+    """The version a re-saved pack gets: patch + 1 of x.y.z, else 1.0.1."""
+    parts = str(v or "").split(".")
+    if len(parts) == 3 and all(p.isdigit() for p in parts):
+        return "%s.%s.%d" % (parts[0], parts[1], int(parts[2]) + 1)
+    return "1.0.1"
+
+
+def opened_zip_path(name, opened_zip):
+    """Where an opened pack saves: its own zip while the name gives the same file name, else a free
+    `<name>.zip` (" (2)", " (3)"...) next to it. Never another existing file."""
+    folder = os.path.dirname(os.path.abspath(opened_zip))
+    base = safe_file_name(name) or os.path.splitext(os.path.basename(opened_zip))[0]
+    if (base + ".zip").lower() == os.path.basename(opened_zip).lower():
+        return opened_zip
+    n, cand = 1, os.path.join(folder, base + ".zip")
+    while os.path.exists(cand):
+        n += 1
+        cand = os.path.join(folder, "%s (%d).zip" % (base, n))
+    return cand
 
 
 def drop_older_copies(pid, keep_zip, folder=None):
@@ -624,6 +650,24 @@ def add_to_manager(out_dir, home=None, zip_path=None):
     return mid
 
 
+def refresh_if_on(pid, zip_path, home=None):
+    """After saving over an opened pack: when it is turned on in the active profile, give the mod manager the new
+    copy (it stays on, same place). Returns True when it was on."""
+    from smb4.modmgr import Manager
+    from smb4 import packs
+    mm = Manager(home=home, check_running=False, on_log=lambda s: None)
+    on = mm.texture_packs()
+    if pid not in on:
+        return False
+    folder = os.path.dirname(os.path.abspath(zip_path))
+    row = next((r for r in packs.scan(folder) if r["ok"] and r["id"] == pid), None)
+    if row and os.path.normcase(os.path.abspath(row["file"])) != os.path.normcase(os.path.abspath(zip_path)):
+        raise ValueError("another zip in your pack folder has the same pack id (%s); remove one of them so the "
+                         "mod manager uses this one" % os.path.basename(row["file"]))
+    mm.set_texture_packs(on, folder=folder)
+    return True
+
+
 def load_mod_id(out_dir):
     from smb4.modmgr import load_mod
     return load_mod(out_dir)["id"]
@@ -706,3 +750,123 @@ def open_in_editor(path):
         os.startfile(path, "edit")
     except OSError:
         os.startfile(path)
+
+
+# ---------- opening a pack again (T22) ----------
+def _gear_paths():
+    """loose path -> (gear item key, zone index or None for a flatten file) of every equipment file."""
+    from smb4 import gear
+    out = {}
+    for g in gear.GEAR:
+        for k, z in enumerate(g["zones"]):
+            for p in z["masks"]:
+                out[p] = (g["key"], k)
+        for p in g["base_flatten"]:
+            out[p] = (g["key"], None)
+    return out
+
+
+def _is_gear_op(op):
+    from smb4 import gear
+    if op.get("op") == "loose":
+        return op.get("path") in _gear_paths()
+    return op.get("op") == "texture" and op.get("asset") == gear.BALL_ASSET
+
+
+def pack_park(ops, assets=None, cache_dir=None):
+    """(park, advanced) of a stadium pack's ops: the one park whose piece list holds every op's picture (colour
+    pieces first, then every piece). ValueError with a plain reason otherwise."""
+    want = {(o["archive"], o["asset"]) if o["op"] == "texture" else ("(loose)", o["path"]) for o in ops}
+    named = {o["archive"] for o in ops if o["op"] == "texture" and o["archive"] in PARKS}
+    if len(named) > 1:
+        raise ValueError("this pack changes pictures from more than one park; the Texture Tool edits one park at a time")
+    for park in sorted(named) or PARKS:
+        for adv in (False, True):
+            have = {(r["container"], r["asset"]) for r in park_textures(park, assets, cache_dir, advanced=adv)}
+            if want <= have:
+                return park, adv
+    raise ValueError("this pack changes a picture the Texture Tool can't show")
+
+
+def read_pack(path, assets=None, cache_dir=None):
+    """Open a texture pack (.zip or folder) for editing: {"file", "id", "name", "author", "version", "kind",
+    "park", "advanced", "items"}. Stadium items {"ref", "image" (upright RGBA), "replace"}; equipment items
+    {"key", "paint"} (gear.paint_from_pack). Pieces are rebuilt from the game's originals plus the pack's ops, so
+    they show what the game would. ValueError / ModError with a plain reason when the tool can't open it."""
+    import shutil
+    import tempfile
+    from PIL import Image
+    from smb4 import edits, packs
+    from smb4.modmgr import ModError, is_texture_pack, load_mod
+    assets = assets or smb4paths.ASSETS
+    if not assets or not os.path.isdir(assets):
+        raise ValueError("the game was not found (its own pictures are needed to open a pack)")
+    tmp = tempfile.mkdtemp(prefix="smb4open_")
+    try:
+        folder = packs.extract(path, tmp)
+        try:
+            m = load_mod(folder)
+        except ModError as e:
+            raise ModError(f"can't read it as a pack: {str(e).replace(tmp + os.sep, '').replace(tmp, 'the zip')}") \
+                from None
+        if not is_texture_pack(m):
+            raise ValueError("not a texture pack (it changes more than pictures): the Texture Tool can't edit it")
+        gear_ops = [o for o in m["ops"] if _is_gear_op(o)]
+        if gear_ops and len(gear_ops) != len(m["ops"]):
+            raise ValueError("this pack mixes stadium and equipment pieces; the Texture Tool edits one kind at a time")
+        out = {"file": path, "id": m["id"], "name": m.get("name") or m["id"], "author": m.get("author") or "",
+               "version": str(m.get("version") or ""), "park": None, "advanced": False, "items": []}
+        if gear_ops:
+            out.update(kind="equipment", items=_read_gear(m["ops"], folder, assets))
+            return out
+        park, adv = pack_park(m["ops"], assets, cache_dir)
+        refs = {(r["container"], r["asset"]): r for r in park_textures(park, assets, cache_dir, advanced=adv)}
+        for o in m["ops"]:
+            ref = refs[(o["archive"], o["asset"]) if o["op"] == "texture" else ("(loose)", o["path"])]
+            if "png" in o:
+                with Image.open(os.path.join(folder, o["png"])) as im:
+                    img, replace = to_upright(im.convert("RGBA"), ref), True
+            else:
+                stored = edits.apply_texture(_decode(ref, assets).convert("RGBA"), o["edit"], folder)
+                img, replace = to_upright(stored.convert("RGBA"), ref), False
+            out["items"].append({"ref": ref, "image": img, "replace": replace})
+        out.update(kind="stadium", park=park, advanced=adv)
+        return out
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _read_gear(ops, folder, assets):
+    """Equipment items {"key", "paint"} of a pack's ops (zone PNGs and flatten masks back to paint)."""
+    from PIL import Image
+    from smb4 import edits, gear
+    paths, zones, fills, out = _gear_paths(), {}, {}, []
+    for o in ops:
+        if o["op"] == "texture":                              # the ball: a plain picture
+            ref = gear.ref(gear.ITEMS["ball"])
+            if "png" in o:
+                with Image.open(os.path.join(folder, o["png"])) as im:
+                    img = to_upright(im.convert("RGBA"), ref)
+            else:
+                img = to_upright(edits.apply_texture(_decode(ref, assets).convert("RGBA"), o["edit"], folder)
+                                 .convert("RGBA"), ref)
+            out.append({"key": "ball", "paint": img})
+            continue
+        key, k = paths[o["path"]]
+        ref = {"op": "loose", "container": "(loose)", "asset": o["path"]}
+        if k is not None and "png" in o:
+            with Image.open(os.path.join(folder, o["png"])) as im:
+                zones.setdefault(key, {}).setdefault(k, to_upright(im.convert("L"), ref))
+        elif k is None:
+            masks = [s["mask"] for s in o.get("edit", []) if "mask" in s]
+            if masks and key not in fills:
+                with Image.open(os.path.join(folder, masks[0])) as im:
+                    fills[key] = to_upright(im.convert("L"), ref)
+            zones.setdefault(key, {})
+        else:
+            raise ValueError("this pack changes %s in a way the Texture Tool can't show" % gear.ITEMS[key]["label"])
+    for key in sorted(zones, key=lambda k: [g["key"] for g in gear.GEAR].index(k)):
+        g = gear.ITEMS[key]
+        imgs = [zones[key].get(k) for k in range(len(g["zones"]))]
+        out.append({"key": key, "paint": gear.paint_from_pack(g, imgs, fills.get(key), assets)})
+    return out

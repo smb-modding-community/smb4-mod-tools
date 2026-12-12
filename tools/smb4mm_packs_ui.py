@@ -66,7 +66,8 @@ class PacksWindow:
         btns = ttk.Frame(mid)
         btns.pack(side="left", fill="y", padx=6, pady=40)
         for text, cmd in (("→  Turn on", self.turn_on), ("←  Turn off", self.turn_off), (None, None),
-                          ("Up", lambda: self.move(-1)), ("Down", lambda: self.move(1))):
+                          ("Up", lambda: self.move(-1)), ("Down", lambda: self.move(1)), (None, None),
+                          ("Edit...", self.edit)):
             if text is None:
                 ttk.Separator(btns).pack(fill="x", pady=8)
                 continue
@@ -153,6 +154,18 @@ class PacksWindow:
         self.sel[i], self.sel[j] = self.sel[j], self.sel[i]
         self.fill()
         self.on.selection_set(s[0])
+
+    def edit(self):
+        """Open the selected pack (either list) in the Texture Tool to change it; saving there replaces its zip."""
+        s = self.avail.selection() or self.on.selection()
+        r = self.rows.get(s[0]) if s else None
+        if not s:
+            messagebox.showinfo(TITLE, "Pick a pack first, then click Edit...", parent=self.win)
+            return
+        if not r or not os.path.isfile(r["file"]):
+            messagebox.showinfo(TITLE, "That pack's file is not in the pack folder.", parent=self.win)
+            return
+        self.app.open_tool("SMB4TextureTool", "texture pack", ["--open", r["file"]])
 
     def add_zip(self):
         p = filedialog.askopenfilename(parent=self.win, title="Pick a texture pack (.zip)",

@@ -82,6 +82,31 @@ def load_source(path):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+def extract(path, dest):
+    """Unpack a pack zip into `dest` (the files under its mod.json's folder, same checks as load_source) and return
+    the folder holding mod.json. A folder path is returned as is."""
+    if os.path.isdir(path):
+        return path
+    try:
+        with zipfile.ZipFile(path) as z:
+            names = z.namelist()
+            for n in names:
+                safe_rel(n.rstrip("/"))
+            pre = _zip_prefix(names)
+            for n in names:
+                if n.startswith(pre) and not n.endswith("/"):
+                    dst = os.path.join(dest, n[len(pre):])
+                    os.makedirs(os.path.dirname(dst), exist_ok=True)
+                    with open(dst, "wb") as f:
+                        f.write(z.read(n))
+    except ModError as e:
+        msg = str(e)
+        raise ModError(msg if msg.startswith("can't read") else f"can't read it as a pack: {msg}") from None
+    except Exception as e:  # noqa: BLE001
+        raise ModError(f"can't read it as a pack ({type(e).__name__}: {e})") from None
+    return dest
+
+
 def scan(folder=None):
     """Every pack candidate in the folder (created if missing), sorted by name: dicts with id, name, author,
     version, description, file, preview, ok, why. ok=False rows say why they are skipped."""

@@ -1,5 +1,18 @@
 # Release notes
 
+## 1.10.0 (2026-12-12, pre-release: still being tested): edit a texture pack you already have
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **Open a pack...** on the Texture Tool's first screen, or **Edit...** in the mod manager's Texture packs window,
+  opens any pack in your pack folder (your own or one you downloaded) with every changed piece as the game shows it.
+  Stadium packs open on their park; equipment packs bring your paint back.
+- **Save** replaces that pack's zip and raises its version (1.0.0 becomes 1.0.1). Renaming it still leaves one zip;
+  no other zip is touched. A pack that is turned on stays on with the new pictures.
+- A downloaded pack is your copy: after saving, the original is only where you got it.
+- Packs the tool can't open say why: packs covering more than one park, packs mixing park and equipment pieces,
+  packs that change more than pictures.
+- Command line: `SMB4TextureTool.exe --open <pack.zip>`.
+
 ## 1.9.1 (2026-12-12, pre-release: still being tested): fix for pictures with odd sizes
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 

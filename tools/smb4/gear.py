@@ -184,6 +184,33 @@ def preview(item, zones, base=None, colours=SAMPLE):
     return bg
 
 
+def paint_from_pack(item, zone_imgs, fill_mask=None, assets=None, tol=2):
+    """The paint picture (upright RGBA, item size) of an item opened from a pack: the guide, with zone k's value in
+    channel k (alpha 255) inside the painted footprint. zone_imgs: upright L images (any size) or None for a zone
+    the pack doesn't ship (= the game's own). Footprint: where a zone differs from the game's mask by more than
+    `tol`, plus the pack's flatten mask (`fill_mask`, upright L) shrunk back by the 2 px pack_ops added."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+    size = tuple(item["size"])
+    fit = lambda im: np.asarray(im.convert("L").resize(size, Image.LANCZOS) if im.size != size else im.convert("L"),
+                                np.int16)
+    game = [fit(z) for z in game_zones(item, 0, assets)]
+    zs = [fit(z) if z is not None else g for z, g in zip(zone_imgs, game)]
+    foot = np.zeros(size[::-1], bool)
+    for z, g in zip(zs, game):
+        foot |= np.abs(z - g) > tol
+    if fill_mask is not None:
+        m = fill_mask.convert("L").resize(size, Image.NEAREST).point(lambda v: 255 if v > 0 else 0)
+        foot |= np.asarray(m.filter(ImageFilter.MinFilter(5))) > 0
+    out = np.asarray(guide(item, 0, assets).convert("RGBA")).copy()
+    rgb = np.zeros(size[::-1] + (3,), np.uint8)
+    for k, z in enumerate(zs[:3]):
+        rgb[..., k] = np.clip(z, 0, 255)
+    out[foot, :3] = rgb[foot]
+    out[foot, 3] = 255
+    return Image.fromarray(out, "RGBA")
+
+
 def _stored(img, path):
     return T.to_stored(img, {"op": "loose", "container": "(loose)", "asset": path})
 

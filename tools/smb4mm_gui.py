@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from smb4 import modmgr  # noqa: E402
 from smb4.modmgr import Cancelled, Manager, ModError  # noqa: E402
 
-VERSION = "1.9.1"
+VERSION = "1.10.0"
 TITLE = f"SMB4 Mod Manager {VERSION}"
 
 
@@ -52,16 +52,16 @@ def restore_shortcut_cmd():
     return (pyw if os.path.isfile(pyw) else sys.executable), f'-I "{os.path.abspath(__file__)}" --restore'
 
 
-def sibling_app(name):
-    """Command that starts a sister tool ("SMB4TextureTool" or "SMB4LogoTool"), or None when it is not there.
-    Frozen: the exe in the same folder as this one. From source: the tool's script next to this file."""
+def sibling_app(name, args=()):
+    """Command that starts a sister tool ("SMB4TextureTool" or "SMB4LogoTool") with `args`, or None when it is not
+    there. Frozen: the exe in the same folder as this one. From source: the tool's script next to this file."""
     if getattr(sys, "frozen", False):
         exe = os.path.join(os.path.dirname(sys.executable), name + ".exe")
-        return [exe] if os.path.isfile(exe) else None
+        return [exe] + list(args) if os.path.isfile(exe) else None
     script = {"SMB4TextureTool": "smb4texture_app.py", "SMB4LogoTool": "smb4logo_app.py"}.get(name)
     if not script:
         return None
-    return [sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), script)]
+    return [sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), script)] + list(args)
 
 
 class App:
@@ -478,9 +478,9 @@ class App:
         if messagebox.askyesno(TITLE, f"Delete the profile {name}? Its mods stay in your library."):
             self.guarded(lambda: self.manager().delete_profile(name))
 
-    def open_tool(self, name, what):
-        cmd = sibling_app(name)
-        if not cmd or (not getattr(sys, "frozen", False) and not os.path.isfile(cmd[-1])):
+    def open_tool(self, name, what, args=()):
+        cmd = sibling_app(name, args)
+        if not cmd or (not getattr(sys, "frozen", False) and not os.path.isfile(cmd[2])):
             messagebox.showinfo(TITLE, f"The {what} tool is not next to the mod manager; download the full SMB4 Mod "
                                        "Tools zip.")
             return

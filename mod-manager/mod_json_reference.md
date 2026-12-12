@@ -388,6 +388,7 @@ that mix in a low-passed game hit (corr 0.30-0.84; pure synth <= 0.05); its othe
   One-time copy of older Texture Tool packs: `packs.migration_candidates/migrate` (`state["packs_migration_asked"]`).
 
 ## How it stays safe 🔬
+- **Editing packs 🔬 (T22, 2026-12-12):** `texturetool.read_pack(zip)` rebuilds every piece from the game's original + the pack's ops (stadium: park from the ops' archives, `edits.apply_texture`; equipment: zone PNGs back to paint inside the footprint, `gear.paint_from_pack`). Texture Tool `--open <zip>` / "Open a pack..."; the Texture packs window's **Edit...** launches it. Saving an opened pack: same id, `next_version`, `save_pack(replaces=)` writes `opened_zip_path(name, zip)` and removes only the opened zip on a rename (no `drop_older_copies`); `refresh_if_on` keeps it turned on. No ownership check (user 2026-12-12).
 - ✅ **One state for every front end** (S3, 2026-11-28): the command line, the window/exe and the Logo Tool all keep
   the library, `state.json`, the original backups and `settings.json` in `%USERPROFILE%\SMB4 Mod Manager\state\`
   (`modmgr.state_home()`; `SMB4MM_HOME` or `--home` override it). Until then it was `%LOCALAPPDATA%\smb4mm`, but
