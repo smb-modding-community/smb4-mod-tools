@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from smb4 import modmgr  # noqa: E402
 from smb4.modmgr import Cancelled, Manager, ModError  # noqa: E402
 
-VERSION = "1.8.0"
+VERSION = "1.9.0"
 TITLE = f"SMB4 Mod Manager {VERSION}"
 
 
@@ -78,6 +78,7 @@ class App:
         self._build_ui()
         self.refresh()
         root.after(100, self._pump)
+        root.after(300, self.offer_pack_move)
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         self._stamp = self._lib_stamp()
         root.bind("<FocusIn>", lambda e: self._maybe_refresh() if e.widget is root else None)
@@ -164,13 +165,13 @@ class App:
         self.buttons = []
         for text, cmd in (("Get mods...", self.get_mods), (None, None), ("Turn on / off", self.toggle), ("Move up", lambda: self.move(-1)),
                           ("Move down", lambda: self.move(1)), (None, None), ("Add mod (.zip)...", self.add_zip),
-                          ("Add mod folder...", self.add_folder), ("Remove mod", self.remove), (None, None),
+                          ("Texture packs...", self.open_packs), ("Add mod folder...", self.add_folder), ("Remove mod", self.remove), (None, None),
                           ("Make a texture pack...", lambda: self.open_tool("SMB4TextureTool", "texture pack")),
                           ("Make a logo...", lambda: self.open_tool("SMB4LogoTool", "logo"))):
             if text is None:
                 ttk.Separator(side).pack(fill="x", pady=6)
                 continue
-            b = ttk.Button(side, text=text, command=cmd, width=18)
+            b = ttk.Button(side, text=text, command=cmd, width=21)
             b.pack(fill="x", pady=2)
             self.buttons.append(b)
 
@@ -223,7 +224,7 @@ class App:
         en = mm.state["enabled"]
         for mid in en + sorted(m for m in self.lib if m not in en):
             m = self.lib.get(mid)
-            if not m:
+            if not m or mm.is_texture_pack_id(mid):        # texture packs: own window ('Texture packs...')
                 continue
             self.tree.insert("", "end", iid=mid, values=(
                 "✔" if mid in en else "", en.index(mid) + 1 if mid in en else "", m["name"], m["version"],
@@ -241,6 +242,9 @@ class App:
             self.status.set(f"Game build {build}: {len(applied)} mod(s) installed.")
         else:
             self.status.set(f"Game build {build}: original game files (no mods installed).")
+        n = len(mm.texture_packs())
+        if n:
+            self.status.set(self.status.get() + f"  {n} texture pack{'s' if n > 1 else ''} on.")
         files, extra = installed(mm)
         state = mm.online_state()
         if state == "original" and files:   # files changed that the applied list doesn't explain
@@ -300,6 +304,8 @@ class App:
             return
         i = en.index(mid)
         j = max(0, min(len(en) - 1, i + d))
+        if mm.is_texture_pack_id(en[j]):                   # mods never move past the texture packs
+            return
         en[i], en[j] = en[j], en[i]
         mm.save()
         self.refresh()
@@ -391,6 +397,33 @@ class App:
         p = filedialog.askopenfilename(title="Pick a mod package", filetypes=[("Mod package", "*.zip")])
         if p:
             self.guarded(lambda: self.manager().add(p))
+
+    def open_packs(self):
+        """The Texture packs window (pack folder, Minecraft style)."""
+        import smb4mm_packs_ui
+        try:
+            smb4mm_packs_ui.PacksWindow(self)
+        except ModError as e:
+            messagebox.showerror(TITLE, str(e))
+
+    def offer_pack_move(self):
+        """Once: copy Texture Tool packs made before the pack folder existed into it (originals stay)."""
+        from smb4 import packs
+        try:
+            mm = self.manager()
+            if mm.state.get("packs_migration_asked"):
+                return
+            c = packs.migration_candidates(mm)
+            if c and messagebox.askyesno(TITLE, (
+                    "Texture packs now have their own folder:\n" + packs.default_dir() + "\n\nCopy your "
+                    f"{len(c)} texture pack(s) there?\n" + "\n".join("  - " + x["name"] for x in c[:12])
+                    + ("\n  ..." if len(c) > 12 else "") + "\n\nYour files in SMB4 Mods stay where they are.")):
+                packs.migrate(mm, c)
+            else:
+                packs.migrate(mm, [])
+        except (ModError, OSError) as e:
+            self.log(f"Texture pack folder: {e}")
+        self.refresh()
 
     def add_folder(self):
         p = filedialog.askdirectory(title="Pick a mod folder (the one holding mod.json)")

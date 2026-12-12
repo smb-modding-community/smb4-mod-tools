@@ -36,7 +36,8 @@ adds it to your list (turned off). The same list is on the repo's [mods page](..
 Mods from somewhere else come as a **`.zip` file**. You don't need to unzip it.
 
 1. Click **Add mod (.zip)...** and pick the file. (Already unzipped? Use **Add mod folder...** and pick the folder
-   with `mod.json` in it.)
+   with `mod.json` in it.) Texture packs go in their own folder instead: drop the zip in
+   `%USERPROFILE%\SMB4 Texture Packs` and turn it on with **Texture packs...** (see `texture_packs.md`).
 2. The mod appears in the list. Click it to read what it does, who made it, and which game version it was made for.
 
 ## 3. Turn mods on

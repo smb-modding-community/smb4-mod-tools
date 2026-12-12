@@ -2900,6 +2900,9 @@ def texturetool_pack_save_apply_restore():
         assert not modcheck.check(out).errors, modcheck.check(out).errors
         assert os.path.isfile(os.path.join(out, 'preview.png')) and not os.path.exists(os.path.join(out, 'wall.png'))
         assert os.path.isfile(logotool.zip_package(out)) and mod['made_with'] == 'SMB4 Texture Tool'
+        zp = os.path.join(tmp, 'packdir', 'Mine.zip'); os.makedirs(os.path.dirname(zp))
+        T.save_pack(dict(pack, id='mine'), os.path.join(tmp, 'ed', 'pack'), assets=fake, zip_path=zp)
+        assert os.path.isfile(zp) and not os.path.exists(os.path.join(tmp, 'ed', 'pack.zip'))
         assert mod['id'] == 'mine'
         home = os.path.join(tmp, 'home')
         assert T.add_to_manager(out, home=home) == 'mine'
@@ -2971,7 +2974,7 @@ def texturetool_pack_save_apply_restore():
         T.add_to_manager(out, home=home)
         assert T.overlaps(out2, home=home) == [('mine', wall['asset'])], T.overlaps(out2, home=home)
         assert T.overlaps(out, home=home) == []
-        assert T.work_dir('mine').replace('\\', '/').endswith('SMB4 Texture Packs/mine/work')
+        assert T.work_dir('mine').replace('\\', '/').endswith('SMB4 Texture Packs/_editing/mine/work')
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -3296,6 +3299,314 @@ def gear_zones_and_pack():
         mm.restore()
         assert snap() == before
     finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def modmgr_add_texture_pack_only():
+    # T17 (2026-12-12): the window's 'Add texture pack' takes picture-only packs and refuses anything else.
+    import json, shutil, tempfile, zipfile
+    from smb4.modmgr import Manager, ModError, is_texture_pack, load_mod
+    tmp = tempfile.mkdtemp(prefix='smb4mm_texadd_')
+    try:
+        ex = os.path.join(ROOT, 'mods', 'examples')
+        pack = os.path.join(tmp, 'pics')
+        shutil.copytree(os.path.join(ex, 'bat-stripes'), pack)
+        m = json.load(open(os.path.join(pack, 'mod.json'), encoding='utf-8'))
+        m['id'], m['ops'] = 'pics', [o for o in m['ops'] if o['op'] == 'texture']
+        json.dump(m, open(os.path.join(pack, 'mod.json'), 'w', encoding='utf-8'))
+        zp = os.path.join(tmp, 'pics.zip')
+        with zipfile.ZipFile(zp, 'w') as z:
+            for r, _, fs in os.walk(pack):
+                for f in fs:
+                    z.write(os.path.join(r, f), os.path.relpath(os.path.join(r, f), tmp))
+        mm = Manager(home=os.path.join(tmp, 'home'), assets=tmp, check_running=False, on_log=lambda s: None)
+        assert mm.add(zp, texture_pack=True) == 'pics' and is_texture_pack(load_mod(mm.mod_dir('pics')))
+        for other in ('short-porch', 'logo-xbl', 'bat-stripes'):      # park shape, logo, picture + sound
+            try:
+                mm.add(os.path.join(ex, other), texture_pack=True); raise AssertionError(other + ' accepted')
+            except ModError as e:
+                assert 'not a texture pack' in str(e) and 'Add mod' in str(e), e
+            assert not os.path.isdir(mm.mod_dir(load_mod(os.path.join(ex, other))['id']))
+        assert not os.path.exists(os.path.join(mm.home, '_incoming'))
+        assert mm.add(os.path.join(ex, 'short-porch')) == load_mod(os.path.join(ex, 'short-porch'))['id']  # Add mod still takes all
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+def _texpack(dst, pid, name=None, version='1.0.0', op='texture', nested=False, as_zip=True, made_with=None):
+    """Test helper: a picture-only pack (bat-stripes' texture ops) as dst (.zip or folder). op='fence' makes a
+    non-texture pack (short-porch's ops). nested: mod.json inside one top folder of the zip."""
+    import json, shutil, tempfile, zipfile
+    ex = os.path.join(ROOT, 'mods', 'examples')
+    tmp = tempfile.mkdtemp(prefix='texpack_')
+    src = os.path.join(tmp, pid)
+    shutil.copytree(os.path.join(ex, 'bat-stripes' if op == 'texture' else 'short-porch'), src)
+    m = json.load(open(os.path.join(src, 'mod.json'), encoding='utf-8'))
+    if op == 'texture':
+        m['ops'] = [o for o in m['ops'] if o['op'] == 'texture']
+    m.update(id=pid, name=name or pid, version=version)
+    if made_with:
+        m['made_with'] = made_with
+    json.dump(m, open(os.path.join(src, 'mod.json'), 'w', encoding='utf-8'))
+    if not os.path.isfile(os.path.join(src, 'preview.png')):
+        import site
+        if site.getusersitepackages() not in sys.path:
+            sys.path.append(site.getusersitepackages())
+        from PIL import Image
+        Image.new('RGB', (8, 8), (255, 0, 0)).save(os.path.join(src, 'preview.png'))
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    if as_zip:
+        with zipfile.ZipFile(dst, 'w') as z:
+            for r, _, fs in os.walk(src):
+                for f in fs:
+                    full = os.path.join(r, f)
+                    z.write(full, os.path.relpath(full, tmp if nested else src))
+    else:
+        shutil.copytree(src, dst)
+    shutil.rmtree(tmp, ignore_errors=True)
+    return dst
+
+@test
+def packs_scan_folder():
+    # T18 Task 1 (2026-12-12): the pack folder lists picture-only packs, skips the rest with a reason.
+    import shutil, tempfile
+    from smb4 import packs
+    tmp = tempfile.mkdtemp(prefix='packs_scan_')
+    old = os.environ.get('SMB4_TEXTURE_PACKS')
+    try:
+        d = os.path.join(tmp, 'packs')
+        os.environ['SMB4_TEXTURE_PACKS'] = d
+        assert packs.default_dir() == d and packs.scan() == [] and os.path.isdir(d)   # missing folder: created
+        _texpack(os.path.join(d, 'A.zip'), 'a', 'Alpha')
+        _texpack(os.path.join(d, 'B.zip'), 'b', 'Bravo', nested=True)
+        _texpack(os.path.join(d, 'C'), 'c', 'Charlie', as_zip=False)
+        _texpack(os.path.join(d, 'D.zip'), 'd', 'Delta', op='fence')
+        open(os.path.join(d, 'E.zip'), 'w').write('not a zip')
+        _texpack(os.path.join(d, 'F.zip'), 'a', 'Foxtrot')
+        _texpack(os.path.join(d, '_editing', 'x'), 'x', as_zip=False)
+        got = {os.path.basename(p['file']): p for p in packs.scan()}
+        assert {p['id'] for p in got.values() if p['ok']} == {'a', 'b', 'c'}, got
+        assert 'not a texture pack' in got['D.zip']['why']
+        assert "can't read" in got['E.zip']['why']
+        assert not got['F.zip']['ok'] and 'same pack as A.zip' in got['F.zip']['why']
+        assert not any('_editing' in p['file'] or p['id'] == 'x' for p in got.values())
+        assert got['A.zip']['preview'].startswith(b'\x89PNG') and got['A.zip']['name'] == 'Alpha'
+        assert [p['name'] for p in packs.scan() if p['ok']] == ['Alpha', 'Bravo', 'Charlie']
+        assert packs.sig(os.path.join(d, 'A.zip')) == packs.sig(os.path.join(d, 'A.zip'))
+    finally:
+        if old is None:
+            os.environ.pop('SMB4_TEXTURE_PACKS', None)
+        else:
+            os.environ['SMB4_TEXTURE_PACKS'] = old
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def modmgr_texture_pack_selection():
+    # T18 Task 2 (2026-12-12): texture packs chosen per profile from the pack folder; the top one wins.
+    import shutil, tempfile, time
+    from smb4.modmgr import Manager, ModError, load_mod
+    tmp = tempfile.mkdtemp(prefix='packs_sel_')
+    old = os.environ.get('SMB4_TEXTURE_PACKS')
+    try:
+        d = os.path.join(tmp, 'packs'); os.makedirs(d)
+        os.environ['SMB4_TEXTURE_PACKS'] = d
+        for f, pid in (('A.zip', 'a'), ('B.zip', 'b'), ('C.zip', 'c')):
+            _texpack(os.path.join(d, f), pid)
+        home = os.path.join(tmp, 'home')
+        mk = lambda: Manager(home=home, assets=tmp, check_running=False, on_log=lambda s: None)
+        mm = mk()
+        porch = os.path.join(ROOT, 'mods', 'examples', 'short-porch')
+        sp = mm.add(porch); mm.enable(sp)
+        mm.set_texture_packs(['b', 'a'])
+        assert mm.state['enabled'] == [sp, 'a', 'b'] and mm.texture_packs() == ['b', 'a']
+        assert mm.is_texture_pack_id('a') and not mm.is_texture_pack_id(sp)
+        mm.disable(sp); mm.enable(sp)                       # other mods stay below the texture packs
+        assert mm.state['enabled'] == [sp, 'a', 'b'], mm.state['enabled']
+        mm.new_profile('Online'); mm.use_profile('Online')
+        mm.set_texture_packs(['c'])
+        assert mm.state['profiles']['Default'] == [sp, 'a', 'b'] and mm.state['enabled'] == ['c']
+        time.sleep(0.05)
+        _texpack(os.path.join(d, 'A.zip'), 'a', version='2.0.0')
+        mm.set_texture_packs(['a', 'c'])
+        assert mm.library()['a']['version'] == '2.0.0' and mm.texture_packs() == ['a', 'c']
+        os.remove(os.path.join(d, 'C.zip'))
+        assert mm.pack_file_missing('c') and not mm.pack_file_missing('a') and mm.texture_packs() == ['a', 'c']
+        mm.set_texture_packs(['a', 'c'])                    # a missing file keeps the library copy selected
+        assert mm.texture_packs() == ['a', 'c']
+        try:
+            mm.set_texture_packs(['x']); raise AssertionError('x accepted')
+        except ModError as e:
+            assert 'not in the pack folder' in str(e)
+        mm2 = mk()
+        assert mm2.active_profile() == 'Online' and mm2.texture_packs() == ['a', 'c'] and mm2.is_texture_pack_id('b')
+    finally:
+        if old is None:
+            os.environ.pop('SMB4_TEXTURE_PACKS', None)
+        else:
+            os.environ['SMB4_TEXTURE_PACKS'] = old
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def texturetool_pack_file_names():
+    # T18 Task 3 (2026-12-12): packs save as <Pack name>.zip in the pack folder, editing files under _editing.
+    import shutil, tempfile, zipfile
+    from smb4 import texturetool as T, packs
+    from smb4.modmgr import Manager
+    tmp = tempfile.mkdtemp(prefix='packs_names_')
+    old = os.environ.get('SMB4_TEXTURE_PACKS')
+    try:
+        d = os.path.join(tmp, 'packs'); os.environ['SMB4_TEXTURE_PACKS'] = d
+        out, z = T.pack_paths('my-pack', 'My: Pack?')
+        assert out == os.path.join(d, '_editing', 'my-pack', 'pack') and z == os.path.join(d, 'My_ Pack_.zip'), (out, z)
+        _texpack(z, 'other-id')
+        assert T.pack_paths('my-pack', 'My: Pack?')[1] == os.path.join(d, 'My_ Pack_ (2).zip')
+        assert T.pack_paths('other-id', 'My: Pack?')[1] == z                 # re-saving the same pack: same file
+        assert T.pack_paths('x', '...')[1] == os.path.join(d, 'x.zip')      # nothing left of the name: the id
+        assert T.work_dir('my-pack') == os.path.join(d, '_editing', 'my-pack', 'work')
+        os.makedirs(os.path.join(d, 'legacy', 'work'))                      # pre-folder location still used
+        assert T.work_dir('legacy') == os.path.join(d, 'legacy', 'work')
+        # adding a saved pack selects it on top in the active profile
+        home = os.path.join(tmp, 'home')
+        _texpack(os.path.join(d, 'B.zip'), 'b')
+        mm = Manager(home=home, assets=tmp, check_running=False, on_log=lambda s: None)
+        mm.set_texture_packs(['b'])
+        z2 = os.path.join(d, 'Mine.zip'); _texpack(z2, 'mine')
+        o2 = os.path.join(d, '_editing', 'mine', 'pack')
+        with zipfile.ZipFile(z2) as zz:
+            zz.extractall(o2)
+        assert T.add_to_manager(o2, home=home, zip_path=z2) == 'mine'
+        mm = Manager(home=home, assets=tmp, check_running=False, on_log=lambda s: None)
+        assert mm.texture_packs() == ['mine', 'b']
+        assert {p['id'] for p in packs.scan() if p['ok']} == {'b', 'mine', 'other-id'}
+    finally:
+        if old is None:
+            os.environ.pop('SMB4_TEXTURE_PACKS', None)
+        else:
+            os.environ['SMB4_TEXTURE_PACKS'] = old
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def packs_migrate_existing():
+    # T18 Task 4 (2026-12-12): Texture Tool packs in SMB4 Mods / the library are COPIED into the pack folder once.
+    import json, shutil, tempfile
+    from smb4 import packs, texturetool as T
+    from smb4.modmgr import Manager
+    tmp = tempfile.mkdtemp(prefix='packs_mig_')
+    old = os.environ.get('SMB4_TEXTURE_PACKS')
+    try:
+        d = os.path.join(tmp, 'packs'); os.environ['SMB4_TEXTURE_PACKS'] = d
+        mods = os.path.join(tmp, 'SMB4 Mods')
+        def tool_pack(pid, name):
+            f = _texpack(os.path.join(mods, pid), pid, name, as_zip=False)
+            mj = os.path.join(f, 'mod.json'); m = json.load(open(mj, encoding='utf-8'))
+            m['made_with'] = T.MADE_WITH; json.dump(m, open(mj, 'w', encoding='utf-8'))
+            _zip = __import__('smb4.logotool', fromlist=['x']).zip_package(f, f + '.zip')
+            return f
+        fen = tool_pack('fenway-look', 'Fenway look')                     # saved and turned on in the library
+        tool_pack('saved-only', 'Saved only')                             # saved, never added
+        home = os.path.join(tmp, 'home')
+        mm = Manager(home=home, assets=tmp, check_running=False, on_log=lambda s: None)
+        logo = mm.add(os.path.join(ROOT, 'mods', 'examples', 'logo-xbl'))
+        porch = mm.add(os.path.join(ROOT, 'mods', 'examples', 'short-porch'))
+        mm.add(fen); mm.enable('fenway-look'); mm.enable(porch); mm.enable(logo)
+        c = packs.migration_candidates(mm, mods_dir=mods)
+        assert sorted(x['id'] for x in c) == ['fenway-look', 'saved-only'], c
+        got = packs.migrate(mm, c)
+        assert sorted(os.path.basename(p) for p in got) == ['Fenway look.zip', 'Saved only.zip']
+        assert os.path.isfile(fen + '.zip') and os.path.isdir(fen)        # originals stay
+        assert {r['id'] for r in packs.scan() if r['ok']} == {'fenway-look', 'saved-only'}
+        assert mm.texture_packs() == ['fenway-look'] and mm.state['enabled'] == [porch, logo, 'fenway-look']
+        mm2 = Manager(home=home, assets=tmp, check_running=False, on_log=lambda s: None)
+        assert mm2.state.get('packs_migration_asked') and packs.migration_candidates(mm2, mods_dir=mods) == []
+        assert mm2.texture_packs() == ['fenway-look'] and not mm2.pack_file_missing('fenway-look')
+    finally:
+        if old is None:
+            os.environ.pop('SMB4_TEXTURE_PACKS', None)
+        else:
+            os.environ['SMB4_TEXTURE_PACKS'] = old
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def smb4mm_cli_packs():
+    # T18 Task 5 (2026-12-12): smb4mm packs list|on|off|folder.
+    import shutil, subprocess, tempfile
+    tmp = tempfile.mkdtemp(prefix='packs_cli_')
+    try:
+        d = os.path.join(tmp, 'packs')
+        for f, pid in (('A.zip', 'a'), ('B.zip', 'b'), ('C.zip', 'c')):
+            _texpack(os.path.join(d, f), pid)
+        env = dict(os.environ, SMB4_TEXTURE_PACKS=d)
+        def run(*a):
+            r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tools', 'smb4mm.py'), '--home',
+                                os.path.join(tmp, 'home'), '--assets', tmp, 'packs', *a],
+                               capture_output=True, text=True, env=env)
+            assert r.returncode == 0, r.stderr
+            return r.stdout
+        run('on', 'a'); run('on', 'b')
+        out = run('list').splitlines()
+        assert out[0].split()[:2] == ['[1]', 'b'] and out[1].split()[:2] == ['[2]', 'a'], out
+        assert any(l.split()[:2] == ['[', 'c'] or l.split()[:3] == ['[', ']', 'c'] for l in out), out
+        run('off', 'a')
+        assert '[1]' in run('list').splitlines()[0] and 'a' not in [l.split()[1] for l in run('list').splitlines()
+                                                                   if l.startswith('  [1]') or l.startswith('[1]')]
+        assert run('folder').strip() == d
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def packs_review_fixes():
+    # T18 final review (2026-12-12): I1 bad zips, I2 renamed packs, I3 id clash with a mod, I4 scan reads, not extracts.
+    import json, shutil, tempfile, zipfile
+    from smb4 import packs, texturetool as T
+    from smb4.modmgr import Manager, ModError
+    tmp = tempfile.mkdtemp(prefix='packs_rev_')
+    old = os.environ.get('SMB4_TEXTURE_PACKS')
+    try:
+        d = os.path.join(tmp, 'packs'); os.environ['SMB4_TEXTURE_PACKS'] = d
+        _texpack(os.path.join(d, 'Good.zip'), 'good')
+        with zipfile.ZipFile(os.path.join(d, 'IdNum.zip'), 'w') as z:          # I1: bad mod.json never breaks scan
+            z.writestr('mod.json', json.dumps({'id': 5, 'name': 'x', 'version': '1', 'ops': []}))
+        with zipfile.ZipFile(os.path.join(d, 'Latin.zip'), 'w') as z:
+            z.writestr('mod.json', b'{"id": "l\xe9", "name": "\xe9"}')
+        with zipfile.ZipFile(os.path.join(d, 'Ops.zip'), 'w') as z:
+            z.writestr('mod.json', json.dumps({'id': 'ops', 'name': 'x', 'version': '1', 'ops': 'nope'}))
+        rows = {os.path.basename(r['file']): r for r in packs.scan()}
+        assert rows['Good.zip']['ok'] and not any(rows[f]['ok'] for f in ('IdNum.zip', 'Latin.zip', 'Ops.zip')), rows
+        assert all("can't read" in rows[f]['why'] for f in ('IdNum.zip', 'Latin.zip', 'Ops.zip'))
+        real = zipfile.ZipFile.extractall                                       # I4: scan reads, never extracts
+        zipfile.ZipFile.extractall = lambda *a, **k: (_ for _ in ()).throw(AssertionError('extractall'))
+        try:
+            assert packs.scan()[0]['preview'] is not None or True
+            assert {r['id'] for r in packs.scan() if r['ok']} == {'good'}
+        finally:
+            zipfile.ZipFile.extractall = real
+        # I2: saving a pack under a new name drops our older copy of the same pack
+        fake = os.path.join(tmp, 'ed', 'pack'); os.makedirs(fake)
+        _texpack(os.path.join(d, 'Alpha.zip'), 'alpha', 'Alpha', made_with=T.MADE_WITH)
+        _texpack(os.path.join(d, 'Friend.zip'), 'alpha', 'Friend', made_with='someone else')
+        T.drop_older_copies('alpha', os.path.join(d, 'Zeta.zip'))
+        assert not os.path.exists(os.path.join(d, 'Alpha.zip')) and os.path.exists(os.path.join(d, 'Friend.zip'))
+        # I3: a pack never replaces an ordinary mod with the same id
+        home = os.path.join(tmp, 'home')
+        mm = Manager(home=home, assets=tmp, check_running=False, on_log=lambda s: None)
+        sp = mm.add(os.path.join(ROOT, 'mods', 'examples', 'short-porch'))
+        _texpack(os.path.join(d, 'Clash.zip'), sp)
+        try:
+            mm.set_texture_packs([sp]); raise AssertionError('clash accepted')
+        except ModError as e:
+            assert 'already in your mod manager' in str(e), e
+        assert any(o['op'] != 'texture' for o in mm.library()[sp]['ops']) and not mm.is_texture_pack_id(sp)
+        # a picture-only library copy (an old Texture Tool pack) may become a pack; other profiles reorder
+        oldp = os.path.join(tmp, 'oldpack'); _texpack(oldp, 'oldpack', as_zip=False)
+        mm.add(oldp); mm.enable('oldpack'); mm.enable(sp)
+        mm.new_profile('Two', 'Default'); mm.use_profile('Two')
+        _texpack(os.path.join(d, 'Old.zip'), 'oldpack')
+        mm.set_texture_packs(['oldpack'])
+        assert mm.state['profiles']['Default'] == [sp, 'oldpack'], mm.state['profiles']
+    finally:
+        if old is None:
+            os.environ.pop('SMB4_TEXTURE_PACKS', None)
+        else:
+            os.environ['SMB4_TEXTURE_PACKS'] = old
         shutil.rmtree(tmp, ignore_errors=True)
 
 if __name__ == '__main__':

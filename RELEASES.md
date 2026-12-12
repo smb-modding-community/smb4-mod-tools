@@ -1,5 +1,20 @@
 # Release notes
 
+## 1.9.0 (2026-12-12, pre-release: still being tested): a texture pack folder, like Minecraft's
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **Texture pack folder:** every texture pack is one `.zip` in `%USERPROFILE%\SMB4 Texture Packs`. Got a pack from
+  a friend? Drop the zip in that folder.
+- **Texture packs...** in the mod manager opens a window: **Available** packs on the left (with picture, name and
+  maker), **Turned on** on the right. Turn on as many packs as you like; where two change the same picture, the
+  one higher in the list wins. Texture packs win over your other mods. Each profile has its own packs turned on.
+  Buttons: Turn on / off, Up / Down, Add pack (.zip)..., Open pack folder, Done (offers to apply).
+- Zips in the folder that are not texture packs (they also change parks or sounds, or are broken) are listed with
+  the reason instead; add those with **Add mod (.zip)...**.
+- The **Texture Tool** saves packs into that folder as `<Pack name>.zip`; "Save and add" turns the pack on at the top.
+- Packs you made with 1.8.0: the mod manager offers once to copy them into the folder (your old files stay).
+- Command line: `smb4mm packs list|on|off|folder`.
+
 ## 1.8.0 (2026-12-12, pre-release: still being tested): texture packs and mod profiles
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 

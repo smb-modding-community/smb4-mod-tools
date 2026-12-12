@@ -30,10 +30,10 @@ file sits next to the game's program: restore the originals before going online.
    - **Edit in my photo editor**: the tool opens the whole piece as a picture in your editor. Paint, save, come back;
      the tool picks up the change.
 4. **Undo last**, **Reset this piece** and **Start from blank** are there if you go wrong.
-5. Type a **Pack name** and **Made by**, then click **Save and add to mod manager** (or **Save pack**: you get a
-   folder and a `.zip` to share).
-6. In the mod manager: close the game, make sure the pack is ticked, click **Apply changes**. Start an
-   Exhibition game at that park.
+5. Type a **Pack name** and **Made by**, then click **Save and add to mod manager** (or **Save pack**: you get
+   `<Pack name>.zip` in your pack folder, ready to share).
+6. In the mod manager: close the game, click **Apply changes** (the new pack is turned on at the top of
+   **Texture packs...**). Start an Exhibition game at that park.
 
 ## 2. An equipment pack
 
@@ -62,12 +62,28 @@ mirrored. That is how the game builds its gear.
 Not sure which piece shows where? Click **Test pattern...** on a stadium piece. It saves a separate pack with a
 labelled grid on that piece. Turn it on, apply, look which squares show in the game, then turn it off and delete it.
 
-## 4. Share your pack
+## 4. Your pack folder (like Minecraft texture packs)
 
-Saving also writes a `.zip` (in `%USERPROFILE%\SMB4 Mods`). Send it to a friend: in their mod manager they click
-**Add mod (.zip)...**. A pack holds only your own pictures, never the game's files.
+Every texture pack lives in **`%USERPROFILE%\SMB4 Texture Packs`** as one `.zip` file. The Texture Tool saves
+there; to add a pack you got from someone, just drop its `.zip` in that folder (or click **Add pack (.zip)...**).
 
-## 5. Profiles: one list per use
+In the mod manager, click **Texture packs...**:
+- **Available** (left) lists every pack in the folder, with its picture, name and maker. **Turned on** (right)
+  lists the packs you use.
+- **→ Turn on** / **← Turn off** (or double-click) move a pack across; **Up** / **Down** change the order. Where two
+  packs change the same picture, **the one higher up wins**. Texture packs also win over your other mods.
+- **Open pack folder** opens the folder; **Done** saves your choice and offers to **Apply changes** (game closed).
+- Each profile has its own texture packs turned on.
+- Files that are not texture packs (a pack that also changes a park's size or the game's sounds, or a broken zip)
+  are listed under the lists as "Not listed" with the reason. Add those with **Add mod (.zip)...** instead.
+- Packs you made before this folder existed: the mod manager offers once to copy them in (your old files stay).
+
+## 5. Share your pack
+
+Send the `.zip` from your pack folder to a friend; they drop it into their own pack folder and turn it on. A pack
+holds only your own pictures, never the game's files.
+
+## 6. Profiles: one list per use
 
 The mod manager has **profiles**: each profile has its own list of ticked mods, and they all share one library.
 Make a profile for "online-safe looks" and another for "offline experiments", and switch with the box at the top

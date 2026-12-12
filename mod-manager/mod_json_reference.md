@@ -379,6 +379,13 @@ that mix in a low-passed game hit (corr 0.30-0.84; pure synth <= 0.05); its othe
 - **Sister tools:** the window's **Make a texture pack...** / logo buttons start `SMB4TextureTool.exe` /
   `SMB4LogoTool.exe` from the folder of the running exe (frozen) or the scripts next to it; `tools/build_exe.ps1 -App
   all` builds the three and `dist\SMB4ModTools-<ver>.zip`. Guide `tutorials/texture_packs.md`.
+- **Texture pack folder 🔬 (T18, 2026-12-12):** `%USERPROFILE%\SMB4 Texture Packs` (env `SMB4_TEXTURE_PACKS`);
+  every `.zip`/folder there whose ops are only `texture`/`loose` is a pack (`smb4/packs.py scan`); `_editing\` is the
+  Texture Tool's work area. Selection = `Manager.set_texture_packs(ids top-first)`: each pack is (re)added to the
+  library when new or its file changed (`state["texture_packs"][id] = {file, sig}`), and the profile's `enabled`
+  list ends with the packs bottom-to-top, so "later wins" makes the top pack win; `enable()` keeps other mods before
+  them. The main list hides texture packs; window `smb4mm_packs_ui.py`; CLI `smb4mm packs list|on|off|folder`.
+  One-time copy of older Texture Tool packs: `packs.migration_candidates/migrate` (`state["packs_migration_asked"]`).
 
 ## How it stays safe 🔬
 - ✅ **One state for every front end** (S3, 2026-11-28): the command line, the window/exe and the Logo Tool all keep

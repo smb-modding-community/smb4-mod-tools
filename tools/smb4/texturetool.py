@@ -419,9 +419,40 @@ def pack_id(name, taken):
 
 
 def work_dir(pid):
-    """Where a pack's work PNGs live: <SMB4 Mods>/../SMB4 Texture Packs/<id>/work."""
-    from smb4 import logotool
-    return os.path.normpath(os.path.join(logotool.default_mods_dir(), "..", "SMB4 Texture Packs", pid, "work"))
+    """Where a pack's work PNGs live: <pack folder>/_editing/<id>/work (the old <pack folder>/<id>/work when only
+    that exists, from tools <= 1.8.0)."""
+    from smb4 import packs
+    d = packs.default_dir()
+    old = os.path.join(d, pid, "work")
+    return old if os.path.isdir(old) and not os.path.isdir(os.path.join(d, packs.EDITING, pid)) else \
+        os.path.join(d, packs.EDITING, pid, "work")
+
+
+def safe_file_name(name):
+    """A pack name made safe for a Windows file name (forbidden characters -> _, no trailing dots/spaces)."""
+    s = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name or "").strip().rstrip(". ")
+    return s if s.strip("_ .") else ""
+
+
+def pack_paths(pid, name, folder=None):
+    """(out_dir, zip_path) of a pack: the package folder under <pack folder>/_editing/<id>/pack and the shared file
+    <pack folder>/<Pack name>.zip. A zip of that name holding another pack gets ' (2)', ' (3)', ... instead."""
+    import zipfile
+    from smb4 import packs
+    folder = folder or packs.default_dir()
+    out = os.path.join(folder, packs.EDITING, pid, "pack")
+    base = safe_file_name(name) or pid
+    n = 1
+    while True:
+        z = os.path.join(folder, base + (" (%d)" % n if n > 1 else "") + ".zip")
+        if not os.path.exists(z):
+            return out, z
+        try:
+            if packs.load_source(z)[0]["id"] == pid:
+                return out, z
+        except (Exception,):                                 # unreadable: never overwrite it
+            pass
+        n += 1
 
 
 def _contact_sheet(images, cell=256):
@@ -436,11 +467,12 @@ def _contact_sheet(images, cell=256):
     return sheet
 
 
-def save_pack(pack, out_dir, assets=None, home=None):
+def save_pack(pack, out_dir, assets=None, home=None, zip_path=None):
     """Write a pack as an smb4mm package into out_dir (mod.json, tex/ steps or PNGs, preview.png) and a .zip next to
     it. Only pieces that really changed are kept (edit steps when only colour changed, a full PNG when `replace` is
     set or alpha changed). The player's work PNGs are not copied. Returns the mod.json dict. The pack is built in a
-    folder next to out_dir and swapped in only on success, so an error leaves the previous pack (and .zip) intact."""
+    folder next to out_dir and swapped in only on success, so an error leaves the previous pack (and .zip) intact.
+    zip_path: write the .zip there instead (the pack folder: packs.pack_paths)."""
     import shutil
     assets = assets or smb4paths.ASSETS
     if not pack.get("id"):                                   # never reuse an id of a library mod or a sibling pack
@@ -470,10 +502,12 @@ def save_pack(pack, out_dir, assets=None, home=None):
     os.makedirs(out_dir)
     try:
         mod = _build_pack(pack, items, pid, out_dir, assets)
-        zip_tmp = _zip_package(out_dir, final + ".zip.saving")
+        zfinal = zip_path or final + ".zip"
+        os.makedirs(os.path.dirname(os.path.abspath(zfinal)), exist_ok=True)
+        zip_tmp = _zip_package(out_dir, zfinal + ".saving")
     except BaseException:
         shutil.rmtree(out_dir, ignore_errors=True)
-        _remove(final + ".zip.saving")
+        _remove((zip_path or final + ".zip") + ".saving")
         raise
     old = final + ".old"
     shutil.rmtree(old, ignore_errors=True)
@@ -486,8 +520,29 @@ def save_pack(pack, out_dir, assets=None, home=None):
             os.rename(old, final)
         raise
     shutil.rmtree(old, ignore_errors=True)
-    os.replace(zip_tmp, final + ".zip")
+    os.replace(zip_tmp, zip_path or final + ".zip")
+    if zip_path:
+        drop_older_copies(pid, zip_path)
     return mod
+
+
+def drop_older_copies(pid, keep_zip, folder=None):
+    """After saving a pack (maybe under a new name): delete our OWN older zips of the same pack in the pack folder,
+    so only the new one is found. Zips made by someone else are left alone."""
+    from smb4 import packs
+    from smb4.modmgr import ModError
+    folder = folder or os.path.dirname(os.path.abspath(keep_zip))
+    for f in os.listdir(folder):
+        p = os.path.join(folder, f)
+        if not f.lower().endswith(".zip") or os.path.normcase(os.path.abspath(p)) == os.path.normcase(
+                os.path.abspath(keep_zip)):
+            continue
+        try:
+            m = packs.load_source(p)[0]
+        except ModError:
+            continue
+        if m["id"] == pid and m.get("made_with") == MADE_WITH:
+            os.remove(p)
 
 
 def _zip_package(folder, zip_path):
@@ -549,8 +604,9 @@ def _build_pack(pack, items, pid, out_dir, assets):
     return mod
 
 
-def add_to_manager(out_dir, home=None):
-    """Add the saved pack to the mod manager and enable it in the active profile. Returns the mod id."""
+def add_to_manager(out_dir, home=None, zip_path=None):
+    """Add the saved pack to the mod manager and enable it in the active profile. Returns the mod id.
+    zip_path (a pack in the pack folder): select it as a texture pack, on top, instead."""
     from smb4.modmgr import Manager, load_mod
     mm = Manager(home=home, check_running=False, on_log=lambda s: None)
     mine = load_mod(out_dir)["id"]
@@ -559,6 +615,10 @@ def add_to_manager(out_dir, home=None):
         with open(old, encoding="utf-8-sig") as f:
             if json.load(f).get("made_with") != MADE_WITH:
                 raise ValueError("A mod called '%s' is already in your mod manager; give this pack another name." % mine)
+    if zip_path:
+        mm.set_texture_packs([mine] + [m for m in mm.texture_packs() if m != mine],
+                             folder=os.path.dirname(os.path.abspath(zip_path)))
+        return mine
     mid = mm.add(out_dir)
     mm.enable(mid)
     return mid

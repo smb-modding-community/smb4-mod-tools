@@ -271,6 +271,14 @@ class Cancelled(ModError):
     """Apply was cancelled before anything was written to the game."""
 
 
+TEXTURE_PACK_OPS = frozenset({"texture", "loose"})   # what the Texture Tool writes (pictures only)
+
+
+def is_texture_pack(mod):
+    """True when the loaded mod only swaps or edits pictures (texture / loose ops), like Texture Tool packs."""
+    return bool(mod["ops"]) and all(op.get("op") in TEXTURE_PACK_OPS for op in mod["ops"])
+
+
 def looks_only(mod):
     """True when every op of the loaded mod is in LOOKS_ONLY."""
     return all(op.get("op") in LOOKS_ONLY for op in mod["ops"])
@@ -747,8 +755,9 @@ class Manager:
                 self.say(f"!! {mid}: {e}")
         return out
 
-    def add(self, src):
-        """Install a mod package (folder or .zip) into the library. Replaces an older copy with the same id."""
+    def add(self, src, texture_pack=False):
+        """Install a mod package (folder or .zip) into the library. Replaces an older copy with the same id.
+        texture_pack=True refuses anything that changes more than pictures (the window's 'Add texture pack')."""
         stage = os.path.join(self.home, "_incoming")
         shutil.rmtree(stage, ignore_errors=True)
         if os.path.isdir(src):
@@ -762,6 +771,11 @@ class Manager:
             if not os.path.exists(os.path.join(stage, "mod.json")) and len(inner) == 1:
                 stage = os.path.join(stage, inner[0])
         m = load_mod(stage)
+        if texture_pack and not is_texture_pack(m):
+            shutil.rmtree(os.path.join(self.home, "_incoming"), ignore_errors=True)
+            other = sorted({op.get("op") for op in m["ops"]} - TEXTURE_PACK_OPS)
+            raise ModError(f"'{m['name']}' is not a texture pack: it also changes "
+                           f"{', '.join(other) or 'nothing'}. Use 'Add mod (.zip)...' for it.")
         dst = self.mod_dir(m["id"])
         shutil.rmtree(dst, ignore_errors=True)
         shutil.move(stage, dst)
@@ -780,13 +794,53 @@ class Manager:
 
     def enable(self, mid):
         load_mod(self.mod_dir(mid))
-        if mid not in self.state["enabled"]:
-            self.state["enabled"].append(mid)  # later in the list wins conflicts
+        en = self.state["enabled"]
+        if mid not in en:                      # later in the list wins conflicts; texture packs stay last (on top)
+            at = next((i for i, m in enumerate(en) if self.is_texture_pack_id(m)), len(en))
+            en.insert(len(en) if self.is_texture_pack_id(mid) else at, mid)
         self.save()
 
     def disable(self, mid):
         if mid in self.state["enabled"]:
             self.state["enabled"].remove(mid)
+        self.save()
+
+    # ---------- texture packs (the pack folder, Minecraft style) ----------
+    # Selected packs sit at the END of the profile's enabled list, bottom-to-top, so "later wins" = the top pack
+    # wins. state["texture_packs"]: pack id -> {"file": its file in the pack folder, "sig": packs.sig of it}.
+    def is_texture_pack_id(self, mid):
+        return mid in self.state.get("texture_packs", {})
+
+    def texture_packs(self):
+        """Selected texture packs of the active profile, top (wins) first."""
+        return [m for m in reversed(self.state["enabled"]) if self.is_texture_pack_id(m)]
+
+    def pack_file_missing(self, mid):
+        e = self.state.get("texture_packs", {}).get(mid)
+        return bool(e) and not os.path.exists(e["file"])
+
+    def set_texture_packs(self, ids, folder=None):
+        """Select these packs (top first) in the active profile. Each is copied from the pack folder into the
+        library when new or changed there; a selected pack whose file is gone keeps its library copy."""
+        from . import packs
+        tp = self.state.setdefault("texture_packs", {})
+        found = {r["id"]: r["file"] for r in packs.scan(folder) if r["ok"]}
+        lib = self.library()
+        for mid in ids:
+            if mid in lib and mid not in tp and not is_texture_pack(lib[mid]):
+                raise ModError(f"'{mid}' is already in your mod manager as an ordinary mod; that texture pack needs "
+                               "another id (another name in the Texture Tool).")
+            if mid in found:
+                s = packs.sig(found[mid])
+                if mid not in lib or tp.get(mid, {}).get("sig") != s or tp[mid]["file"] != found[mid]:
+                    self.add(found[mid], texture_pack=True)
+                    tp[mid] = {"file": found[mid], "sig": s}
+            elif not (mid in lib and mid in tp):
+                raise ModError(f"texture pack {mid!r} is not in the pack folder")
+        others = [m for m in self.state["enabled"] if not self.is_texture_pack_id(m) and m not in ids]
+        self.state["enabled"][:] = others + list(reversed(ids))   # same list object as the profile's
+        for en in self.state["profiles"].values():             # packs stay last (on top) in every profile
+            en[:] = [m for m in en if m not in tp] + [m for m in en if m in tp]
         self.save()
 
     # ---------- profiles ----------

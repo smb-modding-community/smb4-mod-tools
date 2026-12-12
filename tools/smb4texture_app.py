@@ -18,13 +18,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import site  # noqa: E402
 
 sys.path.append(site.getusersitepackages())
-from smb4 import logotool, texturetool as T  # noqa: E402
+from smb4 import logotool, packs, texturetool as T  # noqa: E402
 from smb4.modmgr import ModError  # noqa: E402
 from smb4logo_app import find_game_dir, mm_home, set_icon  # noqa: E402
 from smb4texture_view import EditorWatch, PictureView, Tooltip, safe_name  # noqa: E402
 import smb4texture_gear_ui as gear_ui  # noqa: E402
 
-VERSION = "1.8.0"
+VERSION = "1.9.0"
 TITLE = f"SMB4 Texture Tool {VERSION}"
 THUMB = 48
 UNDO_DEPTH = 12
@@ -548,7 +548,8 @@ class App:
         lib = os.path.join(mm_home(), "mods")
         taken = set(os.listdir(lib)) if os.path.isdir(lib) else set()
         d = logotool.default_mods_dir()
-        return taken | (set(os.listdir(d)) if os.path.isdir(d) else set())
+        taken |= set(os.listdir(d)) if os.path.isdir(d) else set()
+        return taken | {r["id"] for r in packs.scan() if r["id"]}
 
     def _write_items(self, folder):
         os.makedirs(folder, exist_ok=True)
@@ -568,10 +569,10 @@ class App:
             return
         name = self.name.get().strip() or "My stadium pack"
         pid = self.saved_id or T.pack_id(name, self._taken_ids())
-        out = os.path.join(logotool.default_mods_dir(), pid)
+        out, z = T.pack_paths(pid, name)
         pack = {"id": pid, "name": name, "author": self.author.get().strip(), "version": "1.0.0", "kind": "stadium",
                 "park": self.park, "items": self._write_items(os.path.join(self._work_folder(), "saved"))}
-        self._save_pack(pack, out, add, lambda: setattr(self, "saved_id", pid))
+        self._save_pack(pack, out, add, lambda: setattr(self, "saved_id", pid), zip_path=z)
 
     def pattern(self):
         if self.saving:
@@ -585,12 +586,9 @@ class App:
         if add is None:
             return
         base, taken = T.pack_id(name, set()), self._taken_ids()
-        try:                                                  # re-making it replaces our last one, never another mod
-            with open(os.path.join(logotool.default_mods_dir(), base, "mod.json"), encoding="utf-8-sig") as f:
-                if json.load(f).get("made_with") == T.MADE_WITH:
-                    taken.discard(base)
-        except (OSError, ValueError):
-            pass
+        mine = [r for r in packs.scan() if r["id"] == base]    # re-making it replaces our last one, never another
+        if mine and all(r.get("made_with") == T.MADE_WITH for r in mine):
+            taken.discard(base)
         lib = os.path.join(mm_home(), "mods", base, "mod.json")
         if os.path.isfile(lib):
             try:
@@ -606,20 +604,21 @@ class App:
         T.test_pattern((r["width"], r["height"])).save(p)
         pack = {"id": pid, "name": name, "author": self.author.get().strip(), "version": "1.0.0", "kind": "stadium",
                 "park": self.park, "items": [{"ref": r, "edited": p, "replace": True}]}
-        self._save_pack(pack, os.path.join(logotool.default_mods_dir(), pid), add, None)
+        out, z = T.pack_paths(pid, name)
+        self._save_pack(pack, out, add, None, zip_path=z)
 
-    def _save_pack(self, pack, out, add, on_saved, labels=None):
+    def _save_pack(self, pack, out, add, on_saved, labels=None, zip_path=None):
         a, home = self.assets(), mm_home()
         if os.path.isdir(out) and not os.path.isfile(os.path.join(out, "mod.json")) and os.listdir(out):
             messagebox.showerror(TITLE, f"{out} is a folder that is not a pack; give the pack another name.")
             return
 
         def work():
-            T.save_pack(pack, out, assets=a, home=home)
+            T.save_pack(pack, out, assets=a, home=home, zip_path=zip_path)
             return T.overlaps(out, home=home) if add else []
         self._busy(True)
         self.bg("Saving the pack (each changed piece is compared with the game's own)...", work,
-                lambda res, err: self._saved(pack, out, add, on_saved, res, err, labels))
+                lambda res, err: self._saved(pack, out, add, on_saved, res, err, labels, zip_path))
 
     def _busy(self, on):
         self.saving = on
@@ -628,7 +627,7 @@ class App:
             w.state(["disabled" if on else "!disabled"])
         self.enable_screen()
 
-    def _saved(self, pack, out, add, on_saved, clash, err, labels=None):
+    def _saved(self, pack, out, add, on_saved, clash, err, labels=None, zip_path=None):
         self._busy(False)
         if err:
             self.status.set("Not saved.")
@@ -636,14 +635,14 @@ class App:
             return
         if on_saved:
             on_saved()
-        z = out.rstrip("\\/") + ".zip"
-        msg = f"Saved '{pack['name']}':\n{out}\n{z} (send this file to share it)"
+        z = zip_path or out.rstrip("\\/") + ".zip"
+        msg = f"Saved '{pack['name']}' in your texture pack folder:\n{z}\n(send this file to share it)"
         if add:
             labels = labels or {r["asset"]: r["label"] for r in self.by_key.values()}
             if clash:
                 messagebox.showwarning(TITLE, "\n".join(
-                    f"This pack and {mid} both change {labels.get(asset, 'the same piece')}; the one lower in the mod "
-                    "manager list wins." for mid, asset in clash))
+                    f"This pack and {mid} both change {labels.get(asset, 'the same piece')}; this pack wins (it goes on "
+                    "top)." for mid, asset in clash))
             try:
                 prof, others = T.manager_profile(home=mm_home(), skip=T.load_mod_id(out))
             except (ValueError, OSError, ModError):
@@ -656,21 +655,21 @@ class App:
                         "'Apply changes' installs all of them together with this pack"
                         + (" - the ones that change more than looks can take minutes" if heavy else "") + ".\n\n"
                         f"Add this pack to '{prof}' and turn it on?\n(No = the pack stays saved; in the mod manager, "
-                        "pick or make a profile and use 'Add mod (.zip)...'.)")):
+                        "pick or make a profile and use 'Texture packs...'.)")):
                     self.status.set(f"Saved '{pack['name']}' (not added to the mod manager).")
                     messagebox.showinfo(TITLE, msg)
                     return
             try:
-                T.add_to_manager(out, home=mm_home())
+                T.add_to_manager(out, home=mm_home(), zip_path=zip_path)
             except (ValueError, OSError, ModError) as e:
                 messagebox.showerror(TITLE, f"Saved, but not added to the mod manager: {e}")
                 return
-            msg += (f"\n\nIt is in the SMB4 Mod Manager's list, turned on in the profile '{prof or 'Default'}'. Open the "
-                    "mod manager (an open one updates when you click into it) and click 'Apply changes' with the "
-                    "game closed.")
+            msg += (f"\n\nIt is turned on at the top of your texture packs in the profile '{prof or 'Default'}'. "
+                    "Open the mod manager (an open one updates when you click into it) and click 'Apply changes' "
+                    "with the game closed.")
         else:
             try:
-                os.startfile(out)
+                os.startfile(os.path.dirname(z))
             except OSError:
                 pass
         self.status.set(f"Saved '{pack['name']}'.")

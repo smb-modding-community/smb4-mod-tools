@@ -6,7 +6,7 @@ import os
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from smb4 import gear, logotool, texturetool as T
+from smb4 import gear, texturetool as T
 from smb4texture_view import EditorWatch, PictureView, safe_name
 
 TILE = 92
@@ -363,9 +363,9 @@ class GearScreen:
             return
         name = a.name.get().strip() or "My equipment pack"
         pid = self.saved_id or T.pack_id(name, a._taken_ids())
-        out = os.path.join(logotool.default_mods_dir(), pid)
+        out, z = T.pack_paths(pid, name)
         pack = {"id": pid, "name": name, "author": a.author.get().strip(), "version": "1.0.0", "kind": "equipment",
                 "items": self.items(os.path.join(a._work_folder(), "saved"))}
         labels = {p: g["label"] for g in gear.GEAR for z in g["zones"] for p in z["masks"] + g["base_flatten"]}
         labels[gear.BALL_ASSET] = "the ball"
-        a._save_pack(pack, out, add, lambda: setattr(self, "saved_id", pid), labels)
+        a._save_pack(pack, out, add, lambda: setattr(self, "saved_id", pid), labels, zip_path=z)

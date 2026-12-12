@@ -13,6 +13,10 @@ Usage (run with `python -I`):
   smb4mm.py profile use <name>       switch to a profile and apply it (game must be closed)
   smb4mm.py profile rename <old> <new>
   smb4mm.py profile delete <name>    (not the active or the last one)
+  smb4mm.py packs list               texture packs: the on ones (top wins) then the others in the pack folder
+  smb4mm.py packs on <id>            turn a texture pack on, at the top (active profile)
+  smb4mm.py packs off <id>
+  smb4mm.py packs folder             print the pack folder (%USERPROFILE%\\SMB4 Texture Packs, or SMB4_TEXTURE_PACKS)
   smb4mm.py apply                    make the game match the enabled list (game must be closed)
   smb4mm.py build <out_dir>          compose + verify into a folder without touching the game
   smb4mm.py restore                  put every original file back (e.g. before online play); the enabled list is kept
@@ -96,6 +100,30 @@ def main(argv):
             mm.rename_profile(rest[0], rest[1])
         elif sub == "delete" and len(rest) == 1:
             mm.delete_profile(rest[0])
+        else:
+            raise SystemExit(__doc__)
+    elif cmd == "packs" and args:
+        from smb4 import packs
+        sub, rest = args[0], args[1:]
+        if sub == "folder" and not rest:
+            print(packs.default_dir())
+        elif sub == "list" and not rest:
+            rows, on = packs.scan(), mm.texture_packs()
+            by = {r["id"]: r for r in rows if r["ok"]}
+            lib = mm.library()
+            for i, mid in enumerate(on, 1):
+                note = "   (file missing: using the copy in the mod manager)" if mm.pack_file_missing(mid) else ""
+                print(f"[{i}] {mid}  {lib.get(mid, {}).get('name', by.get(mid, {}).get('name', ''))}{note}")
+            for r in rows:
+                if r["ok"] and r["id"] not in on:
+                    print(f"[ ] {r['id']}  {r['name']}")
+            for r in rows:
+                if not r["ok"]:
+                    print(f"skipped {os.path.basename(r['file'])}: {r['why']}")
+        elif sub == "on" and len(rest) == 1:
+            mm.set_texture_packs([rest[0]] + [m for m in mm.texture_packs() if m != rest[0]])
+        elif sub == "off" and len(rest) == 1:
+            mm.set_texture_packs([m for m in mm.texture_packs() if m != rest[0]])
         else:
             raise SystemExit(__doc__)
     elif cmd == "apply" and not args:
