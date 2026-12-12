@@ -62,6 +62,18 @@ def physics_live_matches_lab_copy():
         'installed Stadium05 physics differs from the pristine lab copy (mod installed or game update?)'
 
 @test
+def phyretex_mips_odd_sizes():
+    """A level whose side isn't a multiple of 4 (3072x1112 -> 768x278) is padded to whole 4x4 blocks, the size
+    the game's layout (level_size) expects, for every block format (Mysto Field pack crash, 2026-12-12)."""
+    import site; sys.path.append(site.getusersitepackages())
+    from PIL import Image
+    import phyretex
+    img = Image.new('RGBA', (24, 10), (200, 40, 10, 255))
+    for fmt, bpp in (('BC7', 1), ('BC3', 1), ('BC5', 1), ('BC4', 0.5)):
+        out = phyretex.build_mips(img, fmt)
+        assert len(out) == phyretex.mip_chain_size(24, 10, bpp), (fmt, len(out), phyretex.mip_chain_size(24, 10, bpp))
+
+@test
 def cluster_parser_visual_stadium():
     c = Cluster(open(lab('lab/stadium/fence/vis05.phyre'), 'rb').read())
     assert c.list_of('PMesh').count == 299 and c.list_of('PMeshInstance').count == 299

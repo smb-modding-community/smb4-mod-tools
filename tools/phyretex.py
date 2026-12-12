@@ -109,6 +109,11 @@ def build_mips(img, fmt):
         w, h = cur.size
         bw, bh = max(4, w), max(4, h)
         lvl = cur if (bw, bh) == (w, h) else cur.resize((bw, bh), Image.NEAREST)
+        px, py = -bw % 4, -bh % 4
+        if (px or py) and not fmt.startswith("RGBA8"):  # partial blocks: repeat the edge pixels (level_size counts whole blocks)
+            a = np.asarray(lvl)
+            a = np.pad(a, ((0, py), (0, px)) + ((0, 0),) * (a.ndim - 2), mode="edge")
+            lvl = Image.fromarray(a, lvl.mode)
         out += encode_level(lvl, fmt)
         if w == 1 and h == 1:
             break

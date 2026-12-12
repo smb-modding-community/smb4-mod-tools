@@ -1,5 +1,12 @@
 # Release notes
 
+## 1.9.1 (2026-12-12, pre-release: still being tested): fix for pictures with odd sizes
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **Fixed:** "Apply changes" failed with `cannot reshape array ...` when a texture pack replaced a picture whose
+  smaller copies (the game halves each picture several times) stop being a multiple of 4 pixels, for example
+  3072x1112. Those pictures now apply.
+
 ## 1.9.0 (2026-12-12, pre-release: still being tested): a texture pack folder, like Minecraft's
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 
