@@ -51,6 +51,8 @@ Claude Code loads it automatically when you open the folder:
 
 Click **Restore** in the mod manager (or `smb4mm restore`) before any online or ranked play.
 
+Using Codex or another AI coding agent? It reads [`AGENTS.md`](AGENTS.md), which points it at the same skill and rules.
+
 ### Optional: the universal-modder plugin (for in-game checks)
 Making, checking, installing and removing mods needs nothing beyond this repo. To let Claude **launch the game,
 take screenshots and click through menus by itself**, add the free [universal-modder](https://github.com/rehan-remade/universal-modder)
