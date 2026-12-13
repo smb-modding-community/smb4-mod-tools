@@ -31,3 +31,6 @@ in game by JustAShooterGame.
   https://xiph.org). They are unmodified copies from the official vgmstream release. To use your own build instead,
   set `SMB4_VGMSTREAM` to its `vgmstream-cli.exe`. The exe is built with PyInstaller (GPL with a bundling exception)
   and contains Python, NumPy and Pillow (each under its own permissive licence).
+- `SMB4ModManager.exe` 2.0+ draws its window with **pywebview** (BSD-3-Clause, https://github.com/r0x0r/pywebview)
+  and **pythonnet** (MIT, https://github.com/pythonnet/pythonnet) inside Microsoft Edge WebView2 (part of Windows,
+  not bundled). Its page, icons and wordmark (`tools/ui/`) are our own.

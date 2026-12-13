@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SMB4 Mod Manager</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+  body { display: grid; grid-template-rows: auto auto auto 1fr auto; gap: 10px; padding: 12px 16px 12px; height: 100vh; }
+  header { display: grid; grid-template-columns: 200px auto minmax(0, 1fr); gap: 14px; align-items: stretch; }
+  .brand { display: flex; flex-direction: column; justify-content: center; }
+  .brand img { width: 190px; display: block; }
+  .brand .ver { font-size: 11px; color: var(--muted); margin: -2px 0 0 62px; }
+  .hcard { padding: 10px 14px; display: flex; flex-direction: column; gap: 7px; justify-content: center; }
+  .hcard .row { display: flex; gap: 8px; align-items: center; }
+  #profile { min-width: 180px; }
+  .game { justify-self: end; min-width: 280px; max-width: 560px; width: 100%; }
+  #gamePath { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 32px;
+              line-height: 30px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line2); background: #0c1938; }
+  #gamePath.missing { color: var(--red2); }
+
+  #status { display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-radius: var(--radius); font-weight: 600;
+            border: 1px solid; }
+  #status.looks { background: linear-gradient(90deg, #1e7a3c, #2a9a4e); border-color: #4fd27a; }
+  #status.offline { background: linear-gradient(90deg, #8e1f1f, #b52b2b); border-color: #f07272; }
+  #status.original { background: linear-gradient(90deg, #22355f, #2a4170); border-color: var(--line2); }
+  #status .sub { font-weight: 400; opacity: .9; }
+  #status .icon { width: 18px; height: 18px; }
+  #extras { color: #ffd2d2; font-weight: 700; }
+
+  .toolbar { display: grid; grid-template-columns: minmax(150px, 1fr) auto auto; gap: 12px; align-items: end; min-width: 0; }
+  .toolbar .chip, .toolbar .btn { white-space: nowrap; }
+  body > * { min-width: 0; }
+  .toolbar .btn, .toolbar .chip { height: 30px; padding: 0 10px; font-size: 12.5px; gap: 6px; }
+  .toolbar .group { display: flex; flex-direction: column; gap: 5px; }
+  .toolbar .chips { display: flex; gap: 5px; flex-wrap: nowrap; }
+  .search { position: relative; }
+  .search .icon { position: absolute; left: 10px; top: 8px; color: var(--muted); }
+  .search input { width: 100%; padding-left: 32px; }
+
+  main { display: grid; grid-template-columns: 1fr 196px; gap: 12px; min-height: 0; }
+  .tablecard { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .grid { display: grid; grid-template-columns: 30px 50px 64px minmax(180px, 1fr) 96px 70px 68px minmax(170px, 250px); align-items: center; }
+  .thead { padding: 8px 0; border-bottom: 1px solid var(--line); font-weight: 600; background: rgba(9, 18, 40, .35); }
+  .thead .sub { display: block; font-size: 11px; font-weight: 400; color: var(--muted); }
+  .thead > div, .row > div { padding: 0 8px; min-width: 0; }
+  #rows { overflow-y: auto; flex: 1; }
+  .row { min-height: 38px; border-bottom: 1px solid rgba(42, 63, 114, .55); cursor: default; }
+  .row:nth-child(even) { background: rgba(255, 255, 255, .025); }
+  .row.sel { background: rgba(41, 182, 246, .2) !important; box-shadow: inset 3px 0 0 var(--cyan); }
+  .row.overlap { background: var(--amber-bg); }
+  .row.dragging { opacity: .85; background: #1d3670 !important; box-shadow: 0 4px 14px rgba(0,0,0,.5); position: relative; z-index: 2; }
+  .row .grip { color: var(--dim); cursor: grab; display: flex; }
+  .row .grip.none { visibility: hidden; }
+  .reorder .row.can-drag { cursor: grab; }
+  .row .name { display: flex; gap: 8px; align-items: center; }
+  .row .name .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .name .tags { display: flex; gap: 4px; margin-left: auto; flex: none; }
+  .row .num { color: var(--muted); text-align: center; }
+  .compat { display: flex; gap: 6px; align-items: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .compat.ok { color: #cfe3ff; }
+  .compat.warn { color: var(--gold); }
+  .compat.error { color: #ff8a8a; }
+  .compat.ok .icon { color: var(--green2); }
+  #empty { padding: 30px; text-align: center; color: var(--muted); }
+  #desc { padding: 8px 12px; border-top: 1px solid var(--line); color: var(--muted); min-height: 34px; user-select: text;
+          overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  aside .btn { font-size: 12.5px; padding: 0 10px; }
+  aside { padding: 12px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
+  aside .label { margin-top: 8px; }
+  aside .label:first-child { margin-top: 0; }
+  aside .hint { font-size: 11px; color: var(--dim); }
+
+  #logbox { display: none; height: 110px; overflow: auto; padding: 8px 12px; font: 12px Consolas, monospace;
+            color: #bcd0f5; white-space: pre-wrap; user-select: text; margin-top: -4px; }
+  body.showlog #logbox { display: block; }
+  body.showlog { grid-template-rows: auto auto auto 1fr auto auto; }
+  footer { display: flex; gap: 10px; align-items: center; }
+  footer .rule { margin-left: auto; color: var(--muted); display: flex; gap: 6px; align-items: center; white-space: nowrap; font-size: 12px; min-width: 0; overflow: hidden; }
+  footer .rule .txt { overflow: hidden; text-overflow: ellipsis; }
+  footer .btn { flex: none; }
+  @media (max-width: 1290px) { .toolbar { grid-template-columns: minmax(200px, 1fr) auto; } .toolbar .group:last-child { grid-column: 1 / -1; justify-self: end; } }
+  footer .rule b { color: var(--gold); }
+  footer .rule .icon { color: var(--gold); }
+  #busy { color: var(--cyan); display: none; }
+  body.busy #busy { display: inline; }
+  .packrow { display: flex; gap: 10px; align-items: center; }
+  .packrow img, .packrow .noimg { width: 40px; height: 40px; border-radius: 6px; background: #0c1938; object-fit: cover; flex: none; }
+  .packcols { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; min-height: 300px; }
+  .packcols .side { display: flex; flex-direction: column; gap: 6px; justify-content: center; }
+  .packcols .lst { border: 1px solid var(--line); border-radius: 8px; overflow: auto; max-height: 52vh; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><img src="wordmark.svg" alt="SMB4 Mod Manager"><div class="ver" id="ver"></div></div>
+  <div class="card hcard">
+    <div class="label">Profile</div>
+    <div class="row">
+      <select id="profile"></select>
+      <button class="btn" id="pNew">New</button>
+      <button class="btn" id="pRename">Rename...</button>
+      <button class="btn danger" id="pDelete">Delete</button>
+    </div>
+  </div>
+  <div class="card hcard game">
+    <div class="label">Game Folder</div>
+    <div class="row"><div id="gamePath"></div><button class="btn primary" id="pickGame">Change...</button></div>
+  </div>
+</header>
+
+<div id="status" class="original"><span id="statusIcon"></span><span id="statusText"></span><span class="sub" id="statusSub"></span><span id="extras"></span></div>
+
+<div class="toolbar">
+  <div class="search"><input type="text" id="search" placeholder="Search mods by name, author or category..."></div>
+  <div class="group"><div class="label">Category Filters</div><div class="chips" id="chips"></div></div>
+  <div class="group"><div class="label">Batch Actions</div><div class="chips">
+    <button class="btn" id="enableAll">Enable All</button>
+    <button class="btn" id="disableAll">Disable All</button>
+    <button class="btn" id="checkCompat">Check Compatibility</button>
+    <button class="btn" id="reorderMode">Reorder Mode</button>
+  </div></div>
+</div>
+
+<main>
+  <div class="card tablecard" id="table">
+    <div class="grid thead">
+      <div></div><div>On</div><div>Priority<span class="sub">(#)</span></div>
+      <div>Mod Name<span class="sub" id="prioHint">#1 (lowest) ... (highest)</span></div>
+      <div>Category</div><div>Version</div><div>Changes</div><div>Compatibility / Status</div>
+    </div>
+    <div id="rows"></div>
+    <div id="desc"></div>
+  </div>
+  <aside class="card">
+    <div class="label">Install &amp; Manage</div>
+    <button class="btn gold block" id="getMods">Get Mods...</button>
+    <button class="btn block" id="addZip">Add Mod (.zip)...</button>
+    <button class="btn block" id="addFolder">Add Mod Folder...</button>
+    <div class="label">Priority</div>
+    <button class="btn block" id="moveUp">Move Up</button>
+    <button class="btn block" id="moveDown">Move Down</button>
+    <div class="hint">Drag items in the list to reorder</div>
+    <div class="label">Creator Tools</div>
+    <button class="btn block" id="packs">Texture Packs...</button>
+    <button class="btn block" id="makePack">Make a Texture Pack...</button>
+    <button class="btn block" id="makeLogo">Make a Logo...</button>
+    <div class="label">Selection</div>
+    <button class="btn block" id="toggle">Turn On / Off</button>
+    <button class="btn block danger" id="remove">Remove Mod</button>
+  </aside>
+</main>
+
+<div class="card" id="logbox"></div>
+<footer>
+  <button class="btn go" id="applyLaunch">Apply Changes &amp; Launch Game</button>
+  <button class="btn primary" id="apply">Apply Changes</button>
+  <button class="btn" id="restore">Restore Originals</button>
+  <button class="btn" id="shortcut">Restore Shortcut</button>
+  <button class="btn" id="cancel" disabled>Cancel</button>
+  <button class="btn" id="logToggle">Log</button>
+  <span id="busy">Working...</span>
+  <span class="rule" title="Mods lower down in the list override conflicts of mods above them."><span id="ruleIcon"></span><span class="txt"><b>LOAD ORDER RULE:</b> Mods lower down in the list override conflicts of mods above them.</span></span>
+</footer>
+
+<script>if (location.search.indexOf("?mock") === 0) { var s = document.createElement("script"); s.src = "mock_api.js"; document.head.appendChild(s); }</script>
+<script src="icons.js"></script>
+<script src="ui.js"></script>
+<script src="mm.js"></script>
+</body>
+</html>

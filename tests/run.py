@@ -2008,7 +2008,7 @@ def mod_manager_polish_offline():
         from PIL import Image
         ico = write_ico(os.path.join(d, 'i.ico'))
         assert (256, 256) in Image.open(ico).info['sizes'] and (16, 16) in Image.open(ico).info['sizes']
-        import smb4mm_gui as G
+        import smb4mm_api as G
 
         class FakeMM:
             def status(self):
@@ -2027,7 +2027,7 @@ def mod_manager_polish_offline():
 def gui_sibling_app_command():
     import tempfile, shutil
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
-    import smb4mm_gui as G
+    import smb4mm_api as G
     assert G.sibling_app("SMB4TextureTool")[-1].endswith("smb4texture_app.py")
     assert G.sibling_app("SMB4LogoTool")[-1].endswith("smb4logo_app.py")
     assert G.sibling_app("SMB4LogoTool")[1] == "-I"
@@ -3590,7 +3590,7 @@ def errorlog_reports_button_errors():
         assert os.path.getsize(log) < errorlog.MAX_BYTES, 'log is kept small'
         assert 'second' in open(log, encoding='utf-8').read()
         assert errorlog.default_path().endswith(os.path.join('SMB4 Mod Manager', 'errors.log')), errorlog.default_path()
-        for mod in ('smb4mm_gui', 'smb4texture_app', 'smb4logo_app'):        # every tool's main() installs it
+        for mod in ('smb4texture_app', 'smb4logo_app'):        # every Tk tool's main() installs it
             src = open(os.path.join(ROOT, 'tools', mod + '.py'), encoding='utf-8').read()
             assert 'errorlog.install(root' in src.split('\ndef main(')[1], mod
     finally:
@@ -3600,7 +3600,7 @@ def errorlog_reports_button_errors():
 @test
 def smb4mm_edit_launch():
     # T22: the Texture packs window's Edit... starts the Texture Tool with --open <zip>.
-    import smb4mm_gui as G
+    import smb4mm_api as G
     base = G.sibling_app('SMB4TextureTool')
     assert G.sibling_app('SMB4TextureTool', ['--open', 'C:/x.zip']) == base + ['--open', 'C:/x.zip']
     assert G.sibling_app('SMB4TextureTool', ()) == base and base[-1].endswith('smb4texture_app.py')
@@ -3927,6 +3927,374 @@ def packs_review_fixes():
         else:
             os.environ['SMB4_TEXTURE_PACKS'] = old
         shutil.rmtree(tmp, ignore_errors=True)
+
+def _mkmod(parent, mid, ops, name=None, **extra):
+    """Test helper (2.0 window): a mod folder parent/mid with these ops; every png/wav an op names is created."""
+    import json
+    d = os.path.join(parent, mid)
+    os.makedirs(d, exist_ok=True)
+    for op in ops:
+        for k in ('png', 'wav'):
+            if k in op:
+                f = os.path.join(d, *op[k].split('/'))
+                os.makedirs(os.path.dirname(f), exist_ok=True)
+                open(f, 'wb').write(b'x')
+    json.dump(dict(id=mid, name=name or mid, version='1.0.0', ops=ops, **extra),
+              open(os.path.join(d, 'mod.json'), 'w', encoding='utf-8'))
+    return d
+
+@test
+def modmgr_category_rules():
+    # 2.0 window (Task 1): a mod's category comes from mod.json "category" or from what its ops change.
+    from smb4 import modmgr as M
+    tex = lambda arc, a='assets/x/A_ALB.png': {'op': 'texture', 'archive': arc, 'asset': a, 'png': 'tex/a.png'}
+    cat = lambda ops, **k: M.mod_category(dict(ops=ops, **k))
+    assert M.CATEGORIES == ("Stadium", "Team", "Logo", "Equipment", "Sound", "Gameplay", "Texture Pack", "Debug", "Other")
+    assert cat([tex('Stadium05')], category='Team') == 'Team'
+    assert cat([tex('Stadium05')], category='Cars') == 'Stadium'        # unknown override: derived value
+    assert M.mod_category(dict(ops=[tex('Stadium05')]), texture_pack=True) == 'Texture Pack'
+    assert cat([{'op': 'fence', 'stadium': 'Stadium05'}]) == 'Stadium'
+    assert cat([{'op': 'camera', 'stadium': 'Stadium05', 'camera': 'C'}]) == 'Stadium'
+    assert cat([tex('Stadium12A')]) == 'Stadium'
+    assert cat([{'op': 'logo_slot', 'slot': 1, 'png': 'a.png'}, {'op': 'logo_component', 'component': 'Fuzzy'}]) == 'Logo'
+    assert cat([{'op': 'wwise', 'bank': 'b.bnk', 'media': 1, 'wav': 'a.wav'}, {'op': 'stream', 'media': 2}]) == 'Sound'
+    assert cat([tex('StaticAssetsStadiumShared'), {'op': 'wwise', 'bank': 'b.bnk', 'media': 1}]) == 'Equipment'
+    assert cat([tex('StaticAssetsStadiumShared')]) == 'Equipment'
+    assert cat([{'op': 'loose', 'path': 'characters/baseball/Props/maps/X.png.mt.stream'}]) == 'Equipment'
+    assert cat([{'op': 'strings', 'path': 'localization/l.mt', 'set': {}}]) == 'Other'
+    assert M.FILTER_OF['Stadium'] == 'Stadiums' and M.FILTER_OF['Team'] == M.FILTER_OF['Logo'] == 'Uniforms & Logos'
+    assert M.FILTER_OF['Texture Pack'] == 'Texture Packs'
+    assert all(M.FILTER_OF[c] == 'Gameplay' for c in ('Equipment', 'Sound', 'Gameplay', 'Debug', 'Other'))
+    assert M.stadium_of('Stadium05A') == 'Stadium05' and M.stadium_of('StadiumShared') is None
+    assert M.mod_parks(dict(ops=[tex('Stadium05'), tex('Stadium05A'), {'op': 'fence', 'stadium': 'Stadium12'},
+                                 tex('StaticAssetsStadiumShared')])) == ['Stadium05', 'Stadium12']
+
+@test
+def modmgr_overlaps():
+    # 2.0 window (Task 1): enabled mods changing the same thing, per mod, without adding to the log.
+    import shutil, tempfile
+    from smb4.modmgr import Manager
+    tmp = tempfile.mkdtemp(prefix='overlaps_')
+    try:
+        mm = Manager(home=os.path.join(tmp, 'home'), assets=os.path.join(tmp, 'assets'), check_running=False,
+                     on_log=lambda s: None)
+        same = {'op': 'texture', 'archive': 'Stadium05', 'asset': 'assets/x/Wall_ALB.png', 'png': 'tex/a.png'}
+        other = dict(same, asset='assets/x/Other_ALB.png')
+        for mid, ops in (('a', [same]), ('b', [same]), ('c', [other])):
+            mm.add(_mkmod(os.path.join(tmp, 'src'), mid, ops))
+            mm.enable(mid)
+        n = len(mm.log)
+        assert mm.overlaps() == {'a': [('b', 'Wall_ALB.png')], 'b': [('a', 'Wall_ALB.png')]}, mm.overlaps()
+        assert len(mm.log) == n
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def uiapi_bridge_jobs():
+    # 2.0 window (Task 2): page calls give {"ok"} / {"error"}, unexpected errors go to errors.log, one job at a time.
+    import json, shutil, tempfile, threading, time
+    from smb4 import uiapi
+    from smb4.modmgr import Cancelled, ModError
+    tmp = tempfile.mkdtemp(prefix='uiapi_')
+    try:
+        class FakeWindow:
+            def __init__(self): self.js = []
+            def evaluate_js(self, s): self.js.append(s)
+        log = os.path.join(tmp, 'errors.log')
+        b = uiapi.Bridge('Tool 9.9', log_path=log)
+        w = b._window = FakeWindow()
+        assert b._call(lambda: 5) == {'ok': 5}
+        def bad(): raise ModError('x')
+        assert b._call(bad) == {'error': 'x'}
+        def boom(): raise KeyError('opened')
+        r = b._call(boom)
+        assert 'errors.log' in r['error'] and 'KeyError' in open(log, encoding='utf-8').read(), r
+        go, ends = threading.Event(), []
+        def job(say):
+            say('line 1'); go.wait(5)
+        assert b._start_job('Apply', job, on_done=ends.append) == {'ok': True}
+        assert 'error' in b._start_job('Apply', job), 'second job refused while busy'
+        go.set()
+        for _ in range(100):
+            if ends: break
+            time.sleep(0.05)
+        assert ends == ['done'] and not b._busy, ends
+        ev = [json.loads(s[len('ui.onEvent('):-1]) for s in w.js]
+        assert ev[:2] == [{'kind': 'log', 'data': '--- Apply ---'}, {'kind': 'log', 'data': 'line 1'}], ev
+        assert ev[-1]['kind'] == 'done', ev
+        def stop(say): raise Cancelled('stopped')
+        b._start_job('Apply', stop, on_done=ends.append)
+        for _ in range(100):
+            if len(ends) == 2: break
+            time.sleep(0.05)
+        assert ends[-1] == 'cancelled', ends
+        b._emit('log', '</script><b>')
+        assert json.loads(w.js[-1][len('ui.onEvent('):-1])['data'] == '</script><b>'
+        assert not any(n for n in dir(b) if not n.startswith('_')), 'nothing of the bridge itself is exposed to the page'
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+def _mmapi_lab(tmp):
+    """Test helper (2.0 window): an MmApi over a temp home + empty game folder with a stadium mod 'park', a sound
+    mod 'snd', a texture pack 'pk' (all in the library) and a broken folder 'bad'."""
+    import json
+    import smb4mm_api as A
+    from smb4.modmgr import Manager
+    game = os.path.join(tmp, 'game'); os.makedirs(os.path.join(game, 'D3D12', 'assets'))
+    home = os.path.join(tmp, 'home')
+    api = A.MmApi(home=home, game=game)
+    mm = Manager(home=home, assets=os.path.join(game, 'D3D12', 'assets'), check_running=False, on_log=None)
+    src = os.path.join(tmp, 'src')
+    mm.add(_mkmod(src, 'park', [{'op': 'texture', 'archive': 'Stadium05', 'asset': 'assets/x/W_ALB.png',
+                                 'png': 'tex/a.png'}], name='<img src=x onerror=alert(1)>', game_build='17068112'))
+    mm.add(_mkmod(src, 'snd', [{'op': 'wwise', 'bank': 'b.bnk', 'media': 1, 'wav': 'a.wav'}]))
+    mm.add(_mkmod(src, 'pk', [{'op': 'texture', 'archive': 'Stadium05', 'asset': 'assets/x/W_ALB.png',
+                               'png': 'tex/a.png'}]))
+    mm.state.setdefault('texture_packs', {})['pk'] = {'file': os.path.join(tmp, 'gone.zip'), 'sig': ''}
+    mm.save()
+    os.makedirs(os.path.join(home, 'mods', 'bad'))
+    open(os.path.join(home, 'mods', 'bad', 'mod.json'), 'w').write('{ broken')
+    return api
+
+@test
+def mmapi_state_rows():
+    # 2.0 window (Task 3): one row per library folder (broken ones too), categories, filters, counts, plain text.
+    import shutil, tempfile
+    tmp = tempfile.mkdtemp(prefix='mmapi_')
+    try:
+        api = _mmapi_lab(tmp)
+        st = api.state()['ok']
+        rows = {r['id']: r for r in st['rows']}
+        assert set(rows) == {'park', 'snd', 'pk', 'bad'}, rows.keys()
+        assert rows['park']['category'] == 'Stadium' and rows['park']['filter'] == 'Stadiums'
+        assert rows['park']['parks'] == ['Stadium05']                       # no localization: the id itself
+        assert rows['park']['name'] == '<img src=x onerror=alert(1)>'       # plain text, the page sets textContent
+        assert rows['snd']['category'] == 'Sound' and rows['snd']['filter'] == 'Gameplay'
+        assert rows['pk']['category'] == 'Texture Pack' and rows['pk']['pack'] is True
+        assert rows['bad']['compat']['level'] == 'error' and rows['bad']['compat']['text'].startswith("Can't load")
+        assert st['counts']['All'] == 4 and st['counts']['Stadiums'] == 1 and st['counts']['Texture Packs'] == 1
+        assert st['profile'] == 'Default' and st['banner'] == 'original' and st['game']
+        api.toggle('park'); api.toggle('pk'); api.toggle('snd')
+        st = api.state()['ok']
+        assert [r['id'] for r in st['rows'] if r['on']] == ['park', 'snd', 'pk'], st['rows']   # packs stay last
+        rows = {r['id']: r for r in st['rows']}
+        assert rows['park']['overlaps'] == [{'with': 'pk', 'what': 'W_ALB.png'}], rows['park']
+        assert rows['park']['compat'] == {'level': 'warn', 'text': 'Overlaps pk'}, rows['park']['compat']
+        assert rows['snd']['compat'] == {'level': 'ok', 'text': 'Compatible'}
+        assert rows['park']['order'] == 1 and rows['pk']['order'] == 3 and rows['bad']['order'] is None
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def mmapi_order_rules():
+    # 2.0 window (Task 3): texture packs always stay after every mod, whatever order the page sends.
+    import shutil, tempfile
+    tmp = tempfile.mkdtemp(prefix='mmapi_')
+    try:
+        api = _mmapi_lab(tmp)
+        en = lambda: [r['id'] for r in api.state()['ok']['rows'] if r['on']]
+        assert 'error' not in api.enable_all()
+        assert en() == ['park', 'snd', 'pk'], en()
+        assert api.reorder(['pk', 'snd', 'park']) == {'ok': True}
+        assert en() == ['snd', 'park', 'pk'], en()
+        api.move('park', 1)
+        assert en() == ['snd', 'park', 'pk'], 'a mod never moves past a texture pack'
+        api.move('park', -1)
+        assert en() == ['park', 'snd', 'pk'], en()
+        api.reorder(['snd', 'nope'])
+        assert en() == ['snd', 'park', 'pk'], 'ids not sent keep their place after the sent ones'
+        api.disable_all()
+        assert en() == []
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def mmapi_no_game():
+    # 2.0 window (Task 3): no game folder -> the window still opens; actions say so plainly.
+    import shutil, tempfile
+    import smb4mm_api as A
+    tmp = tempfile.mkdtemp(prefix='mmapi_')
+    try:
+        api = A.MmApi(home=os.path.join(tmp, 'home'), game=os.path.join(tmp, 'missing'))
+        st = api.state()
+        assert st['ok']['game'] is None and st['ok']['rows'] == [], st
+        assert 'not found' in api.apply()['error'], api.apply()
+        assert 'not found' in api.restore()['error']
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def mmapi_close_decisions():
+    # 2.0 window (Task 3): the old close rules, as data for the page's dialog.
+    import shutil, tempfile
+    import smb4mm_api as A
+    tmp = tempfile.mkdtemp(prefix='mmapi_')
+    try:
+        api = A.MmApi(home=os.path.join(tmp, 'home'), game=None)
+
+        class FakeMM:
+            def __init__(self, status, online, extras=()):
+                self.s, self.o, self.e, self.writing = status, online, list(extras), False
+            def status(self): return self.s
+            def extras(self): return self.e
+            def online_state(self): return self.o
+        def with_mm(fake):
+            api._manager = lambda on_log=None: fake
+            return api.close_request()['ok']
+        assert with_mm(FakeMM([('a', 'modded')], 'offline')) == 'ask_restore'
+        assert with_mm(FakeMM([('a', 'modded')], 'looks')) == 'close'
+        assert with_mm(FakeMM([], 'original')) == 'close'
+        assert with_mm(FakeMM([], 'original', ['version.dll'])) == 'warn_extras'
+        api._busy, api._job_mm = True, FakeMM([], 'original')
+        api._job_mm.writing = True
+        assert api.close_request()['ok'] == 'busy_writing'
+        api._job_mm.writing = False
+        assert api.close_request()['ok'] == 'ask_cancel'
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def mmapi_launch_only_on_success():
+    # 2.0 window (Task 3): Apply & Launch starts Steam only when apply finished.
+    import shutil, tempfile, time
+    import smb4mm_api as A
+    from smb4.modmgr import ModError
+    tmp = tempfile.mkdtemp(prefix='mmapi_')
+    started, real = [], getattr(A.os, 'startfile', None)
+    A.os.startfile = started.append
+    try:
+        api = A.MmApi(home=os.path.join(tmp, 'home'), game=None)
+
+        class FakeMM:
+            writing = False
+            def __init__(self, ok): self.ok = ok
+            def apply(self):
+                if not self.ok:
+                    raise ModError('the game is running')
+        for ok in (False, True):
+            api._manager = lambda on_log=None, ok=ok: FakeMM(ok)
+            assert api.apply(True) == {'ok': True}
+            for _ in range(100):
+                if not api._busy: break
+                time.sleep(0.05)
+            time.sleep(0.1)
+            assert started == ([] if not ok else ['steam://run/1487210']), (ok, started)
+    finally:
+        if real is None:
+            del A.os.startfile
+        else:
+            A.os.startfile = real
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def mmgui_entry():
+    # 2.0 window (Task 4): page files found; --restore before pywebview; errors go through uiapi/errorlog.
+    import smb4mm_gui as G
+    import smb4mm_api as A
+    assert os.path.isfile(os.path.join(G.ui_dir(), 'mm.html')), G.ui_dir()
+    assert G.VERSION == A.VERSION == '2.0.0' and G.TITLE == A.TITLE
+    src = open(os.path.join(ROOT, 'tools', 'smb4mm_gui.py'), encoding='utf-8').read()
+    main = src.split('\ndef main(')[1]
+    assert main.index('--restore') < main.index('import webview'), 'restore works without the web view'
+    assert 'import webview' not in src.split('\ndef main(')[0], 'webview is imported only inside main()'
+    assert 'errorlog' in src and 'closing' in main and 'WebView2' in main
+
+@test
+def ui_page_static():
+    # 2.0 window (Task 5): the page only calls real API methods, never turns text into markup, ships no pictures.
+    import re
+    import smb4mm_api as A
+    ui = os.path.join(ROOT, 'tools', 'ui')
+    names = set(re.findall(r'pywebview\.api\.(\w+)', open(os.path.join(ui, 'mm.js'), encoding='utf-8').read()))
+    public = {n for n in dir(A.MmApi) if not n.startswith('_') and callable(getattr(A.MmApi, n))}
+    assert names and names <= public, sorted(names - public)
+    for f in os.listdir(ui):
+        assert not f.lower().endswith(('.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico')), f'picture in tools/ui: {f}'
+        if f.endswith('.js'):
+            t = open(os.path.join(ui, f), encoding='utf-8').read()
+            for bad in ('innerHTML', 'insertAdjacentHTML', 'outerHTML', 'document.write'):
+                assert bad not in t, f'{f} uses {bad}'
+    html = open(os.path.join(ui, 'mm.html'), encoding='utf-8').read()
+    assert 'mock_api.js' not in re.sub(r'<script>[^<]*\?mock[^<]*</script>', '', html, flags=re.S), \
+        'mock_api.js is only loaded behind ?mock'
+    for f in ('theme.css', 'ui.js', 'icons.js', 'mm.js', 'wordmark.svg'):
+        assert f in html, f
+    assert 'Super Mega Baseball' not in open(os.path.join(ui, 'wordmark.svg'), encoding='utf-8').read()
+
+@test
+def mmgui_close_no_deadlock():
+    # 2.0 window (Task 6, found in the real window): the closing handler runs on the window's UI thread; calling
+    # evaluate_js there waits for that same thread -> "Not Responding". The page event must go out from another thread.
+    import threading, time
+    import smb4mm_gui as G
+
+    class FakeApi:
+        _closing_ok = False
+        def __init__(self): self.sent = []
+        def close_request(self): return {'ok': 'ask_restore'}
+        def _emit(self, kind, data=None): self.sent.append((kind, data, threading.get_ident()))
+    api = FakeApi()
+    closing = G.make_closing(api)
+    me = threading.get_ident()
+    assert closing() is False
+    for _ in range(50):
+        if api.sent: break
+        time.sleep(0.02)
+    assert api.sent and api.sent[0][:2] == ('close', 'ask_restore'), api.sent
+    assert api.sent[0][2] != me, 'the close event must not be sent from the closing (UI) thread'
+    api.close_request = lambda: {'ok': 'close'}
+    assert closing() is True
+    api._closing_ok = True
+    assert closing() is True
+
+@test
+def mmapi_broken_mod_turned_on():
+    # 2.0 window (final review I1): a mod that breaks AFTER it was turned on (lab workflow), or a mod.json that is not
+    # UTF-8 or has the wrong shapes, must not blank the whole list; Check Compatibility and Enable All keep working.
+    import shutil, tempfile
+    tmp = tempfile.mkdtemp(prefix='mmapi_')
+    try:
+        api = _mmapi_lab(tmp)
+        home = os.path.join(tmp, 'home', 'mods')
+        api.toggle('park'); api.toggle('snd')
+        open(os.path.join(home, 'snd', 'mod.json'), 'w').write('{ now broken')
+        os.makedirs(os.path.join(home, 'ansi'))
+        open(os.path.join(home, 'ansi', 'mod.json'), 'wb').write(b'{"id": "ansi", "name": "Caf\xe9"}')
+        os.makedirs(os.path.join(home, 'shape'))
+        open(os.path.join(home, 'shape', 'mod.json'), 'w').write('{"id": 5, "name": "x", "version": "1", "ops": ["x"]}')
+        st = api.state()
+        assert 'ok' in st, st
+        rows = {r['id']: r for r in st['ok']['rows']}
+        assert {'park', 'snd', 'pk', 'bad', 'ansi', 'shape'} <= set(rows), rows.keys()
+        assert rows['snd']['on'] and rows['snd']['compat']['level'] == 'error', rows['snd']
+        assert rows['ansi']['compat']['level'] == 'error' and rows['shape']['compat']['level'] == 'error'
+        assert rows['park']['compat']['level'] != 'error'
+        ck = api.check()
+        assert 'ok' in ck and any(i['level'] == 'error' for i in ck['ok']['issues']), ck
+        assert 'ok' in api.enable_all(), 'Enable All must skip mods that cannot load'
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def mmapi_pack_offer_no_game():
+    # 2.0 window (final review): no game folder -> the pack-move offer is simply "nothing to ask", not an error box.
+    import shutil, tempfile
+    import smb4mm_api as A
+    tmp = tempfile.mkdtemp(prefix='mmapi_')
+    try:
+        api = A.MmApi(home=os.path.join(tmp, 'home'), game=os.path.join(tmp, 'missing'))
+        assert api.pack_move_offer() == {'ok': None}, api.pack_move_offer()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def ui_page_busy_from_state():
+    # 2.0 window (final review I2): a job that fails very fast can send its 'error' event before the page sets busy;
+    # the page must take busy from Python's state on every refresh so it can't stay stuck with all buttons off.
+    js = open(os.path.join(ROOT, 'tools', 'ui', 'mm.js'), encoding='utf-8').read()
+    body = js[js.index('async function refresh()'):]
+    body = body[:body.index('\n}\n')]
+    assert 'setBusy(' in body and '.busy' in body, 'refresh() must call setBusy with the state\'s busy flag'
 
 if __name__ == '__main__':
     pat = sys.argv[1] if len(sys.argv) > 1 else ''

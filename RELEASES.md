@@ -1,6 +1,24 @@
 # Release notes
 
-## 1.10.1 (2026-12-12, pre-release: still being tested): errors are no longer silent
+## 2.0.0 (2026-12-12, pre-release: still being tested): a new mod manager window
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **New look:** the mod manager is rebuilt as a dark, modern window. It runs on Microsoft Edge WebView2, which is
+  built into Windows 10 and 11 (if it is missing, the program says where to get it).
+- **Find mods fast:** search by name, author or category, and filter chips (Stadiums, Uniforms & Logos, Gameplay,
+  Texture Packs). Every mod shows its category, and park mods show which park they change.
+- **Overlaps:** when two turned-on mods change the same thing, both rows turn amber and say which mod they overlap.
+  The lower one in the list wins. **Check Compatibility** lists every overlap, broken mod and build mismatch.
+- **Enable All / Disable All**, and **drag to reorder** (or Move Up / Move Down). Texture packs always stay at the
+  bottom of the list.
+- **Apply Changes & Launch Game:** installs your list, then starts the game through Steam (only if the install
+  finished).
+- Everything from 1.x is still there: profiles, Get Mods, add a mod zip or folder, Texture Packs, Make a Texture
+  Pack / Make a Logo, Restore Originals, Restore Shortcut, Cancel, and the offer to restore when you close with
+  gameplay mods installed. The green bar still only means looks-only mods.
+- The Texture Tool and Logo Tool are 2.0.0 too (no changes besides the number; their new look comes in 2.1.0).
+
+## 1.10.1 (2026-12-12): errors are no longer silent
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 
 - **Fixed:** in the mod manager, Texture Tool and Logo Tool, an error inside a button click used to vanish without a

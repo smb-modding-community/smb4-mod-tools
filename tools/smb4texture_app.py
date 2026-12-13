@@ -24,7 +24,7 @@ from smb4logo_app import find_game_dir, mm_home, set_icon  # noqa: E402
 from smb4texture_view import EditorWatch, PictureView, Tooltip, safe_name  # noqa: E402
 import smb4texture_gear_ui as gear_ui  # noqa: E402
 
-VERSION = "1.10.1"
+VERSION = "2.0.0"
 TITLE = f"SMB4 Texture Tool {VERSION}"
 THUMB = 48
 UNDO_DEPTH = 12

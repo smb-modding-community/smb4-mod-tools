@@ -55,6 +55,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -282,6 +283,45 @@ def is_texture_pack(mod):
 def looks_only(mod):
     """True when every op of the loaded mod is in LOOKS_ONLY."""
     return all(op.get("op") in LOOKS_ONLY for op in mod["ops"])
+
+
+# What the mod manager window shows (2.0): a category per mod and the filter chip it falls under. mod.json may set
+# "category" to one of CATEGORIES; otherwise mod_category works it out from the ops.
+CATEGORIES = ("Stadium", "Team", "Logo", "Equipment", "Sound", "Gameplay", "Texture Pack", "Debug", "Other")
+FILTER_OF = {c: "Gameplay" for c in CATEGORIES}
+FILTER_OF.update({"Stadium": "Stadiums", "Team": "Uniforms & Logos", "Logo": "Uniforms & Logos",
+                  "Texture Pack": "Texture Packs"})
+STADIUM_OPS = frozenset({"fence", "physics_shape", "mesh", "mesh_bounds", "lightmap", "mesh_hide", "mesh_cut",
+                         "mesh_add", "mesh_place", "crowd", "camera"})
+_STADIUM_RX = re.compile(r"Stadium(\d\d)")
+
+
+def stadium_of(name):
+    """'Stadium05A' -> 'Stadium05'; None for anything that isn't one park (e.g. 'StadiumShared')."""
+    m = _STADIUM_RX.match(name or "")
+    return f"Stadium{m.group(1)}" if m else None
+
+
+def mod_parks(mod):
+    """Sorted park ids (StadiumNN) the mod's ops touch."""
+    return sorted({p for op in mod["ops"] for p in [stadium_of(op.get("archive") or op.get("stadium"))] if p})
+
+
+def mod_category(mod, texture_pack=False):
+    if mod.get("category") in CATEGORIES:
+        return mod["category"]
+    if texture_pack:
+        return "Texture Pack"
+    kinds = {op.get("op") for op in mod["ops"]}
+    if kinds & STADIUM_OPS or mod_parks(mod):
+        return "Stadium"
+    if kinds and kinds <= {"logo", "logo_slot", "logo_component"}:
+        return "Logo"
+    if kinds and kinds <= {"wwise", "stream"}:
+        return "Sound"
+    if kinds & {"texture", "loose"} and kinds <= {"texture", "loose", "wwise", "stream"}:
+        return "Equipment"
+    return "Other"
 
 
 def sha1(b):
@@ -930,6 +970,23 @@ class Manager:
                         conflicts.append((k, targets[k][0], mid))
                     targets[k] = (mid, o, m["_dir"])
         return targets, conflicts
+
+    def overlaps(self):
+        """{mid: [(other_mid, what)]} for enabled mods that change the same thing (plan()'s conflicts), quietly."""
+        log_fn, n = self.on_log, len(self.log)
+        self.on_log = None
+        try:
+            _, conflicts = self.plan()
+        finally:
+            self.on_log = log_fn
+            del self.log[n:]
+        out = {}
+        for k, a, b in conflicts:
+            what = str(k[-1]).split("#")[0].rstrip("/").split("/")[-1]
+            for x, y in ((a, b), (b, a)):
+                if (y, what) not in out.setdefault(x, []):
+                    out[x].append((y, what))
+        return out
 
     def _label_ops(self, op):
         """logo_component "label": a strings op per game language that renames the component in the logo editor."""

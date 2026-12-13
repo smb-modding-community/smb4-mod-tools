@@ -7,7 +7,7 @@ game files (`tests/run.py modmgr`). ✅ **in-game 2026-11-26:** `apply` on the r
 tested pack, the game loads and the main-menu player's bat shows the orange alloy texture; `restore` → all 12 files
 original again (sha1 vs the pack's `o\`), the added chunk deleted, no temp files left.
 
-## Window app: `python -I tools/smb4mm_gui.py` 🔬
+## Window app: `python -I tools/smb4mm_gui.py` 🔬 (2.0: web page window, below)
 Same core, for non-technical users: mod list with on/off, load order (Move up/down), Add mod (.zip or folder),
 Remove, **Apply changes**, **Restore originals**, a log, and a banner (green when only looks-only mods are installed, red for offline-only ones). Finds the game through Steam
 (registry + `libraryfolders.vdf`, any library drive) or a folder the user picks (`settings.json` in the smb4mm home).
@@ -22,6 +22,15 @@ and reports "Safe to play online" (exit 0, verified original); **Restore shortcu
 `--restore`. Exe has an icon (`tools/smb4/icon.py`, drawn in code) and version info (from `VERSION` in
 `smb4mm_gui.py`), bundles every `smb4` module and vgmstream (sound edit steps; `vgmstream/COPYING` inside), 40 MB.
 Player guide: `tutorials/players.md`.
+**v2.0.0 (2026-12-12, branch mod-manager-2.0.0)** 🔬 new window: pywebview (Edge WebView2) showing `tools/ui/mm.html`;
+every button is a method of `smb4mm_api.MmApi` (tests `mmapi_*`), the page only draws `state()` (text set as
+textContent, test `ui_page_static`). New: search, category filters (`mod_category`/`FILTER_OF`, mod.json
+`"category"`), park tags (`mod_parks` + localized park names), overlap rows + Check Compatibility
+(`Manager.overlaps` = `plan()` conflicts; plus mods that can't load / other game build), Enable/Disable All, drag
+reorder (texture packs always last), Apply & Launch (`steam://run/1487210` only after a finished apply), texture
+packs in the list and their window as an in-page dialog. Close rules unchanged (`close_request`). The old Tk window was removed once 2.0 was
+accepted (2026-12-12). Page preview without the game: `mm.html?mock` over
+`python -m http.server` (`.claude/launch.json` "ui-pages").
 
 ## Commands (`python -I tools/smb4mm.py ...`)
 | Command | Does |
@@ -61,6 +70,9 @@ Options: `--home <dir>` (or env `SMB4MM_HOME`), `--assets <dir>` (tests use a co
   png layer becomes a new texture cluster appended to the archive (`LogoEditorLayer_Mod_<name>_Lnn.png`); optional
   `"team_tint": "TeamColor1"`. Archive rebuild with size changes: `smb4/mtedit.py`. Test `modmgr_logo_op`.
 - `game_build` mismatch is only a note: ops name assets, not offsets.
+- `"category"` 🔬 (2.0 window, 2026-12-12), optional: one of `Stadium`, `Team`, `Logo`, `Equipment`, `Sound`,
+  `Gameplay`, `Texture Pack`, `Debug`, `Other` (`CATEGORIES` in `modmgr.py`). Without it (or with another value) the
+  window works it out from the ops (`mod_category`). Test `modmgr_category_rules`.
 - `"format"` 🔬 (F2, 2026-11-27): package format version, missing = 1. smb4mm refuses a higher format than it knows
   (`FORMAT` in `modmgr.py`); bump it only for changes an older smb4mm would get wrong.
 
@@ -384,7 +396,7 @@ that mix in a low-passed game hit (corr 0.30-0.84; pure synth <= 0.05); its othe
   Texture Tool's work area. Selection = `Manager.set_texture_packs(ids top-first)`: each pack is (re)added to the
   library when new or its file changed (`state["texture_packs"][id] = {file, sig}`), and the profile's `enabled`
   list ends with the packs bottom-to-top, so "later wins" makes the top pack win; `enable()` keeps other mods before
-  them. The main list hides texture packs; window `smb4mm_packs_ui.py`; CLI `smb4mm packs list|on|off|folder`.
+  them. 2.0 shows packs at the bottom of the list and in its Texture Packs dialog; CLI `smb4mm packs list|on|off|folder`.
   One-time copy of older Texture Tool packs: `packs.migration_candidates/migrate` (`state["packs_migration_asked"]`).
 
 ## How it stays safe 🔬

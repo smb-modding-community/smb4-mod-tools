@@ -22,35 +22,48 @@ logos. You won't need Python or any typing. (Want to make your own? See [first_m
 Download **`SMB4ModManager.exe`** and put it anywhere you like (for example in a folder `SMB4 Mods` in your
 Documents). No installer: double-click it to start.
 
+Version 2.0 has a new look: dark window, mods in a table with switches, search and category filters. It uses
+Microsoft Edge WebView2, which is part of Windows 10 and 11. On a PC without it, the program says so and gives the
+download link.
+
 Windows may show **"Windows protected your PC"** because the program isn't signed. Click **More info → Run anyway**
 if you got it from a source you trust.
 
-It finds Super Mega Baseball 4 by itself. If the top line says **NOT FOUND**, click **Change...** and pick the
+It finds Super Mega Baseball 4 by itself. If the Game Folder box says **NOT FOUND**, click **Change...** and pick the
 game's folder (usually `C:\Program Files (x86)\Steam\steamapps\common\Super Mega Baseball 4`).
 
 ## 2. Add a mod
 
-**Released mods (1.7.0+):** click **Get mods...**, pick a mod, click **Get**. The manager downloads it, checks it and
+**Released mods (1.7.0+):** click **Get Mods...**, pick a mod, click **Get**. The manager downloads it, checks it and
 adds it to your list (turned off). The same list is on the repo's [mods page](../mods/README.md).
 
 Mods from somewhere else come as a **`.zip` file**. You don't need to unzip it.
 
-1. Click **Add mod (.zip)...** and pick the file. (Already unzipped? Use **Add mod folder...** and pick the folder
+1. Click **Add Mod (.zip)...** and pick the file. (Already unzipped? Use **Add Mod Folder...** and pick the folder
    with `mod.json` in it.) Texture packs go in their own folder instead: drop the zip in
-   `%USERPROFILE%\SMB4 Texture Packs` and turn it on with **Texture packs...** (see `texture_packs.md`).
-2. The mod appears in the list. Click it to read what it does, who made it, and which game version it was made for.
+   `%USERPROFILE%\SMB4 Texture Packs` and turn it on with **Texture Packs...** (see `texture_packs.md`).
+2. The mod appears in the list. Click it to read what it does and who made it (the line under the list). The
+   **Category** column and the filter buttons (Stadiums, Uniforms & Logos, Gameplay, Texture Packs) help find it;
+   the search box looks through names, authors and categories.
 
 ## 3. Turn mods on
 
-- Select a mod and click **Turn on / off** (or double-click it). A ✔ means it will be installed.
-- Several mods can be on at once. If two change the same thing, the one **lower in the list wins**. Use **Move up**
-  / **Move down** to choose.
+- Click a mod's switch (or select it and click **Turn On / Off**). A green switch means it will be installed;
+  **Enable All** / **Disable All** do the whole list.
+- Several mods can be on at once. If two change the same thing, the one **lower in the list wins** (the Priority
+  number: higher wins). Drag a mod by its handle (or turn on **Reorder Mode** and drag the row), or use **Move Up** /
+  **Move Down**. Texture packs always stay at the bottom.
+- Mods that change the same thing get an amber row and **"Overlaps ..."** in the last column; an orange tag shows
+  the park a stadium mod changes. **Check Compatibility** lists every overlap and any mod made for another game
+  version.
 
 ## 4. Install and play
 
 1. **Close the game.**
-2. Click **Apply changes**. The box at the bottom shows what it's doing and says **done.** when finished.
-3. The bar at the top turns **red: "MODS ARE INSTALLED"**. That's your reminder to play offline.
+2. Click **Apply Changes**. The log opens at the bottom, shows what it's doing and says **done.** when finished.
+   **Apply Changes & Launch Game** does the same, then starts the game through Steam (only when it worked).
+3. The bar at the top turns **red: "MODS ARE INSTALLED"**. That's your reminder to play offline. (Green means only
+   looks-only mods are installed: fine online.)
 4. Start the game and play offline.
 
 Where to look: bats and players show on the main menu, parks when you start a game there (Exhibition), logos in the
@@ -89,15 +102,16 @@ are fine for online play (the top bar turns green). Guide: [texture_packs.md](te
 
 ## 5. Restore before playing online
 
-Any of these puts every original game file back. Your mod list is kept, so **Apply changes** reinstalls them later.
+Any of these puts every original game file back. Your mod list is kept, so **Apply Changes** reinstalls them later.
 
-- **Restore originals** button in the mod manager.
-- **Closing the mod manager** while mods are installed asks: "Restore the original files now?" Click **Yes**.
-- **One click, without opening anything:** click **Restore shortcut on desktop** once. It puts a
+- **Restore Originals** button in the mod manager.
+- **Closing the mod manager** while mods are installed asks: "Restore the original files now?" Click **Restore and
+  close**.
+- **One click, without opening anything:** click **Restore Shortcut** once. It puts a
   **"Restore SMB4 originals"** icon on your desktop. Double-click it before going online; it says
   "Safe to play online" when done.
 
-When the top bar is **yellow ("Game files are original")**, you're clear to play online.
+When the top bar says **"Game files are original"** (blue-grey), you're clear to play online.
 
 ---
 

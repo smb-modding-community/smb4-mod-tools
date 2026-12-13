@@ -1,6 +1,6 @@
 # Build a one-file exe (no console, no Python needed) with PyInstaller.
 # Run from anywhere:  powershell -ExecutionPolicy Bypass -File tools\build_exe.ps1 [-App mm|logo|texture|all]
-#   -App mm (default): dist\SMB4ModManager.exe from tools\smb4mm_gui.py
+#   -App mm (default): dist\SMB4ModManager.exe from tools\smb4mm_gui.py (2.0 window: page in tools\ui, pywebview)
 #   -App logo:         dist\SMB4LogoTool.exe  from tools\smb4logo_app.py
 #   -App texture:      dist\SMB4TextureTool.exe from tools\smb4texture_app.py (bundles the panel maps, tools\smb4\texmaps)
 #   -App all:          builds all three, then dist\SMB4ModTools-<ver>.zip (the three exes + README.txt; keep them in one
@@ -16,7 +16,7 @@ if ($App -eq 'all') {
     }
     $root = Split-Path -Parent $PSScriptRoot
     Set-Location $root
-    $ver = (Select-String -Path 'tools\smb4mm_gui.py' -Pattern '^VERSION = "([0-9.]+)"').Matches[0].Groups[1].Value
+    $ver = (Select-String -Path 'tools\smb4mm_api.py' -Pattern '^VERSION = "([0-9.]+)"').Matches[0].Groups[1].Value
     foreach ($s in 'tools\smb4logo_app.py', 'tools\smb4texture_app.py') {
         $v = (Select-String -Path $s -Pattern '^VERSION = "([0-9.]+)"').Matches[0].Groups[1].Value
         if ($v -ne $ver) { throw "$s is version $v, the mod manager is $ver" }
@@ -61,7 +61,8 @@ New-Item -ItemType Directory -Force build | Out-Null
 python -I tools\smb4\icon.py build\smb4mm.ico
 if ($LASTEXITCODE -ne 0) { throw "icon failed" }
 
-$ver = (Select-String -Path $script -Pattern '^VERSION = "([0-9.]+)"').Matches[0].Groups[1].Value
+$verFile = if ($App -eq 'mm') { 'tools\smb4mm_api.py' } else { $script }   # 2.0: the window's VERSION lives in smb4mm_api
+$ver = (Select-String -Path $verFile -Pattern '^VERSION = "([0-9.]+)"').Matches[0].Groups[1].Value
 $v4 = (($ver.Split('.') + @('0', '0', '0', '0'))[0..3]) -join ', '
 @"
 VSVersionInfo(
@@ -86,7 +87,9 @@ if ($App -eq 'mm') {
         $extra += @('--add-data', "$root\ext\vgmstream\bin;vgmstream")
     } else {
         Write-Warning "ext\vgmstream\bin not found: the exe will need vgmstream next to it for sound edit steps"
-    }
+    }    # 2.0 window: the page (tools\ui) + pywebview (and pythonnet, which it drives WebView2 through)
+    $extra += @('--add-data', "$root\tools\ui;ui", '--hidden-import', 'smb4mm_api', '--collect-all', 'webview',
+                '--collect-all', 'clr_loader', '--hidden-import', 'clr')
 }
 if ($App -eq 'texture') {
     $extra += @('--add-data', "$root\tools\smb4\texmaps;smb4/texmaps", '--hidden-import', 'smb4logo_app',
@@ -99,7 +102,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --name $exe `
     --paths tools `
     --collect-submodules smb4 `
     --hidden-import smb4paths --hidden-import mtarchive --hidden-import mtpatch --hidden-import phyretex `
-    --hidden-import phyrephys --hidden-import wwpatch --hidden-import wwbank --hidden-import PIL.ImageTk --hidden-import smb4mm_packs_ui `
+    --hidden-import phyrephys --hidden-import wwpatch --hidden-import wwbank --hidden-import PIL.ImageTk `
     --exclude-module matplotlib --exclude-module scipy --exclude-module pandas `
     --distpath dist --workpath build\pyinstaller --specpath build `
     @extra $script

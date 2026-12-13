@@ -1,0 +1,85 @@
+/* SMB4 Mod Tools 2.0 theme: shared by the Mod Manager (and, in 2.1, the Texture and Logo Tools). Our own look:
+   no game art. Colours from the design (knowledge-base/superpowers/specs/2026-12-12-ui-overhaul-design.md). */
+:root {
+  --bg: #0b1730; --bg2: #0f1d3d; --panel: #13234a; --panel2: #182b58; --line: #2a3f72; --line2: #3a5494;
+  --text: #e8eefc; --muted: #9fb0d6; --dim: #6f82ad;
+  --cyan: #29b6f6; --cyan2: #0e8fd0; --gold: #f5c542; --green: #2e9e4f; --green2: #3fbf63;
+  --amber: #e0a526; --amber-bg: rgba(224, 165, 38, .14); --red: #c62828; --red2: #e04848;
+  --radius: 10px; --shadow: 0 6px 18px rgba(0, 0, 0, .35);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font: 13px/1.35 "Segoe UI", system-ui, sans-serif; color: var(--text); overflow: hidden;
+  background: radial-gradient(1200px 500px at 80% -10%, #1b3270 0%, transparent 60%),
+              linear-gradient(180deg, #0d1b3a 0%, var(--bg) 40%);
+  user-select: none;
+}
+button, input, select { font: inherit; color: inherit; }
+.card {
+  background: linear-gradient(180deg, var(--panel2), var(--panel)); border: 1px solid var(--line);
+  border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.label { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.muted { color: var(--muted); }
+.icon { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 2;
+        stroke-linecap: round; stroke-linejoin: round; }
+
+/* buttons */
+.btn {
+  display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 13px; cursor: pointer;
+  border-radius: 7px; border: 1px solid var(--line2); background: linear-gradient(180deg, #213a72, #1a2f5e);
+  white-space: nowrap; transition: filter .12s, border-color .12s;
+}
+.btn:hover:not(:disabled) { filter: brightness(1.18); border-color: var(--cyan); }
+.btn:active:not(:disabled) { filter: brightness(.95); }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.block { width: 100%; justify-content: flex-start; }
+.btn.primary { background: linear-gradient(180deg, #1fa3e6, var(--cyan2)); border-color: #63ccff; font-weight: 600; }
+.btn.go { background: linear-gradient(180deg, var(--green2), var(--green)); border-color: #6fe08f; font-weight: 700; }
+.btn.gold { background: linear-gradient(180deg, #ffd760, #e6ad1f); border-color: #ffe39a; color: #1b1503;
+            font-weight: 700; box-shadow: 0 0 12px rgba(245, 197, 66, .45); }
+.btn.danger:hover:not(:disabled) { border-color: var(--red2); }
+.btn.on { border-color: var(--cyan); box-shadow: inset 0 0 0 1px var(--cyan); }
+.chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; cursor: pointer;
+  border-radius: 7px; border: 1px solid var(--line2); background: #172a55;
+}
+.chip.active { background: linear-gradient(180deg, #1fa3e6, var(--cyan2)); border-color: #63ccff; font-weight: 600; }
+.tag { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 5px; font-size: 11px;
+       font-weight: 600; background: rgba(224, 165, 38, .18); color: var(--gold); border: 1px solid rgba(245,197,66,.5); }
+input[type=text], select {
+  height: 32px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line2); background: #0c1938; outline: none;
+}
+input[type=text]:focus, select:focus { border-color: var(--cyan); }
+select option { background: #0c1938; }
+
+/* toggle switch */
+.switch { position: relative; width: 36px; height: 20px; border-radius: 10px; background: #3a4a70; cursor: pointer;
+          border: none; padding: 0; flex: none; transition: background .15s; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%;
+                 background: #fff; transition: left .15s; }
+.switch.on { background: var(--green2); }
+.switch.on::after { left: 19px; }
+.switch:disabled { opacity: .5; cursor: default; }
+
+/* modal dialogs */
+.overlay { position: fixed; inset: 0; background: rgba(3, 8, 20, .62); display: flex; align-items: center;
+           justify-content: center; z-index: 50; }
+.modal { width: min(760px, 92vw); max-height: 86vh; display: flex; flex-direction: column; padding: 18px 20px; gap: 12px; }
+.modal h2 { margin: 0; font-size: 16px; }
+.modal .body { overflow: auto; white-space: pre-wrap; user-select: text; }
+.modal .buttons { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.toast { position: fixed; right: 18px; bottom: 74px; max-width: 460px; padding: 10px 14px; z-index: 60;
+         border-left: 4px solid var(--cyan); }
+.toast.error { border-left-color: var(--red2); }
+
+/* simple tables (dialogs) */
+table.list { width: 100%; border-collapse: collapse; }
+table.list th { text-align: left; font-size: 11px; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--line); }
+table.list td { padding: 7px 8px; border-bottom: 1px solid rgba(42, 63, 114, .6); }
+table.list tr.sel td { background: rgba(41, 182, 246, .18); }
+table.list tbody tr { cursor: pointer; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #2a3f72; border-radius: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
