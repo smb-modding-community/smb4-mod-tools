@@ -7,8 +7,8 @@ catcher's gear and the ball. You don't need to know anything about game files. Y
 paint it (in the tool or in your own photo editor), and save. The pack is an ordinary mod that the **SMB4 Mod
 Manager** installs and removes.
 
-**You need:** the three programs from the **SMB4 Mod Tools** zip, unzipped into one folder (the mod manager's
-**Make a texture pack...** button opens the Texture Tool from that folder), and the game installed.
+**You need:** `SMB4ModManager.exe` from the **Releases** page (its **Make a Texture Pack...** button opens the
+Texture Tool) and the game installed.
 
 ## Texture packs and online play
 
@@ -22,7 +22,7 @@ file sits next to the game's program: restore the originals before going online.
 
 ![The Texture Tool making a stadium pack: wall panels A1 to C2 on the outfield wall (sample pictures, not the game's)](img/texture_tool_stadium.png)
 
-1. Open **SMB4TextureTool.exe** and click **Stadium pack**.
+1. In the mod manager click **Make a Texture Pack...**, then **Stadium pack**.
 2. Pick the **Park**, then a **piece** on the left (outfield wall, ad boards, seats...). The picture shows where the
    panels of that piece go. The outfield and foul-side walls of every park have ready-made **panels** (one per ad
    spot, labelled A1, B1...): click one to fill exactly that spot.

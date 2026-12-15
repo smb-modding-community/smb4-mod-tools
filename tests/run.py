@@ -2025,30 +2025,29 @@ def mod_manager_polish_offline():
 
 
 @test
-def gui_sibling_app_command():
-    import tempfile, shutil
+def mm_opens_tool_windows():
+    # 2.2: one exe. The mod manager's tool buttons open the Texture Tool / Logo Tool as more windows of the same
+    # program, each with its own API; the exe's --texture / --logo flags run them alone.
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
-    import smb4mm_api as G
-    assert G.sibling_app("SMB4TextureTool")[-1].endswith("smb4texture_app.py")
-    assert G.sibling_app("SMB4LogoTool")[-1].endswith("smb4logo_app.py")
-    assert G.sibling_app("SMB4LogoTool")[1] == "-I"
-    d = tempfile.mkdtemp()
-    old = (getattr(sys, 'frozen', None), sys.executable)
+    import smb4mm_api as G, smb4mm_gui as W, smb4texture_api as TA, smb4logo_api as LA
+    opened, real = [], W.open_window
+    W.open_window = lambda api, page, *a: opened.append((type(api), page, getattr(api, '_open_at_start', None)))
+    home = os.path.join(ROOT, 'build', 'nohome')
+    real_t, real_l = TA.TextureApi.__init__, LA.LogoApi.__init__
+    TA.TextureApi.__init__ = lambda self: real_t(self, home=home, game=None)
+    LA.LogoApi.__init__ = lambda self: real_l(self, home=home, game=None)
     try:
-        sys.frozen = True
-        sys.executable = os.path.join(d, 'SMB4ModManager.exe')
-        assert G.sibling_app("SMB4LogoTool") is None
-        exe = os.path.join(d, 'SMB4LogoTool.exe')
-        open(exe, 'wb').close()
-        assert G.sibling_app("SMB4LogoTool") == [exe]
-        assert G.sibling_app("SMB4TextureTool") is None
+        api = G.MmApi.__new__(G.MmApi)
+        G.Bridge.__init__(api, 'test')
+        assert api.open_tool('SMB4TextureTool', ['--open', 'C:/x.zip']) == {'ok': True}
+        assert api.open_tool('SMB4LogoTool', []) == {'ok': True}
+        assert 'error' in api.open_tool('Nope', [])
     finally:
-        sys.executable = old[1]
-        if old[0] is None:
-            del sys.frozen
-        else:
-            sys.frozen = old[0]
-        shutil.rmtree(d, ignore_errors=True)
+        W.open_window = real
+        TA.TextureApi.__init__, LA.LogoApi.__init__ = real_t, real_l
+    assert opened == [(TA.TextureApi, 'texture.html', 'C:/x.zip'), (LA.LogoApi, 'logo.html', None)], opened
+    src = open(W.__file__, encoding='utf-8').read()
+    assert '["--texture"]' in src and '["--logo"]' in src
 
 
 
@@ -3511,7 +3510,7 @@ def texture_app_open_arg():
     assert api.close_request() == {'ok': 'close'}
     for m in (A, L):
         src = open(m.__file__, encoding='utf-8').read()
-        assert 'start_window(api' in src and 'webview2_ok' in src
+        assert 'open_window(' in src and 'webview2_ok' in src
     assert A.parse_args(['--open', 'x.zip']) == {'open': 'x.zip'}
     assert A.parse_args(['--selftest', 'f.txt']) == {'selftest': 'f.txt'}
     assert A.parse_args([]) == {} and A.parse_args(['--open']) == {}
@@ -3605,14 +3604,6 @@ def errorlog_reports_button_errors():
     finally:
         root.destroy()
         shutil.rmtree(tmp, ignore_errors=True)
-
-@test
-def smb4mm_edit_launch():
-    # T22: the Texture packs window's Edit... starts the Texture Tool with --open <zip>.
-    import smb4mm_api as G
-    base = G.sibling_app('SMB4TextureTool')
-    assert G.sibling_app('SMB4TextureTool', ['--open', 'C:/x.zip']) == base + ['--open', 'C:/x.zip']
-    assert G.sibling_app('SMB4TextureTool', ()) == base and base[-1].endswith('smb4texture_app.py')
 
 @test
 def texturetool_read_pack_refusals():

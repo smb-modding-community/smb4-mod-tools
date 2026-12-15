@@ -1,7 +1,7 @@
 """SMB4 Texture Tool 2.1: the window (pywebview + Edge WebView2) over smb4texture_api.TextureApi.
 
 The page is tools/ui/texture.html. Texture packs only change looks: fine for online play.
-Run: python -I tools/smb4texture_app.py [--open <pack.zip>]     Build the exe: tools/build_exe.ps1 -App texture
+Run: python -I tools/smb4texture_app.py [--open <pack.zip>]     Built into SMB4ModManager.exe (--texture): tools/build_exe.ps1
      --selftest <file>: write whether the bundled panel maps load (for checking a built exe)
 The old Tk window (smb4texture_app_tk.py) stays until the user accepts 2.1.0.
 """
@@ -14,7 +14,7 @@ sys.path.append(site.getusersitepackages())
 from smb4 import gear, texturetool as T  # noqa: E402
 from smb4texture_api import TITLE, TextureApi  # noqa: E402
 
-VERSION = "2.1.0"   # same as smb4texture_api.VERSION (test texture_app_open_arg); build_exe.ps1 reads it here
+VERSION = "2.2.0"   # same as smb4texture_api.VERSION (test texture_app_open_arg); build_exe.ps1 reads it here
 
 
 def selftest(out):
@@ -31,17 +31,26 @@ def parse_args(argv):
     return {}
 
 
-def main():
-    args = parse_args(sys.argv[1:])
+def open_window(argv=()):
+    """The Texture Tool window (first window here, or one more window of the mod manager); returns its API."""
+    from smb4mm_gui import open_window as window
+    api = TextureApi()
+    api._open_at_start = parse_args(list(argv)).get("open")   # the page opens it once it is ready (start_pack())
+    window(api, "texture.html", TITLE, 1280, 820, (1060, 660))
+    return api
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    args = parse_args(argv)
     if "selftest" in args:
         selftest(args["selftest"])
         return
-    from smb4mm_gui import start_window, webview2_ok
+    from smb4mm_gui import run, webview2_ok
     if not webview2_ok(TITLE):
         sys.exit(1)
-    api = TextureApi()
-    api._open_at_start = args.get("open")   # the page opens it once it is ready (start_pack())
-    start_window(api, "texture.html", TITLE, 1280, 820, (1060, 660), os.path.join(api._home, "webview"))
+    api = open_window(argv)
+    run(TITLE, os.path.join(api._home, "webview"))
 
 
 if __name__ == "__main__":

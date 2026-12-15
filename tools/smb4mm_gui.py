@@ -3,6 +3,8 @@
 The page is tools/ui/mm.html; every button calls smb4mm_api.MmApi. Gameplay mods are for offline play only.
 Run: python -I tools/smb4mm_gui.py      Build the exe: see tools/build_exe.ps1
      python -I tools/smb4mm_gui.py --restore   (or SMB4ModManager.exe --restore): put every original back, no window
+     --texture [--open <pack.zip> | --selftest <file>]: the Texture Tool alone;  --logo: the Logo Tool alone
+The Texture Tool and Logo Tool also open as more windows of this program (MmApi.open_tool): one exe has all three.
 """
 import os
 import site
@@ -62,20 +64,40 @@ def webview2_ok(title=TITLE):
     return False
 
 
-def start_window(api, page, title, width, height, min_size, storage):
-    """Show tools/ui/<page> with `api` as pywebview.api and the close flow of make_closing; returns when closed."""
+def open_window(api, page, title, width, height, min_size):
+    """A window of tools/ui/<page> with `api` as pywebview.api and the close flow of make_closing. Before
+    webview.start it is the first window; after it (the mod manager's tool buttons) it opens straight away."""
     import webview
-    threading.excepthook = lambda a: errorlog.write(title + " (background)", a.exc_type, a.exc_value,
-                                                    a.exc_traceback)
     win = webview.create_window(title, url=os.path.join(ui_dir(), page), js_api=api, width=width, height=height,
                                 min_size=min_size, background_color="#0b1730")
     api._window = win
     win.events.closing += make_closing(api)
+    return win
+
+
+def run(title, storage):
+    """Run the windows made by open_window; returns when the last one is closed."""
+    import webview
+    threading.excepthook = lambda a: errorlog.write(title + " (background)", a.exc_type, a.exc_value,
+                                                    a.exc_traceback)
     webview.start(gui="edgechromium", private_mode=False, storage_path=storage)
 
 
+def start_window(api, page, title, width, height, min_size, storage):
+    """open_window + run: one program, one first window."""
+    open_window(api, page, title, width, height, min_size)
+    run(title, storage)
+
+
 def main():
-    if "--restore" in sys.argv[1:]:
+    argv = sys.argv[1:]
+    if argv[:1] == ["--texture"]:   # SMB4ModManager.exe --texture [--open <pack.zip> | --selftest <file>]
+        import smb4texture_app
+        return smb4texture_app.main(argv[1:])
+    if argv[:1] == ["--logo"]:
+        import smb4logo_app
+        return smb4logo_app.main()
+    if "--restore" in argv:
         sys.exit(restore_only())
     if not webview2_ok():
         sys.exit(1)

@@ -159,7 +159,7 @@ colour 1: for one-colour logos). Adding components crashes the game (`../limits.
 - In game ✅ (2026-11-28): both replaced Props show the art in the Props picker; picking Pixel Shades (tint none)
   adds a true-colour layer, Toilet (tint team) comes out multiplied by the Moose's dark team colour. No crash.
 - Every team using the component shows the new art while the mod is on; saved logos keep the component name.
-- Tools: the **SMB4 Logo Tool** app `tools/smb4logo_app.py` (exe `SMB4LogoTool.exe`, `build_exe.ps1 -App logo`;
+- Tools: the **SMB4 Logo Tool** app `tools/smb4logo_app.py` (in `SMB4ModManager.exe` since 2.2.0, `--logo` alone;
   picture picker of the player's own pieces, rename, saves folder + .zip, can add to the mod manager) and the CLI
   `tools/smb4logo.py` (`list`, `preview`, `new <name> <png>=<piece>=<new name> ... --zip --add`); both via
   `smb4/logotool.py`. No limit on logos per mod. Example `mods/examples/logo-xbl`. Test `modmgr_logo_component_op`.
@@ -388,9 +388,12 @@ that mix in a low-passed game hit (corr 0.30-0.84; pure synth <= 0.05); its othe
   is not looks-only or doesn't load) and the bar trusts it, so editing the library after applying can't turn it green;
   `restore()` clears it; states without it fall back to reading the applied mods. Looks-only ops: `texture`, `loose`, `logo`, `logo_slot`,
   `logo_component`, `strings`, `wwise`, `stream`. Decision by the user 2026-12-11: looks-only mods are fine online.
-- **Sister tools:** the window's **Make a texture pack...** / logo buttons start `SMB4TextureTool.exe` /
-  `SMB4LogoTool.exe` from the folder of the running exe (frozen) or the scripts next to it; `tools/build_exe.ps1 -App
-  all` builds the three and `dist\SMB4ModTools-<ver>.zip`. Guide `tutorials/texture_packs.md`.
+- **Tool windows (2.2.0, 2026-12-14):** one exe. The window's **Make a texture pack...** / logo buttons
+  (`MmApi.open_tool`) open the Texture Tool / Logo Tool as more pywebview windows of the same process, each with its
+  own API (`smb4texture_app.open_window` / `smb4logo_app.open_window`); the program ends when the last window closes.
+  `SMB4ModManager.exe --texture [--open <zip> | --selftest <file>]` and `--logo` start one tool alone; the scripts
+  `smb4texture_app.py` / `smb4logo_app.py` still run on their own. `tools/build_exe.ps1` builds the one exe
+  (`-Zip`: also `dist\SMB4ModTools-<ver>.zip`). Test `mm_opens_tool_windows`. Guide `tutorials/texture_packs.md`.
 - **Texture pack folder 🔬 (T18, 2026-12-12):** `%USERPROFILE%\SMB4 Texture Packs` (env `SMB4_TEXTURE_PACKS`);
   every `.zip`/folder there whose ops are only `texture`/`loose` is a pack (`smb4/packs.py scan`); `_editing\` is the
   Texture Tool's work area. Selection = `Manager.set_texture_packs(ids top-first)`: each pack is (re)added to the

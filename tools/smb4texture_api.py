@@ -22,7 +22,7 @@ from smb4 import gear, logotool, modmgr, packs, texturetool as T  # noqa: E402
 from smb4.modmgr import ModError  # noqa: E402
 from smb4.uiapi import Bridge  # noqa: E402
 
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 TITLE = f"SMB4 Texture Tool {VERSION}"
 THUMB = 48
 GEAR_TILE = 92

@@ -5,6 +5,7 @@ All rules live here and in smb4.modmgr, so they are tested in Python; the page o
 The window itself: smb4mm_gui.py.
 """
 import base64
+import importlib
 import io
 import json
 import os
@@ -18,7 +19,7 @@ from smb4 import modmgr  # noqa: E402
 from smb4.modmgr import FILTER_OF, Manager, ModError, is_texture_pack, load_mod, mod_category, mod_parks  # noqa: E402
 from smb4.uiapi import Bridge  # noqa: E402
 
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 TITLE = f"SMB4 Mod Manager {VERSION}"
 STEAM_URL = f"steam://run/{modmgr.APPID}"
 FILTERS = ("All", "Stadiums", "Uniforms & Logos", "Gameplay", "Texture Packs")
@@ -49,16 +50,7 @@ def restore_shortcut_cmd():
     return (pyw if os.path.isfile(pyw) else sys.executable), f'-I "{gui}" --restore'
 
 
-def sibling_app(name, args=()):
-    """Command that starts a sister tool ("SMB4TextureTool" or "SMB4LogoTool") with `args`, or None when it is not
-    there. Frozen: the exe in the same folder as this one. From source: the tool's script next to this file."""
-    if getattr(sys, "frozen", False):
-        exe = os.path.join(os.path.dirname(sys.executable), name + ".exe")
-        return [exe] + list(args) if os.path.isfile(exe) else None
-    script = {"SMB4TextureTool": "smb4texture_app.py", "SMB4LogoTool": "smb4logo_app.py"}.get(name)
-    if not script:
-        return None
-    return [sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), script)] + list(args)
+TOOL_APPS = {"SMB4TextureTool": "smb4texture_app", "SMB4LogoTool": "smb4logo_app"}   # windows of this program
 
 
 def load_game_dir(home):
@@ -444,16 +436,11 @@ class MmApi(Bridge):
         return self._call(go)
 
     def open_tool(self, name, args=()):
-        what = {"SMB4TextureTool": "texture pack", "SMB4LogoTool": "logo"}.get(name, name)
-
+        """The Texture Tool or Logo Tool as one more window of this program (2.2: one exe has all three)."""
         def go():
-            cmd = sibling_app(name, list(args))
-            if not cmd or (not getattr(sys, "frozen", False) and not os.path.isfile(cmd[2])):
-                raise ModError(f"The {what} tool is not next to the mod manager; download the full SMB4 Mod Tools zip.")
-            try:
-                subprocess.Popen(cmd)
-            except OSError as e:
-                raise ModError(f"Could not start the {what} tool: {e}") from None
+            if name not in TOOL_APPS:
+                raise ModError(f"Unknown tool: {name}")
+            importlib.import_module(TOOL_APPS[name]).open_window(list(args))
             return True
         return self._call(go)
 

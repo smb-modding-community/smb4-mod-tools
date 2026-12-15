@@ -20,8 +20,10 @@ logos. You won't need Python or any typing. (Want to make your own? See [first_m
 
 ## 1. Get the mod manager
 
-Download **`SMB4ModManager.exe`** and put it anywhere you like (for example in a folder `SMB4 Mods` in your
-Documents). No installer: double-click it to start.
+Download **`SMB4ModManager.exe`** from the **Releases** page and put it anywhere you like (for example in a folder
+`SMB4 Mods` in your Documents). It is one program with everything (from 2.2.0): the mod manager, and its **Make a
+Texture Pack...** and **Make a Logo...** buttons open the Texture Tool and the Logo Tool as more windows. No
+installer: double-click `SMB4ModManager.exe` to start.
 
 Version 2.0 has a new look: dark window, mods in a table with switches, search and category filters. It uses
 Microsoft Edge WebView2, which is part of Windows 10 and 11. On a PC without it, the program says so and gives the
@@ -75,7 +77,7 @@ may need a few tries to hear a new one.
 
 ![The Logo Tool with two logos: one kept in its own colours, one coloured in the game (sample pictures, not the game's)](img/logo_tool.png)
 
-The **SMB4 Logo Tool** (`SMB4LogoTool.exe`, a separate download next to the mod manager) turns your PNG logos into a
+The **SMB4 Logo Tool** (the mod manager's **Make a Logo...** button opens it) turns your PNG logos into a
 mod, no typing needed:
 
 1. Open it and click **Add logo PNGs...** (as many as you like; the game file has 439 pieces to replace).
@@ -99,7 +101,7 @@ that piece: with the mod off they show the original piece again.
 
 ## Your own textures (SMB4 Texture Tool)
 
-The **SMB4 Texture Tool** (`SMB4TextureTool.exe`, in the same zip) makes a stadium pack or an equipment pack
+The **SMB4 Texture Tool** (the mod manager's **Make a Texture Pack...** button opens it) makes a stadium pack or an equipment pack
 (gloves, cleats, bats, catcher's gear, the ball) from your own pictures. Texture packs only change looks, so they
 are fine for online play (the top bar turns green). Guide: [texture_packs.md](texture_packs.md).
 

@@ -1,5 +1,27 @@
 # Release notes
 
+From 2.2.0 on, each release is one program: `SMB4ModManager.exe` (Mod Manager, Texture Tool and Logo Tool in one)
+plus `SHA256SUMS.txt`. (2.1.0 was `SMB4ModTools-<version>.zip` with three programs.)
+
+## 2.2.0 (2026-12-14, pre-release: still being tested): one program
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **One download:** the Texture Tool and the Logo Tool are now part of `SMB4ModManager.exe`. **Make a Texture
+  Pack...** and **Make a Logo...** open them as more windows; no other files need to sit next to it.
+- Closing a tool window leaves the mod manager open; the program ends when its last window is closed.
+
+## 2.1.0 (2026-12-14, Latest): new Texture Tool and Logo Tool windows
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **New Texture Tool window:** the same dark look as the mod manager. Pick a park and a piece from pictures, click a
+  ready-made wall panel (or drag a box) and put your picture there, or edit the whole piece in your photo editor.
+  **Equipment Pack** shows each piece of gear with its red, green and blue colour zones. **Open Pack...** edits a
+  pack you already have.
+- **New Logo Tool window:** add your PNG logos, choose the Mascot, Prop or Shape each one replaces from pictures,
+  name it, and keep its own colours or let the game recolour it.
+- **Mod manager:** the green button says **Launch Game** when nothing needs applying; the red "play offline only"
+  bar only counts program files (DLL/ASI) next to the game's exe; removing a texture pack removes it completely.
+
 ## 2.0.0 (2026-12-12, pre-release: still being tested): a new mod manager window
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 
