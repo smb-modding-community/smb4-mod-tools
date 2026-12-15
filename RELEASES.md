@@ -3,6 +3,17 @@
 From 2.2.0 on, each release is one program: `SMB4ModManager.exe` (Mod Manager, Texture Tool and Logo Tool in one)
 plus `SHA256SUMS.txt`. (2.1.0 was `SMB4ModTools-<version>.zip` with three programs.)
 
+## 2.3.0 (2026-12-14, pre-release): see your picture in 3D
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **3D view in the Texture Tool:** for a stadium piece, click **3D** above the picture to see your picture at every
+  place the park uses it, inside a see-through grey park. Drag to turn, right-drag to move, scroll to zoom,
+  **Prev / Next** to visit each place. It changes as soon as you change the picture.
+- The 3D shapes are read from your own game the first time you open a park in 3D (a few seconds) and kept in
+  `SMB4 Mod Manager\park3d` in your user folder; nothing of the game is in the download.
+- Pieces a park does not use are greyed in the list ("Not used here").
+- Uses three.js (MIT licence, see NOTICE.md).
+
 ## 2.2.0 (2026-12-14, Latest): one program
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 

@@ -32,6 +32,10 @@ file sits next to the game's program: restore the originals before going online.
    - **Edit in my photo editor**: the tool opens the whole piece as a picture in your editor. Paint, save, come back;
      the tool picks up the change.
 4. **Undo last**, **Reset this piece** and **Start from blank** are there if you go wrong.
+   Click **3D** (next to **Flat**, above the picture) to see your picture where it sits in the park, at every place
+   it is used, inside a see-through grey park: drag to turn, right-drag to move, scroll to zoom, **Prev** / **Next**
+   to visit each place. The first time a park opens in 3D the tool reads it from your game (a few seconds); after that
+   it is quick. Pieces marked **Not used here** in the list don't show anywhere in that park.
 5. Type a **Pack name** and **Made by**, then click **Save and add to mod manager** (or **Save pack**: you get
    `<Pack name>.zip` in your pack folder, ready to share).
 6. In the mod manager: close the game, click **Apply changes** (the new pack is turned on at the top of

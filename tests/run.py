@@ -4523,6 +4523,89 @@ def logoapi_flow():
         shutil.rmtree(tmp, ignore_errors=True)
 
 @test
+def park3d_fake():
+    # Texture Tool 3D view data (smb4.park3d) on fake geometry: places per picture, unused pictures, cache round trip,
+    # outline simplification. The real walk reads the install (checked by hand on Motor Yard).
+    import shutil, tempfile
+    from smb4 import park3d
+    import numpy as np
+    def quad(x):
+        return np.array([[x, 0, 0], [x + 1, 0, 0], [x + 1, 1, 0], [x, 1, 0]], np.float32), \
+            np.array([[0, 0], [1, 0], [1, 1], [0, 1]], np.float32), np.array([[0, 1, 2], [0, 2, 3]], np.uint32)
+    a, b, w = quad(0), quad(5), quad(10)
+    ad = (np.r_[a[0], b[0]], np.r_[a[1], b[1]], np.r_[a[2], b[2] + 4].astype(np.uint32))
+    d = {"outline": (np.r_[a[0], b[0], w[0]], np.r_[a[2], b[2] + 4, w[2] + 8].astype(np.uint32)),
+         "textures": {"ad_alb": ad, "wall_alb": w}}
+    pl = park3d.places(d, "Ad_ALB.png")
+    assert len(pl) == 2 and all(len(t) == 2 and len(p) == 4 for p, uv, t in pl), pl
+    assert park3d.places(d, "nope.png") == [] and len(park3d.places(d, "x/WALL_ALB.dds")) == 1
+    assert park3d.tex_name("a/B_ALB.dds") == "b_alb" and park3d.tex_name("Stadium05|x") != ""
+    tmp = tempfile.mkdtemp(prefix='p3d_')
+    try:
+        f = os.path.join(tmp, 'x.npz')
+        park3d.save(d, f)
+        r = park3d.read(f)
+        assert sorted(r["textures"]) == ["ad_alb", "wall_alb"]
+        assert all((x == y).all() for x, y in zip(r["textures"]["ad_alb"], ad)) and (r["outline"][1] == d["outline"][1]).all()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    g = np.array([[x * .1, y * .1, 0] for y in range(11) for x in range(11)], np.float32)
+    t = np.array([[y * 11 + x, y * 11 + x + 1, y * 11 + x + 12] for y in range(10) for x in range(10)], np.uint32)
+    p2, t2 = park3d.simplify(g, t, 0.6)
+    assert 0 < len(t2) < len(t) and len(p2) < len(g) and (t2[:, 0] != t2[:, 1]).all() and t2.max() < len(p2)
+    assert park3d.simplify(g, t[:0])[1].shape == (0, 3)
+
+@test
+def texapi_park3d_fake():
+    # Texture Tool 3D view calls on fake park data: places as base64 buffers with UVs for the upright picture,
+    # unused pieces in the ready event, a late result for another park dropped. No game files.
+    import base64, shutil, tempfile
+    import numpy as np
+    from smb4 import park3d
+    import smb4texture_api as A
+    tmp = tempfile.mkdtemp(prefix='texapi3d_')
+    old_load = park3d.load
+    try:
+        api = A.TextureApi(home=os.path.join(tmp, 'home'), game=None)
+        ev = []
+        api._emit = lambda k, d=None: ev.append((k, d))
+        assert 'error' in api.park3d_start()                     # no park yet
+        pos = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0]], np.float32)
+        uv = np.array([[0, 0], [1, 0], [1, .25]], np.float32)
+        data = {"outline": (pos, np.array([[0, 1, 2]], np.uint32)),
+                "textures": {"ad_alb": (pos, uv, np.array([[0, 1, 2]], np.uint32))}}
+        api._mode, api._park = 'stadium', 'Stadium05'
+        api._by_key = {'Stadium05|Ad_ALB.png': {'asset': 'Ad_ALB.png', 'container': 'Stadium05'},
+                       'Stadium05|Old_ALB.png': {'asset': 'Old_ALB.png', 'container': 'Stadium05'}}
+        api._assets = lambda: tmp
+        park3d.load = lambda n, a, root, say: (say(0, 1), data)[1]
+        assert api.park3d_start()['ok']
+        for _ in range(100):
+            if any(k == 'park3d' and d['state'] == 'ready' for k, d in ev):
+                break
+            time.sleep(.05)
+        ready = [d for k, d in ev if k == 'park3d' and d['state'] == 'ready'][-1]
+        assert ready['park'] == 'Stadium05' and ready['unused'] == ['Stadium05|Old_ALB.png'], ready
+        dec = lambda s, t: np.frombuffer(base64.b64decode(s), t)
+        o = api.park3d_outline()['ok']
+        assert (dec(o['pos'], '<f4').reshape(-1, 3) == pos).all() and list(dec(o['tri'], '<u4')) == [0, 1, 2]
+        pc = api.piece3d('Stadium05|Ad_ALB.png')['ok']
+        assert not pc['unused'] and len(pc['places']) == 1
+        assert np.allclose(dec(pc['places'][0]['uv'], '<f4').reshape(-1, 2)[:, 1], [1, 1, .75])   # stored flipped
+        assert api.piece3d('Stadium05|Old_ALB.png')['ok'] == {'key': 'Stadium05|Old_ALB.png', 'unused': True, 'places': []}
+        assert 'error' in api.piece3d('nope')
+        # a park read for Stadium05 arriving after the player moved to Stadium06 is not announced
+        ev.clear(); api._p3d = None; api._park = 'Stadium06'
+        park3d.load = lambda n, a, root, say: (setattr(api, '_park', 'Stadium07'), data)[1]
+        assert api.park3d_start()['ok']
+        time.sleep(.3)
+        assert not any(k == 'park3d' and d['state'] == 'ready' for k, d in ev), ev
+        assert 'error' in api.park3d_outline()                   # data is for Stadium06, the park is Stadium07
+    finally:
+        park3d.load = old_load
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
 def ui_pages_210_static():
     # 2.1 windows (Tasks 4-6): the Texture and Logo pages only call real API methods, load their mock only behind
     # ?mock, and handle the window's close question; the shared ui_page_static rules cover the files' contents.
@@ -4541,6 +4624,15 @@ def ui_pages_210_static():
         for f in ('theme.css', 'ui.js', 'icons.js', js):
             assert f in html, (page, f)
     assert 'start_pack' in open(os.path.join(ui, 'texture.js'), encoding='utf-8').read(), '--open must reach the page'
+    # 3D view: three.js (vendored, classic build: the window loads pages over file://) before the viewer, licence kept
+    html = open(os.path.join(ui, 'texture.html'), encoding='utf-8').read()
+    assert html.index('"three.min.js"') < html.index('"view3d.js"') < html.index('"texture.js"'), '3D scripts order'
+    assert hashlib.sha256(open(os.path.join(ui, 'three.min.js'), 'rb').read()).hexdigest().startswith('7b1c5d75b28d'), \
+        'three.min.js must stay the unmodified npm three@0.159.0 build'
+    assert 'MIT' in open(os.path.join(ui, 'three.LICENSE.txt'), encoding='utf-8').read()
+    notice = [p for p in (os.path.join(ROOT, 'tools', 'public', 'NOTICE.md'), os.path.join(ROOT, 'NOTICE.md'))
+              if os.path.exists(p)][0]                       # private tree / public repo root
+    assert 'three.js' in open(notice, encoding='utf-8').read()
 
 if __name__ == '__main__':
     pat = sys.argv[1] if len(sys.argv) > 1 else ''

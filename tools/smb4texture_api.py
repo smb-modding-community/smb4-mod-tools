@@ -7,7 +7,8 @@ the answer (drop=True / confirmed=True).
 Slow steps (reading a park, opening a pack, saving) are jobs: log lines, then their own event, then done/error.
 Equipment packs use the same piece calls (undo/reset/editor/save) with gear keys; the paint is red/green/blue
 zones (gear.zones_from_paint). Events: pieces {park, pieces}, thumb {key, url}, opened {state, select}, piece_updated {key, image, modified, note},
-status <text>, saved {name, zip, added, profile, clashes, warn}.
+status <text>, saved {name, zip, added, profile, clashes, warn},
+park3d {park, state: building|ready|error, done, total, unused, message} (3D view: smb4.park3d, own thread).
 Library: smb4.texturetool. The window: smb4texture_app.py.
 """
 import base64
@@ -18,11 +19,11 @@ import sys
 import threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from smb4 import gear, logotool, modmgr, packs, texturetool as T  # noqa: E402
+from smb4 import gear, logotool, modmgr, packs, park3d, texturetool as T  # noqa: E402
 from smb4.modmgr import ModError  # noqa: E402
 from smb4.uiapi import Bridge  # noqa: E402
 
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 TITLE = f"SMB4 Texture Tool {VERSION}"
 THUMB = 48
 GEAR_TILE = 92
@@ -75,6 +76,8 @@ class TextureApi(Bridge):
         self._watch = {}                         # key -> T.FileWatcher of the photo editor round trip
         self._watching = False
         self._open_at_start = None               # --open <zip>: the page asks start_pack() once it is ready
+        self._p3d = None                         # (park, park3d data) of the last park read for the 3D view
+        self._p3d_run = None                     # park whose 3D data is being read now
         self._reset_pack()
 
     def _reset_pack(self):
@@ -167,6 +170,7 @@ class TextureApi(Bridge):
             T.preload(refs, a)                       # pieces open at once after this
         except Exception:  # noqa: BLE001  (a piece click reads the archive itself and reports errors)
             pass
+        self.park3d_start()                          # after the list: greys unused pieces, readies the 3D tab
         say(f"{len(refs)} pieces." + ("" if adv else " Turn on 'Show every piece' for more."))
 
     def _panels(self, k):
@@ -380,6 +384,79 @@ class TextureApi(Bridge):
                 for o in [o for o in self._orig if o not in self._hist and o != key]:
                     del self._orig[o]                # keep memory small: only edited pieces + this one
             return self._piece(key)
+        return self._call(go)
+
+    # ---------- 3D view ----------
+    def _unused(self, data):
+        return [k for k, r in self._by_key.items() if park3d.tex_name(r["asset"]) not in data["textures"]]
+
+    def _p3d_ready(self, park, data):
+        self._emit("park3d", {"park": park, "state": "ready", "unused": self._unused(data)})
+
+    def park3d_start(self):
+        """Read the park's 3D data on its own thread (not the one-job slot: the Flat tab keeps working). Events
+        'park3d' building (done/total) -> ready (unused piece keys) or error. Cached in <home>/park3d."""
+        def go():
+            park = self._park
+            if self._mode != "stadium" or not park:
+                raise ModError("Pick a park first.")
+            if self._p3d and self._p3d[0] == park:
+                self._p3d_ready(park, self._p3d[1])
+                return True
+            if self._p3d_run == park:
+                return True
+            self._p3d_run, a = park, self._assets()
+
+            def say(done, total):
+                self._emit("park3d", {"park": park, "state": "building", "done": done, "total": total})
+
+            def work():
+                try:
+                    data = park3d.load(int(park[-2:]), a, os.path.join(self._home, "park3d"), say)
+                    self._p3d = (park, data)
+                    if self._park == park:           # the player may have moved on: drop a late result
+                        self._p3d_ready(park, data)
+                except Exception as e:  # noqa: BLE001  (shown in the 3D tab + errors.log)
+                    self._emit("park3d", {"park": park, "state": "error", "message": self._report(e)})
+                finally:
+                    if self._p3d_run == park:
+                        self._p3d_run = None
+            threading.Thread(target=work, daemon=True).start()
+            return True
+        return self._call(go)
+
+    def _data3d(self):
+        if not self._p3d or self._p3d[0] != self._park:
+            raise ModError("The park's 3D view is still being read - wait a moment.")
+        return self._p3d[1]
+
+    @staticmethod
+    def _b64(a):
+        return base64.b64encode(a.tobytes()).decode()
+
+    def park3d_outline(self):
+        """The grey park: {"pos": base64 float32 xyz, "tri": base64 uint32}."""
+        def go():
+            pos, tri = self._data3d()["outline"]
+            return {"pos": self._b64(pos), "tri": self._b64(tri)}
+        return self._call(go)
+
+    def piece3d(self, key):
+        """Every place the piece's picture is used: {"key", "unused", "places": [{"pos", "uv", "tri"} base64]}. UVs
+        point into the upright picture the page shows (the game stores it flipped / mirrored, see texturetool)."""
+        def go():
+            if key not in self._by_key:
+                raise ModError("That piece is not in this park.")
+            r = self._by_key[key]
+            out = []
+            for pos, uv, tri in park3d.places(self._data3d(), r["asset"]):
+                uv = uv.copy()
+                if T.stored_flipped(r):
+                    uv[:, 1] = 1 - uv[:, 1]
+                if T.stored_mirrored(r):
+                    uv[:, 0] = 1 - uv[:, 0]
+                out.append({"pos": self._b64(pos), "uv": self._b64(uv.astype("<f4")), "tri": self._b64(tri)})
+            return {"key": key, "unused": not out, "places": out}
         return self._call(go)
 
     # ---------- changes ----------

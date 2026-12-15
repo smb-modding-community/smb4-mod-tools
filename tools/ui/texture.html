@@ -138,6 +138,21 @@
   }
   .canvas-bar .piece-name { font-weight: 700; font-size: 14px; margin-right: 4px; }
   .canvas-bar .btn { height: 27px; padding: 0 9px; font-size: 12px; }
+  .view-tabs { display: inline-flex; gap: 2px; background: #0c1938; padding: 2px; border-radius: 7px; border: 1px solid var(--line); margin-right: 4px; }
+  .view-tabs .btn { height: 23px; border: none; background: transparent; }
+  .view-tabs .btn.active { background: var(--cyan2); color: #fff; }
+  .stage3d { position: absolute; inset: 0; }
+  .stage3d .msg3d {
+    position: absolute; left: 50%; top: 16px; transform: translateX(-50%); max-width: 80%; text-align: center;
+    padding: 8px 14px; border-radius: 8px; background: rgba(9, 18, 40, .85); border: 1px solid var(--line2);
+    font-size: 12.5px; line-height: 1.45; pointer-events: none;
+  }
+  #hint3d { flex-wrap: nowrap; white-space: nowrap; }
+  #hint3d > span { flex: none; }
+  #hint3d #places3d, #hint3d .muted { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #hint3d .muted { text-align: right; }
+  .piece-row.unused { opacity: .55; }
+  .piece-row.unused .piece-sub { font-style: italic; }
   .zoom-pct { font-size: 11.5px; color: var(--muted); min-width: 38px; text-align: center; }
   .sel-pill {
     margin-left: auto; padding: 3px 10px; border-radius: 6px; font-size: 12px; font-weight: 600;
@@ -344,6 +359,10 @@
 
     <div class="canvas-bar hidden" id="canvasBar">
       <span class="piece-name" id="canvasTitle"></span>
+      <span class="view-tabs hidden" id="viewTabs" role="tablist" aria-label="View">
+        <button class="btn active" id="viewFlat" role="tab">Flat</button>
+        <button class="btn" id="view3d" role="tab">3D</button>
+      </span>
       <button class="btn" id="zoomFit">Fit</button>
       <button class="btn" id="zoom100">100%</button>
       <button class="btn" id="zoomIn">+</button>
@@ -387,11 +406,23 @@
         <div class="panel-overlay hidden" id="panelOverlay"></div>
         <div class="custom-box hidden" id="customBox"></div>
       </div>
+      <div class="stage3d hidden" id="stage3d">
+        <div class="msg3d hidden" id="msg3d"></div>
+      </div>
     </div>
 
     <div class="canvas-hint hidden" id="canvasHint">
       <span id="canvasHintText"></span>
       <span class="muted">Ctrl + scroll to zoom</span>
+    </div>
+    <div class="canvas-hint hidden" id="hint3d">
+      <span id="places3d"></span>
+      <span>
+        <button class="btn" id="prev3d">◀ Prev</button>
+        <button class="btn" id="next3d">Next ▶</button>
+        <button class="btn" id="reset3d">Reset view</button>
+      </span>
+      <span class="muted" title="Drag to turn, right-drag (or Shift-drag) to move, scroll to zoom">Drag: turn · Right-drag: move · Scroll: zoom</span>
     </div>
   </section>
 
@@ -500,6 +531,8 @@
 <script>if (location.search.indexOf("?mock") === 0) { var s = document.createElement("script"); s.src = "mock_texture.js"; document.head.appendChild(s); }</script>
 <script src="icons.js"></script>
 <script src="ui.js"></script>
+<script src="three.min.js"></script>
+<script src="view3d.js"></script>
 <script src="texture.js"></script>
 </body>
 </html>

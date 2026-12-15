@@ -52,6 +52,13 @@
   let searchQuery = "";
   let infoTimer = null;
   let dragState = null;
+  let view = "flat";              // "flat" | "3d" (stadium pieces)
+  let p3d = null;                 // last 'park3d' event: {park, state, done, total, message, unused: Set}
+  let outline3d = null;           // park whose grey outline the 3D view holds
+  let shown3d = null;             // "park|key" of the piece the 3D view holds
+  let token3d = 0;                // newest sync3d call (older answers are dropped)
+  let mounted3d = false;
+  const UNUSED_3D = "This picture isn't used anywhere in this park, so changing it probably won't show in the game.";
 
   const T = () => (S && S.title) || "SMB4 Texture Tool";
   async function call(promise) { return ui.result(promise, T()); }
@@ -261,9 +268,10 @@
         }
 
         const isSel = currentPiece && currentPiece.key === p.key;
+        const unused = isUnused(p.key);
         const row = el("button", {
           type: "button",
-          cls: "piece-row" + (isSel ? " sel" : "") + (p.editable ? "" : " disabled"),
+          cls: "piece-row" + (isSel ? " sel" : "") + (p.editable ? "" : " disabled") + (unused ? " unused" : ""),
           title: p.editable ? p.label : p.label + " (not editable yet)",
           onclick: () => {
             if (!p.editable) {
@@ -276,7 +284,8 @@
           thumbBox,
           el("div", { cls: "piece-meta" },
             el("div", { cls: "piece-title", text: p.label }),
-            el("div", { cls: "piece-sub", text: p.editable ? (p.width + " × " + p.height) : "Not editable yet" })),
+            el("div", { cls: "piece-sub", text: p.editable ? (p.width + " × " + p.height) + (unused ? " · Not used here" : "")
+              : "Not editable yet" })),
           p.modified ? el("span", { cls: "badge-mod", text: "Modified" }) : null
         );
         box.appendChild(row);
@@ -373,6 +382,20 @@
     $("texFrame").classList.toggle("hidden", !hasPiece);
     $("canvasHint").classList.toggle("hidden", !hasPiece);
     $("stageEmpty").classList.toggle("hidden", hasPiece);
+    const is3d = hasPiece && S.mode === "stadium" && view === "3d";
+    $("viewTabs").classList.toggle("hidden", !hasPiece || S.mode !== "stadium");
+    $("viewFlat").classList.toggle("active", !is3d);
+    $("view3d").classList.toggle("active", is3d);
+    $("stage3d").classList.toggle("hidden", !is3d);
+    $("hint3d").classList.toggle("hidden", !is3d);
+    for (const id of ["zoomFit", "zoom100", "zoomIn", "zoomOut", "zoomPct", "selectionPill"]) $(id).style.display = is3d ? "none" : "";
+    if (is3d) {
+      $("texFrame").classList.add("hidden");
+      $("canvasHint").classList.add("hidden");
+      $("canvasStage").style.overflow = "hidden";
+    } else {
+      $("canvasStage").style.overflow = "";
+    }
 
     if (!hasPiece) {
       const showStart = !S || S.mode === null;
@@ -426,7 +449,76 @@
         : "Paint red, green, or blue zones in your photo editor.";
     }
 
+    if (is3d) {
+      $("canvasTitle").textContent = currentPiece.label;
+      sync3d();
+      return;
+    }
     applyZoom();
+  }
+
+  // ---------- 3D view ----------
+  function isUnused(key) {
+    return !!(p3d && p3d.state === "ready" && S && p3d.park === S.park && p3d.unused.has(key));
+  }
+
+  function msg3d(text) {
+    $("msg3d").textContent = text || "";
+    $("msg3d").classList.toggle("hidden", !text);
+  }
+
+  async function buffers(obj, kinds) {
+    const out = {};
+    for (const [name, Kind] of Object.entries(kinds)) {
+      const r = await fetch("data:application/octet-stream;base64," + obj[name]);
+      out[name] = new Kind(await r.arrayBuffer());
+    }
+    return out;
+  }
+
+  async function sync3d() {
+    if (!currentPiece || !S || S.mode !== "stadium" || view !== "3d") return;
+    if (!mounted3d) { View3D.mount($("stage3d")); View3D.onPlace(placeText); mounted3d = true; }
+    View3D.resize();
+    const park = S.park, key = currentPiece.key, my = ++token3d;
+    if (!p3d || p3d.park !== park) {
+      msg3d("Reading the park in 3D...");
+      await call(pywebview.api.park3d_start());
+      return;                                          // the 'park3d' events call sync3d again
+    }
+    if (p3d.state === "error") { msg3d("The 3D view could not be made: " + p3d.message); return; }
+    if (p3d.state !== "ready") {
+      msg3d("Reading the park in 3D (the first time takes some seconds)... " +
+        (p3d.total ? Math.round(100 * p3d.done / p3d.total) + "%" : ""));
+      return;
+    }
+    if (outline3d !== park) {
+      const o = await call(pywebview.api.park3d_outline());
+      if (!o || my !== token3d) return;
+      const b = await buffers(o, { pos: Float32Array, tri: Uint32Array });
+      if (my !== token3d) return;
+      View3D.setOutline(b.pos, b.tri);
+      outline3d = park;
+    }
+    if (shown3d !== park + "|" + key) {
+      const pc = await call(pywebview.api.piece3d(key));
+      if (!pc || my !== token3d) return;
+      const list = [];
+      for (const pl of pc.places) list.push(await buffers(pl, { pos: Float32Array, uv: Float32Array, tri: Uint32Array }));
+      if (my !== token3d) return;
+      shown3d = park + "|" + key;
+      if (pc.unused) { View3D.clearPiece(); msg3d(UNUSED_3D); return; }
+      msg3d("");
+      View3D.setPiece(list, currentPiece.image);
+      return;
+    }
+    View3D.setImage(currentPiece.image);              // live: the picture changed, the shapes did not
+  }
+
+  function placeText(i, n) {
+    $("places3d").textContent = !n ? "" : i >= 0 ? "Place " + (i + 1) + " of " + n
+      : (n === 1 ? "1 place uses this picture" : n + " places use this picture");
+    $("prev3d").disabled = $("next3d").disabled = n < 2;
   }
 
   function renderPanels() {
@@ -1150,6 +1242,14 @@
     }
   });
 
+  ui.on("park3d", (data) => {
+    if (!data || !S || data.park !== S.park) return;
+    p3d = { park: data.park, state: data.state, done: data.done, total: data.total, message: data.message,
+      unused: new Set(data.unused || []) };
+    if (data.state === "ready") renderLeft();
+    sync3d();
+  });
+
   ui.on("thumb", (data) => {
     if (!data || !data.key) return;
     thumbs[data.key] = data.url;
@@ -1289,6 +1389,11 @@
     });
 
     $("zoomFit").addEventListener("click", () => { zoomMode = "fit"; applyZoom(); });
+    $("viewFlat").addEventListener("click", () => { view = "flat"; renderCenter(); });
+    $("view3d").addEventListener("click", () => { view = "3d"; renderCenter(); });
+    $("prev3d").addEventListener("click", () => View3D.prev());
+    $("next3d").addEventListener("click", () => View3D.next());
+    $("reset3d").addEventListener("click", () => View3D.reset());
     $("zoom100").addEventListener("click", () => { zoomMode = "manual"; zoom = 1; applyZoom(); });
     $("zoomIn").addEventListener("click", () => { zoomMode = "manual"; zoom = Math.min(8, zoom * 1.25); applyZoom(); });
     $("zoomOut").addEventListener("click", () => { zoomMode = "manual"; zoom = Math.max(0.1, zoom / 1.25); applyZoom(); });

@@ -35,4 +35,6 @@ in game by JustAShooterGame.
   and contains Python, NumPy and Pillow (each under its own permissive licence).
 - `SMB4ModManager.exe` 2.0+ draws its window with **pywebview** (BSD-3-Clause, https://github.com/r0x0r/pywebview)
   and **pythonnet** (MIT, https://github.com/pythonnet/pythonnet) inside Microsoft Edge WebView2 (part of Windows,
-  not bundled). Its page, icons and wordmark (`tools/ui/`) are our own.
+  not bundled). Its page, icons and wordmark (`tools/ui/`) are our own, except `tools/ui/three.min.js`: **three.js**
+  0.159.0 (MIT, https://threejs.org, unmodified; licence in `tools/ui/three.LICENSE.txt`), which draws the Texture
+  Tool's 3D view. The 3D shapes are read from your own game install when you use the tool; none ship with it.

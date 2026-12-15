@@ -330,6 +330,43 @@
     },
   ];
 
+  const MOCK3D = {
+    b64(arr) {
+      const u = new Uint8Array(arr.buffer);
+      let s = "";
+      for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192));
+      return btoa(s);
+    },
+    pack(m, withUv) {
+      const o = { pos: this.b64(new Float32Array(m.pos)), tri: this.b64(new Uint32Array(m.tri)) };
+      if (withUv) o.uv = this.b64(new Float32Array(m.uv));
+      return o;
+    },
+    join(list) {
+      const out = { pos: [], uv: [], tri: [] };
+      for (const m of list) {
+        const base = out.pos.length / 3;
+        out.pos.push(...m.pos); out.uv.push(...m.uv); out.tri.push(...m.tri.map((i) => i + base));
+      }
+      return out;
+    },
+    quad(a, b, c, d) {      // corners as [x, y, z]; uv 0..1
+      return { pos: [...a, ...b, ...c, ...d], uv: [0, 1, 1, 1, 1, 0, 0, 0], tri: [0, 1, 2, 0, 2, 3] };
+    },
+    ground() { return this.quad([-20, 0, 20], [130, 0, 20], [130, 0, -130], [-20, 0, -130]); },
+    arc(r, h, y0) {         // fair territory: from +x (1B line) round to -z (3B line); repeats the picture 4 times
+      const out = { pos: [], uv: [], tri: [] }, n = 24, b = y0 || 0;
+      for (let i = 0; i <= n; i++) {
+        const a = (Math.PI / 2) * i / n, x = r * Math.cos(a), z = -r * Math.sin(a);
+        out.pos.push(x, b, z, x, b + h, z);
+        out.uv.push(4 * i / n, 1, 4 * i / n, 0);
+        if (i < n) out.tri.push(2 * i, 2 * i + 2, 2 * i + 3, 2 * i, 2 * i + 3, 2 * i + 1);
+      }
+      return out;
+    },
+    board(x, z) { return this.quad([x - 4, 0, z], [x + 4, 0, z], [x + 4, 2, z], [x - 4, 2, z]); },
+  };
+
   const api = {
     state: () => ok(publicState()),
 
@@ -451,8 +488,29 @@
         emit("log", rows.length + " pieces.");
         state.busy = false;
         emit("done", "Read the park");
+        api.park3d_start();
       }, 120);
       return ok(true);
+    },
+
+    // 3D view: a made-up park (ground, a curved outfield wall, two ad boards), never game geometry.
+    park3d_start: () => {
+      const park = state.park;
+      emit("park3d", { park, state: "building", done: 1, total: 2 });
+      setTimeout(() => emit("park3d", { park, state: "ready", unused: ["Stadium05|Detroit_Seats01_ALB.png"] }), 300);
+      return ok(true);
+    },
+    park3d_outline: () => {
+      const g = MOCK3D.ground(), w = MOCK3D.arc(105, 6), s = MOCK3D.arc(125, 14, 20);
+      return ok(MOCK3D.pack(MOCK3D.join([g, w, s])));
+    },
+    piece3d: (key) => {
+      const shapes = {
+        "Stadium05|Detroit_FieldWall01_ALB.png": [MOCK3D.arc(105, 3)],
+        "Stadium05|Detroit_AdBoards01_ALB.png": [MOCK3D.board(-20, -60), MOCK3D.board(60, 20)],
+      }[key];
+      if (!shapes) return ok({ key, unused: true, places: [] });
+      return ok({ key, unused: false, places: shapes.map((s) => MOCK3D.pack(s, true)) });
     },
 
     select_piece: (key) => {
