@@ -3,7 +3,13 @@
 From 2.2.0 on, each release is one program: `SMB4ModManager.exe` (Mod Manager, Texture Tool and Logo Tool in one)
 plus `SHA256SUMS.txt`. (2.1.0 was `SMB4ModTools-<version>.zip` with three programs.)
 
-## 2.3.0 (2026-12-14, Latest): see your picture in 3D
+## 2.3.1 (2026-12-14): side walls fixed in 3D
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **3D view:** some pieces showed as tall, thin sheets in the 3D view (for example Motor Yard's low wall along the
+  foul lines). They are now where they are in the game. Parks you opened in 3D before are read again by themselves.
+
+## 2.3.0 (2026-12-14): see your picture in 3D
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 
 - **3D view in the Texture Tool:** for a stadium piece, click **3D** above the picture to see your picture at every

@@ -141,7 +141,7 @@ class Visual:
         """PMeshInstance -> (R 3x3, t): world = R @ local + t. Packed PMatrix4x3 order proven in game (fence 2026-11-25)."""
         w = self._one("PMeshInstance", inst, "PWorldMatrix", self.member_id("PMeshInstance", "m_localToWorldMatrix"))
         f = struct.unpack_from("<12f", self.b, self.obj("PWorldMatrix", w["target"]))
-        R = np.array([[f[3], f[0], f[11]], [f[7], f[1], f[5]], [f[4], f[2], f[6]]], np.float64)
+        R = np.array([[f[3], f[0], f[4]], [f[7], f[1], f[5]], [f[11], f[2], f[6]]], np.float64)
         return R, np.array(f[8:11], np.float64)
 
     def bounds(self, inst):
@@ -837,7 +837,7 @@ def level_instances(data, name):
         if len(w) != 1 or len(bb) != 1:
             raise ValueError(f"level instance {k}: {len(w)} matrices, {len(bb)} bounds")
         f = struct.unpack_from("<12f", b, wm.objects + 48 * w[0]["target"])
-        R = np.array([[f[3], f[0], f[11]], [f[7], f[1], f[5]], [f[4], f[2], f[6]]], np.float64)
+        R = np.array([[f[3], f[0], f[4]], [f[7], f[1], f[5]], [f[11], f[2], f[6]]], np.float64)
         bo = bd.objects + bsz * bb[0]["target"]
         out.append((k, bo, R, np.array(f[8:11], np.float64),
                     (np.array(struct.unpack_from("<3f", b, bo)), np.array(struct.unpack_from("<3f", b, bo + 13)))))
@@ -1027,9 +1027,9 @@ def cut_mesh(data, name, region, segments=None):
 def _pack_matrix(buf, off, R, t):
     """Write (R, t) into a packed PWorldMatrix at `off` (inverse of Visual.matrix / level_instances)."""
     f = [0.0] * 12
-    f[3], f[0], f[11] = R[0]
+    f[3], f[0], f[4] = R[0]
     f[7], f[1], f[5] = R[1]
-    f[4], f[2], f[6] = R[2]
+    f[11], f[2], f[6] = R[2]
     f[8:11] = t
     struct.pack_into("<12f", buf, off, *map(float, f))
 

@@ -392,7 +392,10 @@ def load_visual(b):
 
 
 def _mat(f):
-    """PMatrix4x3 packed order -> (R 3x3, t); convention (0,1) proven on Motor Yard (2026-11-25)."""
+    """PMatrix4x3 packed order -> (R 3x3, t); convention (0,1) proven on Motor Yard (2026-11-25).
+    shortcut: the OLD slot order (f11/f4 swapped, see stadiumvis.Visual.matrix): right for walls turned about the
+    vertical axis only. Kept so the in-game-proven fence edits stay byte-identical (the correct order would also pull
+    Motor Yard's foul-side wall 'WallLow' into the fence band); switch with an in-game check of the fence mods."""
     R = np.array([[f[3], f[0], f[11]], [f[7], f[1], f[5]], [f[4], f[2], f[6]]], np.float64)
     return R, np.array(f[8:11], np.float64)
 

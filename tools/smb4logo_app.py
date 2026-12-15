@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(site.getusersitepackages())
 from smb4logo_api import TITLE, LogoApi  # noqa: E402
 
-VERSION = "2.3.0"   # same as smb4logo_api.VERSION (test); build_exe.ps1 reads it here
+VERSION = "2.3.1"   # same as smb4logo_api.VERSION (test); build_exe.ps1 reads it here
 
 
 def open_window(argv=()):

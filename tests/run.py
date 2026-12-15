@@ -4523,6 +4523,33 @@ def logoapi_flow():
         shutil.rmtree(tmp, ignore_errors=True)
 
 @test
+def world_matrix_packing():
+    # PWorldMatrix rotation slots (2026-12-14): R = [[f3, f0, f4], [f7, f1, f5], [f11, f2, f6]], translation f8-f10.
+    # The older order had f4 and f11 swapped: fine for turns about the vertical axis, but a tilted placement came out
+    # squashed (Motor Yard's foul-side wall 'WallLow': determinant 0, a 125 m tall sheet). With this order 99.4% of the
+    # 18,396 level placements over all 24 parks are clean rotations (the rest: float rounding on 0.1-scale props).
+    # smb4.stadium (fence edits) keeps the old order on purpose: see its _mat.
+    import math
+    from smb4 import stadiumvis   # adds the user site (numpy) first
+    import numpy as np
+    unpack = lambda f: (np.array([[f[3], f[0], f[4]], [f[7], f[1], f[5]], [f[11], f[2], f[6]]]), np.array(f[8:11]))
+    src = open(os.path.join(ROOT, 'tools', 'smb4', 'stadiumvis.py'), encoding='utf-8').read()
+    assert src.count('[[f[3], f[0], f[4]], [f[7], f[1], f[5]], [f[11], f[2], f[6]]]') == 2, 'stadiumvis readers'
+    assert '[[v[3], v[0], v[4]], [v[7], v[1], v[5]], [v[11], v[2], v[6]]]' in \
+        open(os.path.join(ROOT, 'tools', 'smb4', 'parkexport.py'), encoding='utf-8').read(), 'parkexport reader'
+    wall_low = (0, 0, -1, -0, -1, -0, -0, 1, -7.354, 41.147, -2.8, 0)     # Motor Yard WallLow, as stored
+    R, t = unpack(wall_low)
+    assert np.allclose(R.T @ R, np.eye(3)) and abs(np.linalg.det(R) - 1) < 1e-6, R
+    assert np.allclose(R @ [0, -3.4, 0], [0, 0, 3.4])        # local -y (wall height) points up in the world
+    a, b = math.radians(30), math.radians(10)                  # a turn plus a tilt round-trips through the writer
+    Rz = np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1]])
+    Rx = np.array([[1, 0, 0], [0, math.cos(b), -math.sin(b)], [0, math.sin(b), math.cos(b)]])
+    buf = bytearray(48)
+    stadiumvis._pack_matrix(buf, 0, Rz @ Rx * 2.0, (1, 2, 3))
+    R2, t2 = unpack(struct.unpack('<12f', buf))
+    assert np.allclose(R2, Rz @ Rx * 2.0, atol=1e-6) and np.allclose(t2, (1, 2, 3))
+
+@test
 def park3d_fake():
     # Texture Tool 3D view data (smb4.park3d) on fake geometry: places per picture, unused pictures, cache round trip,
     # outline simplification. The real walk reads the install (checked by hand on Motor Yard).

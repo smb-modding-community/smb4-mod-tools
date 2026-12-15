@@ -110,6 +110,6 @@ remapped), `insert_list` (a whole new list, e.g. a material's PParameterBuffer) 
   (2 float3, 7 float2, 3 float4, 5 ubyte4, 19 ubyte4 bone ids), byte 6 = stream set.
 - PMeshSegment (49 B): byte 8 skin bones, byte 17 vertex-block count (+1 in stadium files), index block maxIdx @26,
   count @30, offset @41, size @45 (u16).
-- PMatrix4x3 (stadium instances): float order `f3=r00 f1=r11 f6=r22 f5=r12 f2=r21 {f0,f7}={r01,r10} {f4,f11}={r02,r20}`,
+- PMatrix4x3 (stadium instances): float order `f3=r00 f1=r11 f6=r22 f5=r12 f2=r21 f0=r01 f7=r10 f4=r02 f11=r20` (🔬 2026-12-14: 99.4% of 18,396 level placements orthogonal; see stadium_visual.md),
   translation f8-f10. PMeshInstanceBounds are local bounds.
 - PPhysicsMeshBullet (20 B): u32 indexCount, u32 indexBytes, u8 fmt, u32 vertexCount, u32 vertexBytes, u8×3.

@@ -77,7 +77,11 @@ Generic cluster layout: [cluster.md](cluster.md). Facts below are from Motor Yar
   m_buffers @36, **m_offsetInIndexBuffer @41**, **m_dataSize @45** (= 2 × count).
 - **PMeshInstance** (45 B): m_flags @17, m_atlasUVOffsets @21 (Vector4), m_enlightenLightmapId @37,
   m_enlightenSystemId @41. **PMeshInstanceBounds** (26 B): m_min @0, m_size @13 (3 floats each, LOCAL mesh space).
-- **PWorldMatrix**: world = R·local + t with R = [[f3,f0,f11],[f7,f1,f5],[f4,f2,f6]], t = f8..f10 (✅ fence 2026-11-25).
+- **PWorldMatrix**: world = R·local + t with R = [[f3,f0,f4],[f7,f1,f5],[f11,f2,f6]], t = f8..f10. (✅ fence 2026-11-25 for
+  turns about the vertical axis; 🔬 2026-12-14 the f4/f11 slots: the older order [[f3,f0,f11],[f7,f1,f5],[f4,f2,f6]]
+  squashed tilted placements, e.g. Motor Yard's foul-side wall WallLow (det 0); with this order 99.4% of all 18,396
+  level placements over the 24 parks are clean rotations, the rest float rounding. Seen right in the Texture Tool 3D
+  view. `smb4/stadium.py` (fence edits) still uses the old order on purpose until the fence mods are re-checked in game.)
 - Header 0x48 m_indexBufferSize, 0x4C m_vertexBufferSize, 0x50 m_maxTextureBufferSize (not a region), 0x54
   m_totalTextureSize; file tail = fixup tables | IB | VB | textures. PTexture2D has no data offset (sequential).
 

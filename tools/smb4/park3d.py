@@ -16,7 +16,7 @@ from . import parkexport as P  # adds the user site-packages (numpy) first
 
 import numpy as np  # noqa: E402
 
-FORMAT = 1                       # bump when the cache layout changes
+FORMAT = 2                       # bump when the cache layout or its contents change (2: tilted placements fixed)
 GRID = 0.6                       # outline simplification: vertices snapped to this grid (metres)
 
 

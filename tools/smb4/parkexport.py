@@ -120,7 +120,7 @@ class Materials:
         l = self.d.lists[self.wm]
         sz = len(l.objects) // l.count
         v = struct.unpack_from("<12f", l.objects, sz * f["target"])
-        R = np.array([[v[3], v[0], v[11]], [v[7], v[1], v[5]], [v[4], v[2], v[6]]], np.float64)
+        R = np.array([[v[3], v[0], v[4]], [v[7], v[1], v[5]], [v[11], v[2], v[6]]], np.float64)
         return R, np.array(v[8:11], np.float64)
 
     def albedos(self, inst):
