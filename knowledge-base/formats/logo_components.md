@@ -53,3 +53,17 @@ Decoded 2026-11-26 (B3 offline). Code: `tools/smb4/logoagx.py`; smb4mm op `logo`
   2 = outline) has `t_team_logo_attributes` colorKey **74** (colour of the piece's 1st tinted layer) and **75** (2nd),
   optionType 1 = team colour index (0-4; 77-79 other presets ❓), optionType 3 = explicit ARGB. Untinted layers
   (outlines) take no colour. `logo_component` with `layers` keeps the tints, so a custom logo gets both colours.
+
+## Independent replacement and upload experiments ✅ / 🔬 (2026-11-28)
+
+*Contributed by AnthonyPFAVG (public branch `knowledge-base/runtime-research`, 2026-12-09); not yet checked by us.*
+
+An independent existing-component trial rendered original full-color artwork through the standard picker.
+The initial Creator Logos texture trial had no visible effect in the regular picker despite a checked
+package replacement. Existing Props, Shapes and Mascots provide more direct diagnostic targets.
+Live component examples included a three-entry Mascot and several one-entry pieces, with 512-square
+`BC7_SRGB` textures, mip levels 0–9. An early live object scan missed tagged short-name references.
+A corrected scan resolved existing textures, but native construction, resource upload, registration
+lifetime and picker refresh remain unverified. The presence of an `RGBA8_SRGB` descriptor is a format
+lead only. Use [the supported logo operation](../../mod-manager/mod_json_reference.md) for a replacement
+trial, then verify picker thumbnail, layer insertion and persistence in a disposable save.

@@ -12,8 +12,10 @@ description: Super Mega Baseball 4 modding with the SMB4 mod tools. Use for any 
 3. For a mod: `tutorials/first_mod.md` (the process) and `mod-manager/mod_json_reference.md` (every mod step).
 
 ## Rules
-- **Data mods only, offline only.** Never modify the game's exe, never touch its copy protection, licensing, DLC or
-  online services. Mods must be removed (`smb4mm restore`) before online or ranked play.
+- **Data mods; gameplay offline only.** Never modify the game's exe, never touch its copy protection, licensing, DLC
+  or online services. Looks-only mods (textures, texture packs, logos, sounds, menu text; the mod manager's green
+  bar) are fine online. Gameplay mods (fences, physics, stadium shapes) and runtime add-ons must be removed
+  (`smb4mm restore`) before online or ranked play.
 - **Mods never contain game files.** A mod is `mod.json` + its own PNG/WAV; edit steps build from the player's own
   originals. Check with `python -I tools/smb4mm.py check <folder>` before sharing.
 - **Install only through the mod manager** (`tools/smb4mm.py` or the window app): it backs up the originals and

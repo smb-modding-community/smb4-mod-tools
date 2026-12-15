@@ -20,6 +20,8 @@ file sits next to the game's program: restore the originals before going online.
 
 ## 1. A stadium pack
 
+![The Texture Tool making a stadium pack: wall panels A1 to C2 on the outfield wall (sample pictures, not the game's)](img/texture_tool_stadium.png)
+
 1. Open **SMB4TextureTool.exe** and click **Stadium pack**.
 2. Pick the **Park**, then a **piece** on the left (outfield wall, ad boards, seats...). The picture shows where the
    panels of that piece go. The outfield and foul-side walls of every park have ready-made **panels** (one per ad
@@ -36,6 +38,8 @@ file sits next to the game's program: restore the originals before going online.
    **Texture packs...**). Start an Exhibition game at that park.
 
 ## 2. An equipment pack
+
+![The Texture Tool making an equipment pack: the chest protector's red, green and blue colour zones (sample pictures, not the game's)](img/texture_tool_equipment.png)
 
 1. Click **Equipment pack**. Pick a piece of gear on the left (catcher's gear, gloves, cleats, bat paint, stripe or
    grip, the ball).

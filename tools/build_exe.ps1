@@ -88,13 +88,16 @@ if ($App -eq 'mm') {
     } else {
         Write-Warning "ext\vgmstream\bin not found: the exe will need vgmstream next to it for sound edit steps"
     }    # 2.0 window: the page (tools\ui) + pywebview (and pythonnet, which it drives WebView2 through)
-    $extra += @('--add-data', "$root\tools\ui;ui", '--hidden-import', 'smb4mm_api', '--collect-all', 'webview',
-                '--collect-all', 'clr_loader', '--hidden-import', 'clr')
 }
+# 2.0/2.1 windows (all three apps): the page (tools\ui) + pywebview (and pythonnet, which it drives WebView2 through)
+$extra += @('--add-data', "$root\tools\ui;ui", '--hidden-import', 'smb4mm_api', '--hidden-import', 'smb4mm_gui',
+            '--collect-all', 'webview', '--collect-all', 'clr_loader', '--hidden-import', 'clr')
 if ($App -eq 'texture') {
-    $extra += @('--add-data', "$root\tools\smb4\texmaps;smb4/texmaps", '--hidden-import', 'smb4logo_app',
-                '--hidden-import', 'smb4assets', '--hidden-import', 'smb4texture_view',
-                '--hidden-import', 'smb4texture_gear_ui')
+    $extra += @('--add-data', "$root\tools\smb4\texmaps;smb4/texmaps", '--hidden-import', 'smb4texture_api',
+                '--hidden-import', 'smb4assets')
+}
+if ($App -eq 'logo') {
+    $extra += @('--hidden-import', 'smb4logo_api', '--hidden-import', 'smb4texture_api')
 }
 
 python -m PyInstaller --noconfirm --clean --onefile --windowed --name $exe `

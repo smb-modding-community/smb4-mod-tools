@@ -1,5 +1,37 @@
 # Stadium visual clusters (`StadiumNN.DAE`) and levels (`StadiumNNx.plv`)
 
+See [lighting and sky packages](stadium_lighting.md) for variant pairing and graphics experiments.
+
+## Motor Yard wall experiments ✅ / 🔬 (2026-11-28 to 2026-12-04)
+
+*Contributed by AnthonyPFAVG (public branch `knowledge-base/runtime-research`, 2026-12-09); not yet checked by us.*
+
+- ✅ A cutout overlay placed against the field-facing brick used thresholded artwork geometry in the
+  existing `WallAd` draw. Brick remained visible through its holes and foreground objects occluded it.
+  A larger gap worsened intermittent disappearance. Opposite winding improved visibility, but the
+  overlay could still vanish during tracking pans while brick and the original board stayed visible.
+  Trials that changed auxiliary UVs, retained the stock first index or reduced the gap did not resolve it.
+  The `Billboard_02` alternate path did not show the overlay, and rebinding the brick to the ad atlas
+  with remapped UVs gave a distorted wall. The original disappearance remains unresolved. Capture the
+  affected frame and compare primitive and pixel history before inferring a culling or depth cause.
+- ✅ Added extruded lettering rendered through the stock outfield-wall draw with original physics.
+  Check both position streams and bounds in the base and all three level variants. A live comparison
+  confirmed that moving baked UV samples inward removed a dark strip on a stretched backing.
+  🔬 For the adjacent brick front, clipping stock triangles and applying barycentric lightmap and
+  Enlighten coordinates at the same world positions preserved 180 sampled UV values. A live shadow
+  comparison for this latter test remains open.
+- 🔬 Motor Yard has two adjacent Bullet clusters with matching 70-mesh layouts in the sampled bundle.
+  Mesh 22 holds the scoreboard collision arrays, with 878 float3 vertices and 4,737 u16 indices before
+  modification. When growing arrays, update the index and position fixup runs in **both** clusters
+  and verify every array's offset, span and alignment. ✅ An early build with stale array offsets hung
+  at park loading. The visual-only control loaded. Regenerating both fixup runs passed offline range
+  checks. The tests do not establish the ruling for ball contact with the new letters.
+- 🔬 For replay alignment, Motor Yard's `P_Homerun` mesh 5 has 28 triangles. Its lower edge rises
+  from about 2.68 m in left/center to 8.93 m in right-center, and reaches about 6.64 m toward the
+  right-field foul pole. Padded-wall meshes 13, 14 and 16 are around 3.2 m. Stadium15 is Parque
+  Jardineros, with a low center-field `P_Homerun` section of about 0.96 m. Plot fence and ruling
+  surfaces separately in the [flight world coordinates](../gameplay_telemetry.md).
+
 Library: `tools/smb4/stadiumvis.py` (`Visual`, `replace_mesh`, `level_instances`, `grow_level_bounds`); smb4mm ops
 `mesh` / `mesh_bounds` ([../../mod-manager/mod_json_reference.md](../../mod-manager/mod_json_reference.md)). Older heuristic code:
 `lab/stadium/fence/vis.py`, `tools/smb4/stadium.py` (pairs blocks by vertex count; fine for the fence edit).

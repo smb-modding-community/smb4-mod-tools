@@ -1,6 +1,7 @@
 # Contributing
 
-Thanks for helping. This project makes **offline** mods for Super Mega Baseball 4 from each player's own install.
+Thanks for helping. This project makes mods and mod-making tools (mod manager, Texture Tool, Logo Tool) for Super Mega
+Baseball 4 from each player's own install. **Looks-only mods** (textures, texture packs, logos, sounds, menu text) are fine online; **gameplay mods** (fences, physics, stadium shapes) and runtime add-ons are **offline only**.
 Three rules keep it safe to share, and every contribution has to follow them:
 
 1. **No game files, and nothing extracted from them.** No archives, textures, sounds, models or saves from the
@@ -13,7 +14,7 @@ Three rules keep it safe to share, and every contribution has to follow them:
 ## Adding a mod to the released list
 
 1. Make the mod (see [tutorials/first_mod.md](tutorials/first_mod.md)) and test it in game: install with the mod
-   manager, play a game offline, then **Restore** and check the game is back to normal.
+   manager, play a game (offline for a gameplay mod), then **Restore** and check the game is back to normal.
 2. Put the mod folder at `mods/community/<id>/` (`<id>` = the `id` in its `mod.json`: lowercase, dashes). Only
    `mod.json` and your own PNG/WAV/OBJ/JSON files, plus an optional `README.md`. Give it a version (`1.0.0`).
 3. Add an entry to [`mods/catalog.json`](mods/catalog.json), copying an existing one:

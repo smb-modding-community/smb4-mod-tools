@@ -519,7 +519,8 @@ def modmgr_reports_extras_next_to_exe():
         mm = Manager(home=os.path.join(tmp, 'home'), assets=a, check_running=False, on_log=lambda s: None)
         assert mm.extras() == []
         open(os.path.join(g, 'version.dll'), 'wb').close(); os.makedirs(os.path.join(g, 'smb4addon'))
-        assert mm.extras() == ['smb4addon', 'version.dll']
+        open(os.path.join(g, '.other-tool.lock'), 'wb').close(); os.makedirs(os.path.join(g, 'other-backup'))
+        assert mm.extras() == ['version.dll']   # only code the game can load counts; lock files/folders don't
         if smb4paths.GAME:   # the real game folder right now
             real = Manager(home=os.path.join(tmp, 'home2'), check_running=False, on_log=lambda s: None).extras()
             print(f'    real game folder extras: {real or "none"}')
@@ -3502,7 +3503,15 @@ def texturetool_save_opened_pack():
 @test
 def texture_app_open_arg():
     # T22: `SMB4TextureTool --open <zip>` opens a pack straight away; --selftest stays as it was.
-    import smb4texture_app as A
+    import smb4texture_app as A, smb4texture_api as TA, smb4logo_app as L, smb4logo_api as LA
+    assert A.VERSION == TA.VERSION and L.VERSION == LA.VERSION, '2.1 windows: version in the app = the API\'s'
+    api = TA.TextureApi(home=os.path.join(ROOT, 'build', 'nohome'), game=None)
+    api._open_at_start = 'x.zip'
+    assert api.start_pack() == {'ok': 'x.zip'} and api.start_pack() == {'ok': None}, 'opened once'
+    assert api.close_request() == {'ok': 'close'}
+    for m in (A, L):
+        src = open(m.__file__, encoding='utf-8').read()
+        assert 'start_window(api' in src and 'webview2_ok' in src
     assert A.parse_args(['--open', 'x.zip']) == {'open': 'x.zip'}
     assert A.parse_args(['--selftest', 'f.txt']) == {'selftest': 'f.txt'}
     assert A.parse_args([]) == {} and A.parse_args(['--open']) == {}
@@ -3530,7 +3539,7 @@ def pack_open_review_fixes():
             assert 'same pack id' in str(e) and 'A.zip' in str(e), str(e)
         assert T.refresh_if_on('q', b, home=home) is False
         import tkinter as tk
-        import smb4texture_app as A
+        import smb4texture_app_tk as A
         shown = []
         old = (A.messagebox.showinfo, A.messagebox.showerror, A.os.startfile, A.T.save_pack, A.T.refresh_if_on)
         A.messagebox.showinfo = lambda *x, **k: shown.append(('info', x[1]))
@@ -3590,7 +3599,7 @@ def errorlog_reports_button_errors():
         assert os.path.getsize(log) < errorlog.MAX_BYTES, 'log is kept small'
         assert 'second' in open(log, encoding='utf-8').read()
         assert errorlog.default_path().endswith(os.path.join('SMB4 Mod Manager', 'errors.log')), errorlog.default_path()
-        for mod in ('smb4texture_app', 'smb4logo_app'):        # every Tk tool's main() installs it
+        for mod in ('smb4texture_app_tk', 'smb4logo_app_tk'):   # every Tk tool's main() installs it
             src = open(os.path.join(ROOT, 'tools', mod + '.py'), encoding='utf-8').read()
             assert 'errorlog.install(root' in src.split('\ndef main(')[1], mod
     finally:
@@ -3757,6 +3766,8 @@ def modmgr_texture_pack_selection():
             assert 'not in the pack folder' in str(e)
         mm2 = mk()
         assert mm2.active_profile() == 'Online' and mm2.texture_packs() == ['a', 'c'] and mm2.is_texture_pack_id('b')
+        mm2.state['profiles']['Default'].remove('b'); mm2.remove('b')   # V6: removing a pack drops its record too
+        assert not mm2.is_texture_pack_id('b') and not mk().is_texture_pack_id('b')
     finally:
         if old is None:
             os.environ.pop('SMB4_TEXTURE_PACKS', None)
@@ -4192,12 +4203,13 @@ def mmgui_entry():
     import smb4mm_gui as G
     import smb4mm_api as A
     assert os.path.isfile(os.path.join(G.ui_dir(), 'mm.html')), G.ui_dir()
-    assert G.VERSION == A.VERSION == '2.0.0' and G.TITLE == A.TITLE
+    assert G.VERSION == A.VERSION and G.TITLE == A.TITLE
     src = open(os.path.join(ROOT, 'tools', 'smb4mm_gui.py'), encoding='utf-8').read()
     main = src.split('\ndef main(')[1]
-    assert main.index('--restore') < main.index('import webview'), 'restore works without the web view'
-    assert 'import webview' not in src.split('\ndef main(')[0], 'webview is imported only inside main()'
-    assert 'errorlog' in src and 'closing' in main and 'WebView2' in main
+    assert main.index('--restore') < main.index('webview2_ok'), 'restore works without the web view'
+    import re
+    assert not re.search(r'^(import|from) webview', src, re.M), 'webview is imported only inside functions'
+    assert 'errorlog' in src and 'make_closing(api)' in src and 'WebView2' in src
 
 @test
 def ui_page_static():
@@ -4296,6 +4308,249 @@ def ui_page_busy_from_state():
     body = body[:body.index('\n}\n')]
     assert 'setBusy(' in body and '.busy' in body, 'refresh() must call setBusy with the state\'s busy flag'
 
+def _texapi_wait(api, events, t=120):
+    import time
+    end = time.time() + t
+    while api._busy or getattr(api, '_saving', False):
+        assert time.time() < end, 'job did not finish'
+        time.sleep(0.05)
+    last = [e for e in events if e[0] in ('done', 'error', 'cancelled')][-1]
+    assert last[0] == 'done', last
+    return last
+
+@test
+def texapi_stadium_flow():
+    # 2.1 Texture Tool window (Task 1): park, piece, picture into a panel, undo, blank, save, save again, open the
+    # pack, save over it (version + 1), test pattern, photo editor round trip, unsaved-changes questions.
+    import json, shutil, tempfile, zipfile
+    from smb4 import texturetool as T, edits   # noqa: F401  (user site for PIL)
+    from smb4.modmgr import parse_index
+    from PIL import Image
+    import smb4texture_api as A
+    need_game()
+    tmp = tempfile.mkdtemp(prefix='texapi_')
+    old_env, old_editor = os.environ.get('SMB4_TEXTURE_PACKS'), T.open_in_editor
+    os.environ['SMB4_TEXTURE_PACKS'] = os.path.join(tmp, 'packs')
+    T.open_in_editor = lambda p: None
+    try:
+        fake = os.path.join(tmp, 'game', 'D3D12', 'assets'); os.makedirs(fake)
+        idx = 'Stadium05.mt.index'
+        for rel in [idx] + parse_index(open(os.path.join(smb4paths.ASSETS, idx), 'rb').read()):
+            shutil.copyfile(os.path.join(smb4paths.ASSETS, rel), os.path.join(fake, rel))
+        api = A.TextureApi(home=os.path.join(tmp, 'home'), game=os.path.join(tmp, 'game'))
+        ev = []
+        api._emit = lambda k, d=None: ev.append((k, d))
+        st = api.state()['ok']
+        assert st['game'] and st['mode'] is None and len(st['parks']) == 24 and st['changed'] == [], st
+        assert 'ok' in api.load_park('Stadium05')
+        _texapi_wait(api, ev)
+        pieces = [d for k, d in ev if k == 'pieces'][-1]['pieces']
+        assert any(k == 'thumb' and d['url'].startswith('data:image/png') for k, d in ev)
+        wall = [p for p in pieces if p['label'] == 'Outfield wall'][0]['key']
+        other = [p for p in pieces if p['editable'] and p['key'] != wall][0]['key']
+        pc = api.select_piece(wall)['ok']
+        assert pc['image'].startswith('data:image/png') and pc['panels'] and not pc['modified'], pc['panels']
+        box = [p for p in pc['panels'] if p['visible']][0]['box']
+        red = os.path.join(tmp, 'red.png'); Image.new('RGBA', (32, 32), (255, 0, 0, 255)).save(red)
+        assert 'error' in api.put_picture(wall, [0, 0, 0, 0], 'fit', red)
+        assert api.put_picture(wall, box, 'stretch', red)['ok']['modified']
+        cx, cy = box[0] + box[2] // 2, box[1] + box[3] // 2
+        assert api._image(wall).getpixel((cx, cy))[:3] == (255, 0, 0)
+        assert not api.undo_piece(wall)['ok']['modified']
+        assert 'error' in api.undo_piece(wall) and 'error' in api.reset_piece(wall)
+        api.put_picture(wall, box, 'stretch', red)
+        assert api.select_piece(other)['ok'] and api.blank_piece(other)['ok']['edited'] == 2
+        assert api.has_changes()['ok'] is True
+        assert api.load_park('Stadium00')['ok']['ask'] == 'drop'
+        assert api.set_mode('equipment')['ok']['ask'] == 'drop'
+        r = api.save_pack('Mine', 'me', add=False)
+        assert r == {'ok': True}, r
+        _texapi_wait(api, ev)
+        sv = [d for k, d in ev if k == 'saved'][-1]
+        assert os.path.isfile(sv['zip']) and sv['name'] == 'Mine' and not sv['added'], sv
+        assert api.has_changes()['ok'] is False
+        # the photo editor round trip: a save in the editor becomes an undoable change
+        work = api.edit_outside(wall)['ok']
+        assert os.path.isfile(work)
+        im = Image.open(work).convert('RGBA'); im.paste((0, 0, 255, 255), (0, 0, 8, 8)); im.save(work)
+        api._poll_editor()
+        up = [d for k, d in ev if k == 'piece_updated'][-1]
+        assert up['key'] == wall and api._image(wall).getpixel((2, 2))[:3] == (0, 0, 255), up['note']
+        assert api.has_changes()['ok'] is True
+        api.save_pack('Mine', 'me')
+        _texapi_wait(api, ev)
+        assert [d for k, d in ev if k == 'saved'][-1]['zip'] == sv['zip'], 'saving again keeps the same file'
+        lp = api.list_local_packs()['ok']
+        assert [p['name'] for p in lp['packs']] == ['Mine'], lp
+        # open it again and save over it: same id, version + 1
+        api2 = A.TextureApi(home=os.path.join(tmp, 'home'), game=os.path.join(tmp, 'game'))
+        ev2 = []
+        api2._emit = lambda k, d=None: ev2.append((k, d))
+        api2.open_pack(sv['zip'])
+        _texapi_wait(api2, ev2)
+        op = [d for k, d in ev2 if k == 'opened'][-1]
+        assert op['state']['name'] == 'Mine' and sorted(op['state']['changed']) == sorted([wall, other]), op['state']
+        assert api2.has_changes()['ok'] is False
+        api2.put_picture(wall, box, 'fit', red)
+        api2.save_pack('Mine', 'me')
+        _texapi_wait(api2, ev2)
+        with zipfile.ZipFile(sv['zip']) as z:
+            mj = json.loads(z.read([n for n in z.namelist() if n.endswith('mod.json')][0]))
+        assert mj['version'] == '1.0.1' and mj['name'] == 'Mine', mj
+        assert len([f for f in os.listdir(os.path.join(tmp, 'packs')) if f.endswith('.zip')]) == 1
+        # test pattern: a separate pack, own pack untouched
+        api2.test_pattern(wall)
+        _texapi_wait(api2, ev2)
+        assert [d for k, d in ev2 if k == 'saved'][-1]['zip'].endswith('test pattern.zip')
+        # no game: the window still opens; parks are refused with the plain message
+        api3 = A.TextureApi(home=os.path.join(tmp, 'home'), game=os.path.join(tmp, 'missing'))
+        assert api3.state()['ok']['game'] is None and api3.load_park('Stadium05')['error'] == A.NOT_FOUND
+        assert 'error' in api3.open_pack(sv['zip'])
+    finally:
+        T.open_in_editor = old_editor
+        if old_env is None: os.environ.pop('SMB4_TEXTURE_PACKS', None)
+        else: os.environ['SMB4_TEXTURE_PACKS'] = old_env
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test
+def texapi_equipment_flow():
+    # 2.1 Texture Tool window (Task 2): equipment tab, gear grid + tiles, a piece painted in the photo editor, the
+    # preview, male/female, save, open the pack again. Reads the game's gear pictures; packs go to a temp folder.
+    import shutil, tempfile
+    from smb4 import gear, texturetool as T, edits   # noqa: F401  (user site for PIL)
+    import smb4texture_api as A
+    need_game()
+    tmp = tempfile.mkdtemp(prefix='texapi_gear_')
+    old_env, old_editor = os.environ.get('SMB4_TEXTURE_PACKS'), T.open_in_editor
+    os.environ['SMB4_TEXTURE_PACKS'] = os.path.join(tmp, 'packs')
+    T.open_in_editor = lambda p: None
+    try:
+        game = os.path.dirname(os.path.dirname(smb4paths.ASSETS))
+        api = A.TextureApi(home=os.path.join(tmp, 'home'), game=game)
+        ev = []
+        api._emit = lambda k, d=None: ev.append((k, d))
+        assert 'error' in api.list_gear() and 'error' in api.select_gear('chest_protector')
+        assert api.set_mode('equipment')['ok']['mode'] == 'equipment'
+        groups = api.list_gear()['ok']
+        assert sum(len(g['items']) for g in groups) == len(gear.GEAR), groups
+        _texapi_wait(api, ev)
+        assert len([1 for k, d in ev if k == 'thumb']) == len(gear.GEAR)
+        k = 'chest_protector'
+        pc = api.select_gear(k)['ok']
+        assert pc['preview'].startswith('data:image/png') and pc['hint'] and [z['colour'] for z in pc['zones']][0] == 'red'
+        assert 'error' in api.put_picture(k, [0, 0, 4, 4], 'fit', __file__) and 'error' in api.blank_piece(k)
+        work = api.edit_outside(k)['ok']
+        from PIL import Image
+        im = Image.open(work).convert('RGBA'); w, h = im.size
+        im.paste((255, 0, 0, 255), (w // 4, h // 4, w // 2, h // 2)); im.save(work)
+        api._poll_editor()
+        up = [d for kk, d in ev if kk == 'piece_updated'][-1]
+        assert up['key'] == k and api.select_gear(k)['ok']['modified'], up
+        two = [g['key'] for g in gear.GEAR if g['guides'] == 2]
+        if two:
+            assert api.select_gear(two[0], 1)['ok']['which'] == 1
+        r = api.save_pack('My gear', 'me')
+        assert r == {'ok': True}, r
+        _texapi_wait(api, ev)
+        sv = [d for kk, d in ev if kk == 'saved'][-1]
+        assert os.path.isfile(sv['zip']), sv
+        api2 = A.TextureApi(home=os.path.join(tmp, 'home'), game=game)
+        ev2 = []
+        api2._emit = lambda kk, d=None: ev2.append((kk, d))
+        api2.open_pack(sv['zip'])
+        _texapi_wait(api2, ev2)
+        op = [d for kk, d in ev2 if kk == 'opened'][-1]
+        assert op['state']['mode'] == 'equipment' and op['state']['changed'] == [k] and op['select'] == k, op
+        assert api2.select_gear(k)['ok']['modified'] and api2.has_changes()['ok'] is False
+        assert api2.undo_piece(k)['ok']['modified'] is False and api2.has_changes()['ok'] is True
+    finally:
+        T.open_in_editor = old_editor
+        if old_env is None: os.environ.pop('SMB4_TEXTURE_PACKS', None)
+        else: os.environ['SMB4_TEXTURE_PACKS'] = old_env
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def logoapi_flow():
+    # 2.1 Logo Tool window (Task 3): read the pieces, add PNGs, pick/rename/recolour, save + add to the mod manager,
+    # replace question, remove, no game. Reads the game's logo pieces; the mod goes to temp folders.
+    import shutil, tempfile
+    from smb4 import logotool, edits   # noqa: F401  (user site for PIL)
+    from smb4.modmgr import Manager
+    from PIL import Image, ImageDraw
+    import smb4logo_api as A
+    need_game()
+    tmp = tempfile.mkdtemp(prefix='logoapi_')
+    old_dir = logotool.default_mods_dir
+    logotool.default_mods_dir = lambda: os.path.join(tmp, 'SMB4 Mods')
+    try:
+        game = os.path.dirname(os.path.dirname(smb4paths.ASSETS))
+        home = os.path.join(tmp, 'home')
+        api = A.LogoApi(home=home, game=game)
+        ev = []
+        api._emit = lambda k, d=None: ev.append((k, d))
+        assert 'error' in api.add_pngs([]) and api.state()['ok']['count'] == 0
+        api.load()
+        _texapi_wait(api, ev, 600)
+        n = [d for k, d in ev if k == 'catalog'][-1]['count']
+        assert n > 50, n
+        pngs = []
+        for i, col in enumerate([(200, 30, 30, 255), (30, 60, 200, 255)]):
+            im = Image.new('RGBA', (128, 128), (0, 0, 0, 0))
+            d = ImageDraw.Draw(im); d.ellipse((8, 8, 120, 120), fill=col); d.rectangle((50, 50, 78, 78), fill=(255, 220, 0, 255))
+            pngs.append(os.path.join(tmp, f'logo{i}.png')); im.save(pngs[-1])
+        bad = os.path.join(tmp, 'bad.png'); open(bad, 'w').write('no')
+        r = api.add_pngs(pngs + [bad])['ok']
+        assert len(r['rows']) == 2 and len(r['skipped']) == 1, r
+        a, b = r['rows']
+        assert a['piece']['name'] != b['piece']['name'] and a['thumb'].startswith('data:image/png')
+        pcs = api.pieces()['ok']
+        assert len(pcs) == n and sum(p['taken'] for p in pcs) == 2
+        assert 'error' in api.set_piece(a['id'], b['piece']['name'])
+        free = [p for p in pcs if not p['taken']][0]
+        a2 = api.set_piece(a['id'], free['name'])['ok']
+        assert a2['piece']['name'] == free['name'] and a2['label'] == free['label'], a2
+        assert api.set_label(b['id'], 'My Crest')['ok']['label'] == 'My Crest'
+        g = api.set_mode(b['id'], 'game')['ok']
+        assert g['colours'] and g['game_preview'].startswith('data:image/png') and g['note'], g
+        assert api.set_area(b['id'], 0, 'colour2')['ok']['colours'][0]['area'] == 'colour2'
+        assert 'error' in api.set_area(a['id'], 0, 'colour1')
+        assert api.has_changes()['ok'] is True
+        sv = api.save('Test logos', add=True)['ok']
+        assert os.path.isfile(sv['zip']) and sv['added'] and len(sv['picks']) == 2, sv
+        mm = Manager(home=home, check_running=False, on_log=lambda s: None)
+        assert 'test-logos' in mm.state['enabled'], mm.state['enabled']
+        assert api.has_changes()['ok'] is False
+        assert api.save('Test logos', add=False)['ok']['ask'] == 'replace'
+        assert api.save('Test logos', add=False, replace=True)['ok']['zip'] == sv['zip']
+        assert api.remove(a['id'])['ok'] and len(api.state()['ok']['rows']) == 1
+        assert 'error' in api.remove(a['id'])
+        api3 = A.LogoApi(home=home, game=os.path.join(tmp, 'missing'))
+        assert api3.state()['ok']['game'] is None and api3.load()['error'] == A.NOT_FOUND
+    finally:
+        logotool.default_mods_dir = old_dir
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def ui_pages_210_static():
+    # 2.1 windows (Tasks 4-6): the Texture and Logo pages only call real API methods, load their mock only behind
+    # ?mock, and handle the window's close question; the shared ui_page_static rules cover the files' contents.
+    import re
+    import smb4texture_api as TA, smb4logo_api as LA
+    ui = os.path.join(ROOT, 'tools', 'ui')
+    for page, js, mock, cls in (('texture.html', 'texture.js', 'mock_texture.js', TA.TextureApi),
+                                ('logo.html', 'logo.js', 'mock_logo.js', LA.LogoApi)):
+        src = open(os.path.join(ui, js), encoding='utf-8').read()
+        names = set(re.findall(r'pywebview\.api\.(\w+)', src))
+        public = {n for n in dir(cls) if not n.startswith('_') and callable(getattr(cls, n))}
+        assert names and names <= public, (js, sorted(names - public))
+        assert 'ui.on("close"' in src and 'close_answer' in src, js + ': no close prompt'
+        html = open(os.path.join(ui, page), encoding='utf-8').read()
+        assert mock not in re.sub(r'<script>[^<]*\?mock[^<]*</script>', '', html, flags=re.S), page + ': mock outside ?mock'
+        for f in ('theme.css', 'ui.js', 'icons.js', js):
+            assert f in html, (page, f)
+    assert 'start_pack' in open(os.path.join(ui, 'texture.js'), encoding='utf-8').read(), '--open must reach the page'
+
 if __name__ == '__main__':
     pat = sys.argv[1] if len(sys.argv) > 1 else ''
     ok = bad = skip = 0
@@ -4307,5 +4562,5 @@ if __name__ == '__main__':
         except Skip as e:
             skip += 1; print(f'SKIP {t.__name__}: {e}')
         except Exception as e:
-            bad += 1; print(f'FAIL {t.__name__}: {e!r}'); traceback.print_exc(limit=1)
+            bad += 1; print(f'FAIL {t.__name__}: {e!r}'); traceback.print_exc(limit=None if pat else 1)
     print(f'{ok} passed, {bad} failed' + (f', {skip} skipped' if skip else '')); sys.exit(1 if bad else 0)

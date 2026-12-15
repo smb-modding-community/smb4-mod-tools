@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SMB4 Logo Tool</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+  body { display: grid; grid-template-rows: auto auto 1fr auto; gap: 10px; padding: 12px 16px; height: 100vh; }
+  body > * { min-width: 0; }
+  button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible {
+    outline: 2px solid var(--cyan); outline-offset: 2px;
+  }
+
+  /* Header matching mm.html */
+  header { display: grid; grid-template-columns: 215px auto minmax(0, 1fr); gap: 14px; align-items: stretch; }
+  .brand { display: flex; flex-direction: column; justify-content: center; }
+  .brand svg { width: 205px; height: auto; display: block; }
+  .brand .ver { font-size: 11px; color: var(--muted); margin: -2px 0 0 60px; }
+  .hcard { padding: 10px 14px; display: flex; flex-direction: column; gap: 7px; justify-content: center; min-width: 0; }
+  .hcard .row { display: flex; gap: 8px; align-items: center; min-width: 0; }
+  #modName { width: 215px; min-width: 140px; }
+  #pieceCount { font-size: 12.5px; white-space: nowrap; }
+  .game { justify-self: end; min-width: 260px; max-width: 540px; width: 100%; }
+  .pathbox {
+    flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 32px;
+    line-height: 30px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line2); background: #0c1938;
+  }
+  .pathbox.missing { color: var(--red2); }
+
+  /* Green looks-only bar matching mm.html */
+  .status {
+    display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-radius: var(--radius);
+    font-weight: 600; border: 1px solid #4fd27a; background: linear-gradient(90deg, #1e7a3c, #2a9a4e);
+  }
+  .status .sub { font-weight: 400; opacity: .94; }
+  .status .right-note { margin-left: auto; font-size: 12px; font-weight: 400; opacity: .9; white-space: nowrap; }
+
+  /* Main logo list container */
+  main { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .list-bar {
+    padding: 10px 14px; border-bottom: 1px solid var(--line); background: rgba(9, 18, 40, .38);
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  }
+  .list-hint { margin-left: auto; font-size: 12px; }
+  .list-scroll { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
+  .empty-state {
+    padding: 36px 20px; text-align: center; color: var(--muted); border: 1px dashed var(--line);
+    border-radius: var(--radius); background: rgba(12, 25, 56, .35);
+  }
+
+  /* Logo Card Row */
+  .logo-card {
+    border: 1px solid var(--line2); border-radius: var(--radius); padding: 14px;
+    background: linear-gradient(180deg, rgba(28, 49, 98, .55), rgba(15, 29, 61, .8));
+    display: grid; grid-template-columns: 104px minmax(0, 1fr) auto; gap: 16px; align-items: start;
+  }
+  .checker {
+    width: 104px; height: 104px; border-radius: 8px; border: 1px solid var(--line2); overflow: hidden;
+    display: grid; place-items: center; flex: none;
+    background-color: #9e9e9e;
+    background-image:
+      linear-gradient(45deg, #c7c7c7 25%, transparent 25%),
+      linear-gradient(-45deg, #c7c7c7 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #c7c7c7 75%),
+      linear-gradient(-45deg, transparent 75%, #c7c7c7 75%);
+    background-size: 16px 16px;
+    background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  }
+  .checker img { display: block; width: 100%; height: 100%; object-fit: contain; }
+  .logo-fields { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+  .logo-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .filename { font-weight: 700; font-size: 14px; }
+  .field-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .field-lbl { width: 128px; color: var(--muted); font-size: 12.5px; flex: none; }
+  .piece-pill {
+    display: inline-flex; align-items: center; gap: 8px; padding: 3px 10px 3px 4px; border-radius: 7px;
+    border: 1px solid var(--line2); background: #0c1938;
+  }
+  .piece-mini {
+    width: 30px; height: 30px; border-radius: 5px; background: #465780; display: grid; place-items: center;
+    overflow: hidden; flex: none;
+  }
+  .piece-mini img { width: 26px; height: 26px; object-fit: contain; display: block; }
+
+  /* Colour mode segmented toggle */
+  .seg { display: inline-flex; gap: 4px; background: #0c1938; padding: 3px; border-radius: 8px; border: 1px solid var(--line); }
+  .seg button {
+    border: none; background: transparent; color: var(--muted); height: 26px; padding: 0 11px; border-radius: 6px;
+    cursor: pointer; font-weight: 600; font-size: 12px; transition: all .12s;
+  }
+  .seg button:hover:not(:disabled) { color: var(--text); }
+  .seg button.active { background: linear-gradient(180deg, #1fa3e6, var(--cyan2)); color: #fff; }
+  .seg button:disabled { opacity: .45; cursor: default; }
+
+  /* Expanded Game Colours Box */
+  .game-colours-box {
+    margin-top: 4px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line);
+    background: rgba(10, 21, 46, .75); display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap;
+  }
+  .game-colours-box .checker { width: 92px; height: 92px; }
+  .swatch-grid { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 240px; }
+  .swatch-items { display: flex; gap: 12px; flex-wrap: wrap; }
+  .swatch-item { display: flex; align-items: center; gap: 6px; }
+  .swatch-box { width: 22px; height: 22px; border-radius: 5px; border: 1px solid rgba(255,255,255,.45); flex: none; }
+  .swatch-item select { height: 28px; font-size: 12px; padding: 0 8px; }
+  .game-note { font-size: 11.5px; line-height: 1.35; }
+
+  /* Piece Picker Modal */
+  .picker-body { display: flex; flex-direction: column; gap: 10px; white-space: normal; }
+  .picker-tabs { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .picker-search { position: relative; margin-left: auto; }
+  .picker-search .icon { position: absolute; left: 9px; top: 8px; color: var(--muted); pointer-events: none; }
+  .picker-search input { width: 220px; height: 30px; padding-left: 30px; }
+  .picker-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 8px;
+    max-height: 44vh; overflow-y: auto; padding: 4px 2px;
+  }
+  .pick-cell {
+    display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px 6px; border-radius: 8px;
+    border: 1px solid var(--line); background: #101f44; cursor: pointer; position: relative; text-align: center;
+    transition: border-color .12s, background .12s;
+  }
+  .pick-cell:hover:not(.taken) { border-color: var(--cyan); background: #172d61; }
+  .pick-cell.current { border-color: #4fd27a; background: rgba(46, 158, 79, .24); box-shadow: inset 0 0 0 1px #4fd27a; }
+  .pick-cell.taken { opacity: .45; cursor: not-allowed; background: #0b152d; }
+  .pick-img-wrap {
+    width: 44px; height: 44px; border-radius: 6px; background: #465780; display: grid; place-items: center;
+    overflow: hidden;
+  }
+  .pick-img-wrap img { width: 38px; height: 38px; object-fit: contain; display: block; }
+  .pick-cell .name { font-size: 11px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%; }
+  .used-tag {
+    position: absolute; top: 4px; right: 4px; font-size: 9.5px; font-weight: 700; padding: 1px 4px; border-radius: 4px;
+    background: #1b2847; color: var(--muted); border: 1px solid var(--line);
+  }
+  .hover-bar {
+    padding: 8px 10px; border-radius: 7px; background: #0c1938; border: 1px solid var(--line);
+    font-weight: 600; color: #cfe3ff; min-height: 34px; display: flex; align-items: center;
+  }
+  .picker-empty { grid-column: 1 / -1; padding: 24px; text-align: center; color: var(--muted); }
+
+  /* Save summary modal */
+  .save-summary { display: flex; flex-direction: column; gap: 10px; white-space: normal; }
+  .save-path {
+    padding: 8px 10px; border-radius: 7px; border: 1px solid var(--line); background: #0c1938;
+    font-family: Consolas, monospace; font-size: 12px; word-break: break-all; user-select: text;
+  }
+
+  /* Footer */
+  footer { display: flex; gap: 12px; align-items: center; padding: 10px 14px; }
+  .mm-toggle { display: flex; align-items: center; gap: 8px; margin-left: auto; cursor: pointer; }
+
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 220 76" role="img" aria-label="SMB4 Logo Tool">
+      <defs>
+        <linearGradient id="wg3" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c9d8ff"/>
+        </linearGradient>
+      </defs>
+      <g transform="translate(6 6)">
+        <circle cx="27" cy="27" r="24" fill="#f4f6fb" stroke="#29b6f6" stroke-width="3"/>
+        <path d="M10 12 C20 22 20 32 10 42" fill="none" stroke="#e04848" stroke-width="2.2" stroke-dasharray="3 3"/>
+        <path d="M44 12 C34 22 34 32 44 42" fill="none" stroke="#e04848" stroke-width="2.2" stroke-dasharray="3 3"/>
+      </g>
+      <text x="66" y="40" font-family="Segoe UI, Arial, sans-serif" font-size="38" font-weight="900" font-style="italic"
+            fill="url(#wg3)" stroke="#0e8fd0" stroke-width="1.2" letter-spacing="1">SMB4</text>
+      <rect x="64" y="48" width="146" height="20" rx="4" fill="#c62828" transform="skewX(-12)"/>
+      <text x="135" y="63" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13"
+            font-weight="800" fill="#ffffff" letter-spacing="2">LOGO TOOL</text>
+    </svg>
+    <div class="ver" id="ver"></div>
+  </div>
+
+  <div class="card hcard">
+    <div class="label">Mod Name</div>
+    <div class="row">
+      <input type="text" id="modName" placeholder="My logos">
+      <span class="muted" id="pieceCount"></span>
+    </div>
+  </div>
+
+  <div class="card hcard game">
+    <div class="label">Game Folder</div>
+    <div class="row">
+      <div class="pathbox" id="gamePath"></div>
+      <button class="btn primary" id="changeGameBtn">Change...</button>
+    </div>
+  </div>
+</header>
+
+<div class="status">
+  <span id="statusIcon"></span>
+  <span>LOOKS-ONLY MOD:</span>
+  <span class="sub">Custom logos only change looks — fine for online play. In the game: Team &gt; Edit Team Logos &gt; Create Layer &gt; Image.</span>
+  <span class="right-note" id="logoSummary"></span>
+</div>
+
+<main class="card">
+  <div class="list-bar">
+    <button class="btn primary" id="addPngsBtn" disabled>Add Logo PNGs...</button>
+    <span class="muted list-hint">Each logo takes the place of one Mascot, Prop, or Shape and keeps its own name.</span>
+  </div>
+
+  <div class="list-scroll" id="logoList"></div>
+</main>
+
+<footer class="card">
+  <button class="btn" id="footerAddBtn" disabled>Add Logo PNGs...</button>
+  <label class="mm-toggle">
+    <button type="button" class="switch on" id="mmSwitch" aria-pressed="true"></button>
+    <span>Add to SMB4 Mod Manager and turn it on</span>
+  </label>
+  <button class="btn go" id="saveModBtn" disabled>Save Mod (.zip)</button>
+</footer>
+
+<script>if (location.search.indexOf("?mock") === 0) { var s = document.createElement("script"); s.src = "mock_logo.js"; document.head.appendChild(s); }</script>
+<script src="icons.js"></script>
+<script src="ui.js"></script>
+<script src="logo.js"></script>
+</body>
+</html>

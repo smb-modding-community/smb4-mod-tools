@@ -1,7 +1,7 @@
 # Get mods
 
-Released mods for Super Mega Baseball 4. They are all offline only: click **Restore originals** in the mod manager
-before you play online.
+Released mods for Super Mega Baseball 4. Looks-only mods (green bar in the mod manager) are fine online; for gameplay
+mods (red bar) click **Restore originals** in the mod manager before you play online.
 
 **Easiest: in the mod manager** (`SMB4ModManager.exe` 1.7.0 or newer, from **Releases**): click **Get mods...**, pick
 a mod, click **Get**, turn it on, click **Apply changes**. The manager downloads it, checks it (no game files, not

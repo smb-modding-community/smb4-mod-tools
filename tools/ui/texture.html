@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SMB4 Texture Tool</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+  body { display: grid; grid-template-rows: auto auto 1fr auto; gap: 10px; padding: 12px 16px; height: 100vh; }
+  body.showlog { grid-template-rows: auto auto 1fr auto auto; }
+  body > * { min-width: 0; }
+  button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible {
+    outline: 2px solid var(--cyan); outline-offset: 2px;
+  }
+
+  /* Header matching mm.html + texture-a.html */
+  header { display: grid; grid-template-columns: 215px auto minmax(0, 1fr); gap: 12px; align-items: stretch; }
+  .brand { display: flex; flex-direction: column; justify-content: center; }
+  .brand svg { width: 205px; height: auto; display: block; }
+  .brand .ver { font-size: 11px; color: var(--muted); margin: -2px 0 0 60px; }
+  .hcard { padding: 9px 13px; display: flex; flex-direction: column; gap: 6px; justify-content: center; }
+  .hcard .row { display: flex; gap: 8px; align-items: center; flex-wrap: nowrap; }
+  .mode-tabs { display: inline-flex; gap: 4px; background: #0c1938; padding: 3px; border-radius: 8px; border: 1px solid var(--line); }
+  .mode-tab {
+    border: none; background: transparent; color: var(--muted); height: 26px; padding: 0 11px; border-radius: 6px;
+    cursor: pointer; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; transition: all .12s;
+  }
+  .mode-tab:hover:not(:disabled) { color: var(--text); }
+  .mode-tab:disabled { opacity: .45; cursor: default; }
+  .mode-tab.active { background: linear-gradient(180deg, #1fa3e6, var(--cyan2)); color: #fff; box-shadow: 0 1px 6px rgba(14,143,208,.45); }
+  .editing-pill {
+    display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 6px; font-size: 11.5px;
+    background: rgba(41, 182, 246, .14); border: 1px solid rgba(41, 182, 246, .45); color: #cbeeff; white-space: nowrap;
+  }
+  .game { justify-self: end; min-width: 240px; max-width: 520px; width: 100%; }
+  #gamePath {
+    flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 32px;
+    line-height: 30px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line2); background: #0c1938;
+  }
+  #gamePath.missing { color: var(--red2); }
+
+  /* Green looks-only bar matching mm.html */
+  #status {
+    display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-radius: var(--radius);
+    font-weight: 600; border: 1px solid #4fd27a; background: linear-gradient(90deg, #1e7a3c, #2a9a4e);
+  }
+  #status .icon { width: 18px; height: 18px; }
+  #status .sub { font-weight: 400; opacity: .94; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  #status .right-note { margin-left: auto; font-size: 12px; font-weight: 600; opacity: .95; white-space: nowrap; flex: none; }
+
+  /* 3-column workbench */
+  main { display: grid; grid-template-columns: 280px minmax(0, 1fr) 268px; gap: 12px; min-height: 0; }
+  .col { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .col-head {
+    padding: 10px 12px; border-bottom: 1px solid var(--line); background: rgba(9, 18, 40, .35);
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .col-scroll { flex: 1; overflow-y: auto; padding: 8px; }
+
+  /* Left: Piece / Gear Browser */
+  .search-wrap { position: relative; }
+  .search-wrap .icon { position: absolute; left: 9px; top: 8px; color: var(--muted); pointer-events: none; }
+  .search-wrap input { width: 100%; padding-left: 30px; height: 30px; font-size: 12.5px; }
+  .toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); cursor: pointer; }
+  .group-hdr {
+    font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--muted);
+    padding: 8px 6px 4px; display: flex; justify-content: space-between;
+  }
+  .piece-row {
+    display: flex; align-items: center; gap: 9px; padding: 6px 8px; border-radius: 7px; cursor: pointer;
+    border: 1px solid transparent; margin-bottom: 3px; transition: background .1s, border-color .1s; width: 100%;
+    background: transparent; text-align: left;
+  }
+  .piece-row:hover { background: rgba(255,255,255,.04); border-color: rgba(58,84,148,.5); }
+  .piece-row.sel { background: rgba(41, 182, 246, .2); border-color: var(--cyan); }
+  .piece-row.disabled { opacity: .5; cursor: not-allowed; }
+  .piece-thumb {
+    width: 44px; height: 44px; border-radius: 6px; border: 1px solid var(--line); background: #0c1938;
+    flex: none; overflow: hidden; display: grid; place-items: center; font-size: 10px; color: var(--muted);
+  }
+  .piece-thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .piece-meta { min-width: 0; flex: 1; }
+  .piece-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .piece-sub { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .badge-mod {
+    font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 5px;
+    background: rgba(63, 191, 99, .18); color: #7ef09c; border: 1px solid rgba(63, 191, 99, .5); flex: none;
+  }
+
+  /* Equipment 3-col tile grid */
+  .gear-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
+  .gear-tile {
+    display: flex; flex-direction: column; align-items: center; text-align: center; gap: 5px; padding: 6px 4px;
+    border-radius: 8px; border: 1px solid var(--line); background: #101f44; cursor: pointer; position: relative;
+    transition: border-color .12s, background .12s; min-width: 0;
+  }
+  .gear-tile:hover { border-color: var(--cyan); background: #152957; }
+  .gear-tile.sel { border-color: var(--gold); background: rgba(245, 197, 66, .14); box-shadow: inset 0 0 0 1px var(--gold); }
+  .gear-tile .thumb {
+    width: 58px; height: 58px; border-radius: 6px; background: #0c1938; display: grid; place-items: center;
+    overflow: hidden; border: 1px solid rgba(42, 63, 114, .6);
+  }
+  .gear-tile .thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .gear-tile .dot {
+    position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--green2);
+    box-shadow: 0 0 0 2px #101f44;
+  }
+  .gear-tile .glabel { font-size: 11px; line-height: 1.2; color: var(--text); word-break: break-word; }
+
+  /* Center: Open-piece tabs (from texture-b) + Canvas */
+  .sheet-tabs {
+    display: flex; align-items: flex-end; gap: 4px; padding: 7px 10px 0; border-bottom: 1px solid var(--line);
+    background: rgba(9, 18, 40, .48); overflow-x: auto; min-height: 36px; flex: none;
+  }
+  .sheet-tab {
+    display: inline-flex; align-items: center; gap: 4px; padding: 0 6px 0 0; border-radius: 8px 8px 0 0;
+    border: 1px solid transparent; border-bottom: none; background: rgba(255,255,255,.03); color: var(--muted);
+    font-weight: 600; font-size: 12px; white-space: nowrap; flex: none;
+  }
+  .sheet-tab:hover { color: var(--text); background: rgba(255,255,255,.06); }
+  .sheet-tab.active {
+    background: var(--panel2); color: var(--text); border-color: var(--line2);
+    box-shadow: inset 0 2px 0 var(--cyan);
+  }
+  .sheet-tab .tab-btn {
+    border: none; background: transparent; color: inherit; cursor: pointer; display: inline-flex;
+    align-items: center; gap: 7px; padding: 6px 4px 6px 10px; font-weight: inherit;
+  }
+  .sheet-tab .mod-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green2); flex: none; }
+  .sheet-tab .close-x {
+    border: none; background: transparent; color: inherit; opacity: .65; font-size: 14px; line-height: 1;
+    padding: 2px 5px; border-radius: 4px; cursor: pointer;
+  }
+  .sheet-tab .close-x:hover { opacity: 1; background: rgba(255,255,255,.14); }
+
+  .canvas-bar {
+    padding: 7px 12px; border-bottom: 1px solid var(--line); background: rgba(9, 18, 40, .35);
+    display: flex; align-items: center; gap: 7px; flex-wrap: wrap; flex: none;
+  }
+  .canvas-bar .piece-name { font-weight: 700; font-size: 14px; margin-right: 4px; }
+  .canvas-bar .btn { height: 27px; padding: 0 9px; font-size: 12px; }
+  .zoom-pct { font-size: 11.5px; color: var(--muted); min-width: 38px; text-align: center; }
+  .sel-pill {
+    margin-left: auto; padding: 3px 10px; border-radius: 6px; font-size: 12px; font-weight: 600;
+    background: rgba(245, 197, 66, .16); color: var(--gold); border: 1px solid rgba(245, 197, 66, .45);
+  }
+  .canvas-stage {
+    flex: 1; position: relative; overflow: auto; display: grid; place-items: center; padding: 14px; min-height: 0;
+    background-color: #09132b;
+    background-image:
+      linear-gradient(45deg, rgba(255,255,255,.03) 25%, transparent 25%),
+      linear-gradient(-45deg, rgba(255,255,255,.03) 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, rgba(255,255,255,.03) 75%),
+      linear-gradient(-45deg, transparent 75%, rgba(255,255,255,.03) 75%);
+    background-size: 24px 24px;
+    background-position: 0 0, 0 12px, 12px -12px, -12px 0;
+  }
+  .tex-frame {
+    position: relative; flex: none;
+    border: 2px solid var(--line2); border-radius: 4px; overflow: hidden; box-shadow: 0 12px 32px rgba(0,0,0,.55);
+    cursor: crosshair; user-select: none; background: #0c1938;
+  }
+  .tex-frame.gear-mode { cursor: default; }
+  .tex-frame img { width: 100%; height: 100%; display: block; pointer-events: none; }
+  #hintImg { position: absolute; inset: 0; opacity: .78; }
+  .panel-overlay { position: absolute; inset: 0; }
+  .wall-panel {
+    position: absolute; border: 1.5px dashed rgba(255,255,255,.85); background: rgba(255,255,255,.03);
+    cursor: pointer; transition: background .12s, border-color .12s;
+  }
+  .wall-panel:hover { background: rgba(41, 182, 246, .18); border-color: var(--cyan); }
+  .wall-panel.active { border: 2.5px solid var(--gold); background: rgba(245, 197, 66, .16); box-shadow: inset 0 0 0 1px rgba(0,0,0,.4); }
+  .wall-panel .plabel {
+    position: absolute; top: 3px; left: 4px; font-size: 11px; font-weight: 800; color: #fff;
+    background: rgba(11, 23, 48, .78); padding: 1px 5px; border-radius: 4px;
+  }
+  .wall-panel.active .plabel { background: var(--gold); color: #1b1503; }
+  .panel-hidden {
+    position: absolute; background: repeating-linear-gradient(45deg, rgba(16,22,36,.76), rgba(16,22,36,.76) 6px, rgba(35,46,70,.76) 6px, rgba(35,46,70,.76) 12px);
+    display: grid; place-items: center; color: #cbd7f2; font-size: 11.5px; font-weight: 600; pointer-events: none;
+    border-top: 1px solid rgba(255,255,255,.15); text-align: center; padding: 2px;
+  }
+  .custom-box { position: absolute; border: 2px solid var(--gold); background: rgba(245, 197, 66, .14); pointer-events: none; }
+  .canvas-hint {
+    padding: 7px 12px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted);
+    display: flex; justify-content: space-between; align-items: center; gap: 10px; background: rgba(9, 18, 40, .35);
+    flex: none;
+  }
+
+  /* Empty / Start screen inside center stage */
+  .stage-empty {
+    max-width: 500px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 14px;
+    padding: 24px;
+  }
+  .stage-empty h2 { margin: 0; font-size: 18px; }
+  .start-cards { display: flex; flex-direction: column; gap: 9px; width: 100%; }
+  .start-card {
+    display: flex; align-items: center; gap: 12px; padding: 12px 14px; text-align: left;
+    border-radius: 9px; border: 1px solid var(--line2); background: linear-gradient(180deg, #1b3166, #14254f);
+    cursor: pointer; transition: border-color .12s, filter .12s;
+  }
+  .start-card:hover:not(:disabled) { border-color: var(--cyan); filter: brightness(1.12); }
+  .start-card:disabled { opacity: .45; cursor: default; }
+  .start-card .stitle { font-weight: 700; font-size: 14px; }
+  .start-card .sdesc { font-size: 12px; color: var(--muted); }
+
+  /* Right: Inspector & Actions */
+  .aside-body { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 9px; }
+  .divider { height: 1px; background: var(--line); margin: 2px 0; }
+  .seg-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+  .seg-3 .chip { justify-content: center; padding: 0 6px; font-size: 12px; height: 28px; }
+  .watch-pill {
+    display: flex; align-items: center; gap: 7px; padding: 6px 9px; border-radius: 7px; font-size: 11.5px;
+    background: rgba(41, 182, 246, .12); border: 1px solid rgba(41, 182, 246, .35); color: #bfeaff;
+  }
+  .zone-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; padding: 2px 0; }
+  .swatch { width: 16px; height: 16px; border-radius: 4px; border: 1px solid rgba(255,255,255,.35); flex: none; }
+  .warn-box {
+    padding: 7px 9px; border-radius: 7px; font-size: 11.5px; background: var(--amber-bg);
+    border: 1px solid rgba(224, 165, 38, .45); color: #ffd984; line-height: 1.35;
+  }
+  .sample-card {
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: #0c1938;
+    display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center;
+  }
+  .sample-card img { max-width: 140px; max-height: 140px; border-radius: 6px; display: block; }
+
+  /* Log & Footer */
+  #logbox {
+    display: none; height: 105px; overflow: auto; padding: 8px 12px; font: 12px Consolas, monospace;
+    color: #bcd0f5; white-space: pre-wrap; user-select: text;
+  }
+  body.showlog #logbox { display: block; }
+  footer { display: flex; gap: 10px; align-items: center; flex-wrap: nowrap; padding: 9px 14px; }
+  footer .field { display: flex; align-items: center; gap: 7px; }
+  footer .field label { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  footer .actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  #busy { color: var(--cyan); display: none; font-weight: 600; white-space: nowrap; }
+  body.busy #busy { display: inline; }
+
+  /* Open Pack modal rows (from texture-b / mm.js) */
+  .packlist { border: 1px solid var(--line); border-radius: 8px; overflow: auto; max-height: 46vh; background: #0c1938; }
+  .packrow {
+    display: flex; gap: 10px; align-items: center; padding: 8px 10px; cursor: pointer;
+    border-bottom: 1px solid rgba(42, 63, 114, .55);
+  }
+  .packrow:last-child { border-bottom: none; }
+  .packrow:hover { background: rgba(255,255,255,.04); }
+  .packrow.sel { background: rgba(41, 182, 246, .2); box-shadow: inset 3px 0 0 var(--cyan); }
+  .packrow img, .packrow .noimg { width: 44px; height: 44px; border-radius: 6px; background: #13234a; object-fit: cover; flex: none; border: 1px solid var(--line); }
+  .packrow .noimg { display: grid; place-items: center; color: var(--dim); font-size: 11px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 230 76" role="img" aria-label="SMB4 Texture Tool">
+      <defs>
+        <linearGradient id="wg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c9d8ff"/>
+        </linearGradient>
+      </defs>
+      <g transform="translate(6 6)">
+        <circle cx="27" cy="27" r="24" fill="#f4f6fb" stroke="#29b6f6" stroke-width="3"/>
+        <path d="M10 12 C20 22 20 32 10 42" fill="none" stroke="#e04848" stroke-width="2.2" stroke-dasharray="3 3"/>
+        <path d="M44 12 C34 22 34 32 44 42" fill="none" stroke="#e04848" stroke-width="2.2" stroke-dasharray="3 3"/>
+      </g>
+      <text x="66" y="40" font-family="Segoe UI, Arial, sans-serif" font-size="38" font-weight="900" font-style="italic"
+            fill="url(#wg)" stroke="#0e8fd0" stroke-width="1.2" letter-spacing="1">SMB4</text>
+      <rect x="64" y="48" width="158" height="20" rx="4" fill="#c62828" transform="skewX(-12)"/>
+      <text x="141" y="63" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12.5"
+            font-weight="800" fill="#ffffff" letter-spacing="1.6">TEXTURE TOOL</text>
+    </svg>
+    <div class="ver" id="ver"></div>
+  </div>
+
+  <div class="card hcard">
+    <div class="label">What Are You Making?</div>
+    <div class="row">
+      <div class="mode-tabs" role="tablist" aria-label="Pack Type">
+        <button class="mode-tab" id="tabStadium" role="tab" aria-selected="false">Stadium Pack</button>
+        <button class="mode-tab" id="tabEquipment" role="tab" aria-selected="false">Equipment Pack</button>
+      </div>
+      <button class="btn" id="openPackBtn">Open Pack...</button>
+      <span class="editing-pill hidden" id="editingPill"></span>
+    </div>
+  </div>
+
+  <div class="card hcard game">
+    <div class="label">Game Folder</div>
+    <div class="row">
+      <div id="gamePath"></div>
+      <button class="btn primary" id="pickGame">Change...</button>
+    </div>
+  </div>
+</header>
+
+<div id="status">
+  <span id="statusIcon"></span>
+  <span>LOOKS-ONLY MOD:</span>
+  <span class="sub" id="statusText">Texture packs only change looks — fine for online play.</span>
+  <span class="right-note" id="changedSummary"></span>
+</div>
+
+<main>
+  <!-- LEFT COLUMN: Piece List / Gear Grid -->
+  <section class="card col">
+    <div class="col-head hidden" id="leftHeaderStadium">
+      <div style="display:flex; flex-direction:column; gap:5px;">
+        <div class="label">Park</div>
+        <select id="parkSelect" aria-label="Select park"></select>
+      </div>
+      <div class="search-wrap">
+        <span id="searchIcon"></span>
+        <input type="text" id="pieceSearch" placeholder="Search pieces (e.g. wall, seats)...">
+      </div>
+      <label class="toggle-row">
+        <span>Show every piece (advanced)</span>
+        <button type="button" class="switch" id="advSwitch" aria-pressed="false" title="Show non-colour pieces too"></button>
+      </label>
+    </div>
+
+    <div class="col-head hidden" id="leftHeaderGear">
+      <div class="label">Gear Pieces</div>
+      <div class="muted" style="font-size:12px;">Pick any piece to paint its colour zones in your photo editor.</div>
+    </div>
+
+    <div class="col-head" id="leftHeaderEmpty">
+      <div class="label">Pieces</div>
+      <div class="muted" style="font-size:12px;">Choose Stadium Pack or Equipment Pack above to begin.</div>
+    </div>
+
+    <div class="col-scroll" id="leftScroll">
+      <div id="stadiumList" class="hidden"></div>
+      <div id="gearList" class="hidden"></div>
+      <div id="leftEmpty" class="muted" style="padding:14px 8px; font-size:12px;"></div>
+    </div>
+  </section>
+
+  <!-- CENTER COLUMN: Open-piece Tabs (from texture-b) + Interactive Canvas -->
+  <section class="card col">
+    <div class="sheet-tabs hidden" id="sheetTabs" role="tablist" aria-label="Open pieces"></div>
+
+    <div class="canvas-bar hidden" id="canvasBar">
+      <span class="piece-name" id="canvasTitle"></span>
+      <button class="btn" id="zoomFit">Fit</button>
+      <button class="btn" id="zoom100">100%</button>
+      <button class="btn" id="zoomIn">+</button>
+      <button class="btn" id="zoomOut">−</button>
+      <span class="zoom-pct" id="zoomPct"></span>
+      <span class="sel-pill hidden" id="selectionPill"></span>
+    </div>
+
+    <div class="canvas-stage" id="canvasStage">
+      <div class="stage-empty" id="stageEmpty">
+        <h2 id="stageEmptyTitle">What do you want to make?</h2>
+        <div class="muted" id="stageEmptySub">Pick a kind of pack or open an existing one to edit.</div>
+        <div class="start-cards" id="startCards">
+          <button class="start-card" id="startStadium">
+            <span id="startStadiumIcon"></span>
+            <div>
+              <div class="stitle">Stadium Pack</div>
+              <div class="sdesc">New look for one park's walls, ad boards, scoreboard, seats...</div>
+            </div>
+          </button>
+          <button class="start-card" id="startEquipment">
+            <span id="startGearIcon"></span>
+            <div>
+              <div class="stitle">Equipment Pack</div>
+              <div class="sdesc">Bats, batting gloves, cleats, catcher's gear, and the ball</div>
+            </div>
+          </button>
+          <button class="start-card" id="startOpen">
+            <span id="startOpenIcon"></span>
+            <div>
+              <div class="stitle">Open a Texture Pack...</div>
+              <div class="sdesc">Edit a saved pack from your SMB4 Texture Packs folder</div>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      <div class="tex-frame hidden" id="texFrame">
+        <img id="texImg" alt="">
+        <img id="hintImg" class="hidden" alt="">
+        <div class="panel-overlay hidden" id="panelOverlay"></div>
+        <div class="custom-box hidden" id="customBox"></div>
+      </div>
+    </div>
+
+    <div class="canvas-hint hidden" id="canvasHint">
+      <span id="canvasHintText"></span>
+      <span class="muted">Ctrl + scroll to zoom</span>
+    </div>
+  </section>
+
+  <!-- RIGHT COLUMN: Actions & Gear Guide -->
+  <aside class="card col">
+    <div class="col-head">
+      <div class="label" id="rightTitle">Actions</div>
+    </div>
+
+    <div class="aside-body" id="emptyActions">
+      <div class="muted" style="font-size:12px; line-height:1.45;" id="emptyActionsText">
+        Pick a piece on the left to change its look. Texture packs are saved in your SMB4 Texture Packs folder.
+      </div>
+    </div>
+
+    <!-- Stadium Actions -->
+    <div class="aside-body hidden" id="stadiumActions">
+      <button class="btn primary block" id="putPicBtn">Put a Picture Here...</button>
+
+      <div style="display:flex; flex-direction:column; gap:5px;">
+        <div class="label">How Picture Fits</div>
+        <div class="seg-3" role="group" aria-label="Picture fit mode">
+          <button class="chip active" data-fit="fit">Fit</button>
+          <button class="chip" data-fit="fill">Fill</button>
+          <button class="chip" data-fit="stretch">Stretch</button>
+        </div>
+        <div class="muted" style="font-size:11.5px;" id="fitDesc">Whole picture stays visible inside the box.</div>
+      </div>
+
+      <div class="divider"></div>
+
+      <button class="btn block" id="editOutsideBtn">Edit in My Photo Editor</button>
+      <div class="watch-pill hidden" id="watchPill">
+        <span id="watchPillText"></span>
+      </div>
+      <button class="btn block" id="blankBtn">Start from Blank</button>
+      <button class="btn block" id="undoBtn">Undo Last</button>
+      <button class="btn block danger" id="resetBtn">Reset This Piece</button>
+
+      <div class="divider"></div>
+
+      <div class="label">Not Sure Where It Shows?</div>
+      <button class="btn block" id="testPatternBtn">Test Pattern...</button>
+      <div class="muted" style="font-size:11.5px; line-height:1.4;">
+        Saves a separate pack with a labelled grid on this piece. Turn it on, look in the game which squares show, then turn it off.
+      </div>
+    </div>
+
+    <!-- Equipment Actions & Legend -->
+    <div class="aside-body hidden" id="gearActions">
+      <div style="font-weight:700; font-size:14px;" id="gearItemName"></div>
+      <div class="muted" style="font-size:12px; line-height:1.35;" id="gearScopeNote"></div>
+      <div class="warn-box hidden" id="gearMirrorNote"></div>
+
+      <div id="gearLegendBox" style="display:flex; flex-direction:column; gap:4px;"></div>
+
+      <div class="divider"></div>
+
+      <button class="btn primary block" id="gearEditBtn">Edit in My Photo Editor</button>
+      <div class="watch-pill hidden" id="gearWatchPill">
+        <span id="gearWatchPillText"></span>
+      </div>
+      <button class="btn block" id="gearUndoBtn">Undo Last</button>
+      <button class="btn block danger" id="gearResetBtn">Start Over</button>
+
+      <label class="toggle-row hidden" id="hintToggleRow">
+        <span>Show where game puts colours</span>
+        <button type="button" class="switch" id="hintSwitch" aria-pressed="false"></button>
+      </label>
+
+      <div class="hidden" id="sexRow" style="display:flex; flex-direction:column; gap:5px;">
+        <div class="label">Player Body</div>
+        <div class="seg-3" style="grid-template-columns:1fr 1fr;">
+          <button class="chip active" data-sex="0">Male</button>
+          <button class="chip" data-sex="1">Female</button>
+        </div>
+      </div>
+
+      <div class="sample-card">
+        <div class="label" id="sampleTitle">Sample Team Colours</div>
+        <img id="gearPreviewImg" alt="">
+      </div>
+    </div>
+  </aside>
+</main>
+
+<div class="card" id="logbox"></div>
+
+<footer class="card">
+  <div class="field">
+    <label for="packName">Pack name</label>
+    <input type="text" id="packName" placeholder="My stadium pack" style="width:210px;">
+  </div>
+  <div class="field">
+    <label for="packAuthor">Made by</label>
+    <input type="text" id="packAuthor" placeholder="Optional" style="width:140px;">
+  </div>
+  <button class="btn" id="logToggle">Log</button>
+  <span id="busy">Working...</span>
+  <div class="actions">
+    <button class="btn" id="savePackBtn">Save Pack (.zip)</button>
+    <button class="btn go" id="saveAddBtn">Save &amp; Add to Mod Manager</button>
+  </div>
+</footer>
+
+<script>if (location.search.indexOf("?mock") === 0) { var s = document.createElement("script"); s.src = "mock_texture.js"; document.head.appendChild(s); }</script>
+<script src="icons.js"></script>
+<script src="ui.js"></script>
+<script src="texture.js"></script>
+</body>
+</html>

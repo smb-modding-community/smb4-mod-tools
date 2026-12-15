@@ -37,6 +37,7 @@ function drawStatus() {
                  original: "Game files are original. Gameplay mods are for offline play only; looks-only mods are fine online." }[S.banner];
   clear($("statusIcon")).appendChild(icon(S.banner === "offline" ? "warn" : "okc"));
   $("statusText").textContent = "STATUS: " + head;
+  $("applyLaunchText").textContent = S.pending ? "Apply Changes & Launch Game" : "Launch Game";
   const on = S.rows.filter((r) => r.on);
   const packs = on.filter((r) => r.pack).length;
   $("statusSub").textContent = " • " + S.status + " • " + (on.length - packs) + " enabled, " + packs +

@@ -3,8 +3,10 @@
 **Not affiliated with, endorsed by or supported by Electronic Arts or Metalhead Software.** Super Mega Baseball is a
 trademark of its owners. This is an unofficial fan project.
 
-**Offline play only.** Use modded files only in offline modes. Remove every mod (`smb4mm restore`) before playing
-online or ranked. You use these tools at your own risk; back up your saves first.
+**Gameplay mods: offline play only.** Mods that change gameplay (fences, physics, stadium shapes) and runtime add-ons
+are for offline modes only: remove them (`smb4mm restore`) before playing online or ranked. Looks-only mods
+(textures, texture packs, logos, sounds, menu text) change nothing about how the game plays; the mod manager shows a
+green bar for them. You use these tools at your own risk; back up your saves first.
 
 **EA's terms don't authorize mods for this game.** EA's User Agreement doesn't allow modifying the game unless EA
 authorizes it, and no mod policy exists for Super Mega Baseball 4. The game connects to EA's servers by itself, even

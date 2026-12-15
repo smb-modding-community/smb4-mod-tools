@@ -26,7 +26,7 @@
   const api = {
     state: () => ok({ version: "2.0.0", title: "SMB4 Mod Manager 2.0.0 (preview)", game: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Super Mega Baseball 4",
       build: "17068112", profile: "Testing", profiles: ["Default", "Testing"], banner: "offline",
-      status: "Game build 17068112: 10 mod(s) installed.", extras: [], rows, counts, busy: false }),
+      status: "Game build 17068112: 10 mod(s) installed.", extras: [], rows, counts, busy: false, pending: true }),
     stamp_changed: () => ok(false), pack_move_offer: () => ok(null),
     check: () => ok({ checked: 10, issues: [{ mod: "LAB: Fenway bleachers in Motor Yard", level: "warn", text: "changes Stadium05.DAE, like LAB: Fenway first-base grandstand in Motor Yard (the lower one in the list wins)" }] }),
     catalog_list: () => ok([{ id: "brewers", name: "Brewers", version: "1.0.0", author: "x", description: "A team", needs: "", page: true, kind: "mod", have: "yes" }]),

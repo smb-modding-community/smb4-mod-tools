@@ -7,10 +7,11 @@ logos. You won't need Python or any typing. (Want to make your own? See [first_m
 
 ## Read this first
 
-- **Offline play only.** EA's terms don't allow modified game files. Playing online or ranked with mods installed
-  could put your EA account at risk. Always **restore the original files before going online** (step 5 shows how;
-  it's one click). Mods that only change looks (textures, logos, sounds, menu text) are fine online: when the top bar
-  is **green** that is all you have installed. More detail: [../knowledge-base/terms.md](../knowledge-base/terms.md).
+- **Gameplay mods: offline play only.** EA's terms don't allow modified game files. Playing online or ranked with
+  gameplay mods (fences, physics, stadium shapes) or add-ons installed could put your EA account at risk: **restore
+  the original files before going online** (step 5 shows how; it's one click). Mods that only change looks
+  (textures, texture packs, logos, sounds, menu text) are fine online: when the top bar is **green** that is all you
+  have installed. More detail: [../knowledge-base/terms.md](../knowledge-base/terms.md).
 - Mods are never the game's own files. The mod manager builds each change from **your** copy of the game, keeps a
   backup of every file it touches, and snapshots your saves first.
 - Only install mods from people you trust, the same as any download.
@@ -71,6 +72,8 @@ logo editor. Sounds play where they normally would; menu sounds and music are pi
 may need a few tries to hear a new one.
 
 ## Your own logos (SMB4 Logo Tool)
+
+![The Logo Tool with two logos: one kept in its own colours, one coloured in the game (sample pictures, not the game's)](img/logo_tool.png)
 
 The **SMB4 Logo Tool** (`SMB4LogoTool.exe`, a separate download next to the mod manager) turns your PNG logos into a
 mod, no typing needed:

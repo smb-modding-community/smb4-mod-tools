@@ -1,5 +1,18 @@
 # GUI layouts and stats tables 🔬 (2026-11-29)
 
+The [native HUD observations](../gameplay_telemetry.md)
+cover event-populated home-run banners. [Portraits and title scenes](portraits.md) covers character rendering.
+
+## Jumbotron home-run animation 🔬 (2026-12-04)
+
+*Contributed by AnthonyPFAVG (public branch `knowledge-base/runtime-research`, 2026-12-09); not yet checked by us.*
+
+The `GUI_Jumbotron_HomeRun` layout in `StadiumShared` references 16
+`GUI_JumboTron_MadBall_####.png` frames. Each has a bottom-up 2048 × 2048 BC7 sRGB payload and 12 mip
+levels. The layout's 60 Hz opacity tracks time mouth poses and the lead-in. A local decode and
+playback check exercised ticks 120–273. Full in-game composition and audio were outside that test.
+See [Motor Yard visual geometry](stadium_visual.md) for the separate display mesh.
+
 Menu screens are Phyre clusters in **FrontEnd** (menus) and **StadiumShared** (in-game HUD, end-of-game tables):
 `assets/gui/baseball/scenes/{Layouts,Widgets}/export/GUI_*/GUI_*.dae` (+ `animations/*.ags`). Extract one with
 `python -I tools/mtarchive.py extract FrontEnd "GUI_Table_ModularRosterStats_Row/" out.phyre`.

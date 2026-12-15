@@ -26,4 +26,5 @@ All of them share one mod list in `%USERPROFILE%\SMB4 Mod Manager\state`.
 - Mod makers: [mod_json_reference.md](mod_json_reference.md) is the full reference (every mod step, `check`, how it
   stays safe); [../tutorials/first_mod.md](../tutorials/first_mod.md) walks through one mod.
 
-**Offline only.** Restore the originals before playing online or ranked.
+**Online:** looks-only mods (green bar) are fine; with gameplay mods on (red bar), restore the originals before
+playing online or ranked.

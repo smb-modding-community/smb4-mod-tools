@@ -14,7 +14,7 @@ Texture Tool) from **Releases**, click **Get mods...** (or add a mod's
 
 | Folder | For | What's in it |
 |---|---|---|
-| [mod-manager/](mod-manager/) | everyone | The mod loader (window app + command line) and the SMB4 Logo Tool: download, install, every mod step |
+| [mod-manager/](mod-manager/) | everyone | The mod loader (window app + command line), the SMB4 Texture Tool and the SMB4 Logo Tool: download, install, every mod step |
 | [mods/](mods/) | everyone | **Released mods** (the list the mod manager's *Get mods...* reads), community mods, a starter template and examples |
 | [tutorials/](tutorials/) | people | Step by step: install mods, make your first mod, find what to change, set up |
 | [knowledge-base/](knowledge-base/) | modders and Claude agents | How the game's files work, what can't be modded, EA's terms; agent skill in [`.claude/`](.claude/) |

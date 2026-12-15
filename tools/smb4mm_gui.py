@@ -25,12 +25,12 @@ def ui_dir():
     return os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
 
 
-def _message(text, error=True):
+def _message(text, error=True, title=TITLE):
     import tkinter as tk
     from tkinter import messagebox
     root = tk.Tk()
     root.withdraw()
-    (messagebox.showerror if error else messagebox.showinfo)(TITLE, text)
+    (messagebox.showerror if error else messagebox.showinfo)(title, text)
     root.destroy()
 
 
@@ -49,32 +49,42 @@ def make_closing(api):
     return closing
 
 
+def webview2_ok(title=TITLE):
+    """True when pywebview can show a page (Edge WebView2); else tells the player what to get."""
+    try:
+        from webview.platforms import winforms
+        if winforms._is_chromium():
+            return True
+    except Exception:  # noqa: BLE001  (no pywebview / .NET / WebView2: tell the player what to get)
+        pass
+    _message(f"This program needs Microsoft Edge WebView2 (built into Windows 10 and 11). Get it from {WEBVIEW2_URL}",
+             title=title)
+    return False
+
+
+def start_window(api, page, title, width, height, min_size, storage):
+    """Show tools/ui/<page> with `api` as pywebview.api and the close flow of make_closing; returns when closed."""
+    import webview
+    threading.excepthook = lambda a: errorlog.write(title + " (background)", a.exc_type, a.exc_value,
+                                                    a.exc_traceback)
+    win = webview.create_window(title, url=os.path.join(ui_dir(), page), js_api=api, width=width, height=height,
+                                min_size=min_size, background_color="#0b1730")
+    api._window = win
+    win.events.closing += make_closing(api)
+    webview.start(gui="edgechromium", private_mode=False, storage_path=storage)
+
+
 def main():
     if "--restore" in sys.argv[1:]:
         sys.exit(restore_only())
-    threading.excepthook = lambda a: errorlog.write(TITLE + " (background)", a.exc_type, a.exc_value,
-                                                    a.exc_traceback)
-    try:
-        import webview
-        from webview.platforms import winforms
-        ok = winforms._is_chromium()
-    except Exception:  # noqa: BLE001  (no pywebview / .NET / WebView2: tell the player what to get)
-        ok = False
-    if not ok:
-        _message("This program needs Microsoft Edge WebView2 (built into Windows 10 and 11). Get it from "
-                 f"{WEBVIEW2_URL}")
+    if not webview2_ok():
         sys.exit(1)
     try:
         api = MmApi()
     except ModError as e:   # e.g. old states that disagree (modmgr.migrate_home): tell the player, change nothing
         _message(str(e))
         sys.exit(1)
-    win = webview.create_window(TITLE, url=os.path.join(ui_dir(), "mm.html"), js_api=api, width=1344, height=820,
-                                min_size=(1100, 680), background_color="#0b1730")
-    api._window = win
-    win.events.closing += make_closing(api)
-    webview.start(gui="edgechromium", private_mode=False, storage_path=os.path.join(api._home, "webview"))
-
+    start_window(api, "mm.html", TITLE, 1344, 820, (1100, 680), os.path.join(api._home, "webview"))
 
 if __name__ == "__main__":
     main()

@@ -18,7 +18,7 @@ from smb4 import modmgr  # noqa: E402
 from smb4.modmgr import FILTER_OF, Manager, ModError, is_texture_pack, load_mod, mod_category, mod_parks  # noqa: E402
 from smb4.uiapi import Bridge  # noqa: E402
 
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 TITLE = f"SMB4 Mod Manager {VERSION}"
 STEAM_URL = f"steam://run/{modmgr.APPID}"
 FILTERS = ("All", "Stadiums", "Uniforms & Logos", "Gameplay", "Texture Packs")
@@ -81,12 +81,15 @@ def make_manager(home, game, on_log=None):
 
 
 def status_of(mm):
-    """(banner, text) for the top bar: banner 'looks' (green), 'offline' (red) or 'original' (grey)."""
+    """(banner, text, pending) for the top bar: banner 'looks' (green), 'offline' (red) or 'original' (grey);
+    pending = Apply has something to do (list changed or the game replaced modded files)."""
     en, applied = mm.state["enabled"], mm.state.get("applied", [])
     st = mm.status()
     changed = [r for r, s in st if s != "original"]
     build = mm.build_id()
+    pending = en != applied
     if any(s in ("CHANGED BY GAME", "MISSING", "missing") for _, s in st):
+        pending = True
         text = f"Game build {build}: the game updated some modded files - click 'Apply Changes' to re-apply."
     elif en != applied and not applied:
         text = f"Game build {build}: original game files. Mods turned on here are installed when you click 'Apply Changes'."
@@ -100,7 +103,7 @@ def status_of(mm):
     banner = mm.online_state()
     if banner == "original" and files:       # files changed that the applied list doesn't explain
         banner = "offline"
-    return banner, text
+    return banner, text, pending
 
 
 def restore_only():
@@ -223,7 +226,7 @@ class MmApi(Bridge):
 
     def _state(self):
         base = {"version": VERSION, "title": TITLE, "game": None, "build": "", "profile": "", "profiles": [],
-                "banner": "original", "status": NOT_FOUND, "extras": [], "rows": [],
+                "banner": "original", "status": NOT_FOUND, "pending": False, "extras": [], "rows": [],
                 "counts": {f: 0 for f in FILTERS}, "busy": self._busy}
         try:
             mm = self._manager()
@@ -265,9 +268,9 @@ class MmApi(Bridge):
                              "compat": {"level": "error", "text": f"Can't load: {m}"}})
                 continue
         counts = {f: sum(1 for r in rows if f == "All" or r["filter"] == f) for f in FILTERS}
-        banner, text = status_of(mm)
+        banner, text, pending = status_of(mm)
         return dict(base, game=self._game, build=build, profile=mm.active_profile(), profiles=mm.profiles(),
-                    banner=banner, status=text, extras=mm.extras(), rows=rows, counts=counts)
+                    banner=banner, status=text, pending=pending, extras=mm.extras(), rows=rows, counts=counts)
 
     def _row(self, mm, mid, m, lib, over, build, names, en):
         """One list row for a mod that loaded."""

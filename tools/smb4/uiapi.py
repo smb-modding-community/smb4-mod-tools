@@ -22,6 +22,12 @@ class Bridge:
         self._window = None
         self._busy = False
         self._lock = threading.Lock()
+        self._closing_ok = False
+
+    def _destroy(self):
+        self._closing_ok = True
+        if self._window is not None:
+            self._window.destroy()
 
     def _emit(self, kind, data=None):
         if self._window is not None:

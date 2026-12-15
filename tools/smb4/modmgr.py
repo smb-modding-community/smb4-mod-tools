@@ -830,6 +830,8 @@ class Manager:
         if users:
             raise ModError(f"{mid} is used by profile(s) {', '.join(users)}: take it out of them first")
         shutil.rmtree(self.mod_dir(mid))
+        if self.state.get("texture_packs", {}).pop(mid, None) is not None:   # else a later mod with this id counts as a pack
+            self.save()
         self.say(f"removed {mid} from the library")
 
     def enable(self, mid):
@@ -1689,14 +1691,15 @@ class Manager:
         self.say("restored: the game has no smb4mm changes")
 
     def extras(self):
-        """Items next to the exe that the game doesn't ship (e.g. a runtime add-on's proxy version.dll and its
-        smb4addon folder). smb4mm never installs these; they count as 'modded' for online-play safety."""
+        """DLLs next to the exe that the game doesn't ship (e.g. a runtime add-on's proxy version.dll). smb4mm never
+        installs these; they count as 'modded' for online-play safety. Other stray files and folders (another tool's
+        lock files or backups, an add-on's log folder) can't run in the game, so they don't count."""
         root = os.path.dirname(os.path.dirname(os.path.normpath(self.assets)))
         try:
             names = os.listdir(root)
         except OSError:
             return []
-        return sorted(n for n in names if n.lower() not in ORIGINAL_ROOT)
+        return sorted(n for n in names if n.lower() not in ORIGINAL_ROOT and n.lower().endswith((".dll", ".asi")))
 
     def _all_looks_only(self, mids):
         """True when every mod in mids loads and is looks-only; False when any is not or doesn't load."""

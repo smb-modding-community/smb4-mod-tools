@@ -1,0 +1,655 @@
+// DEV ONLY: a stand-in for pywebview.api so texture.html can be previewed in a browser (open texture.html?mock).
+// Never loaded in the real window (texture.html only loads it when the URL starts with ?mock).
+// All sample images are drawn on a canvas (no external image files, no real brands).
+(function () {
+  const ok = (v) => Promise.resolve({ ok: v });
+  const err = (msg) => Promise.resolve({ error: msg });
+  const emit = (kind, data) => {
+    setTimeout(() => { if (typeof ui !== "undefined" && ui.onEvent) ui.onEvent({ kind, data }); }, 15);
+  };
+
+  function makeCanvas(w, h, drawFn) {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext("2d");
+    if (drawFn) drawFn(ctx, w, h);
+    return c;
+  }
+
+  function dataUrl(w, h, drawFn) {
+    return makeCanvas(w, h, drawFn).toDataURL("image/png");
+  }
+
+  function drawWallArt(ctx, w, h, title) {
+    ctx.fillStyle = "#17382b";
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = "#21523f";
+    ctx.lineWidth = 2;
+    for (let x = w / 4; x < w; x += w / 4) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h * 0.75); ctx.stroke(); }
+    for (let y = h / 4; y < h * 0.75; y += h / 4) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+
+    const sign = (x, y, bw, bh, bg, border, t1, t2, c2) => {
+      ctx.fillStyle = bg; ctx.fillRect(x, y, bw, bh);
+      ctx.strokeStyle = border; ctx.lineWidth = 2; ctx.strokeRect(x, y, bw, bh);
+      ctx.fillStyle = "#ffffff"; ctx.font = "bold " + Math.round(bh * 0.25) + "px Segoe UI, sans-serif";
+      ctx.textAlign = "center"; ctx.fillText(t1, x + bw / 2, y + bh * 0.48);
+      ctx.fillStyle = c2; ctx.font = "bold " + Math.round(bh * 0.15) + "px Segoe UI, sans-serif";
+      ctx.fillText(t2, x + bw / 2, y + bh * 0.74);
+    };
+    const m = Math.round(w * 0.025);
+    const cw = Math.round(w * 0.5 - m * 2);
+    const ch = Math.round(h * 0.25 - m * 2);
+    sign(m, m, cw, ch, "#10254a", "#29b6f6", "PINEWOOD", "ROASTERS", "#f5c542");
+    sign(w * 0.5 + m, m, cw, ch, "#7c1d1d", "#f07272", "ROCKET SODA", "ZERO GRAVITY FIZZ", "#ffd2d2");
+    sign(m, h * 0.25 + m, cw, ch, "#17345c", "#4b6ea8", "ANCHOR MOTORS", "EST. 1984", "#cfe3ff");
+    sign(w * 0.5 + m, h * 0.25 + m, cw, ch, "#1d4232", "#4fd27a", title || "OUTFIELD", "NORTH BAY", "#bdf5cc");
+
+    ctx.fillStyle = "#133024";
+    ctx.fillRect(0, h * 0.5, w, h * 0.25);
+    ctx.fillStyle = "#f5c542";
+    ctx.font = "900 " + Math.round(h * 0.075) + "px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("330", w * 0.14, h * 0.65);
+    ctx.fillText("405", w * 0.50, h * 0.65);
+    ctx.fillText("325", w * 0.86, h * 0.65);
+
+    ctx.fillStyle = "#0d1e17";
+    ctx.fillRect(0, h * 0.75, w, h * 0.25);
+  }
+
+  function drawSampleGraphic(ctx, w, h, bg, fg, l1, l2) {
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = fg; ctx.lineWidth = Math.max(4, w * 0.02); ctx.strokeRect(6, 6, w - 12, h - 12);
+    ctx.fillStyle = fg;
+    ctx.textAlign = "center";
+    ctx.font = "900 " + Math.round(h * 0.24) + "px Segoe UI, sans-serif";
+    ctx.fillText(l1, w / 2, h * 0.48);
+    ctx.font = "bold " + Math.round(h * 0.14) + "px Segoe UI, sans-serif";
+    ctx.fillText(l2, w / 2, h * 0.74);
+  }
+
+  function drawGearPaint(ctx, w, h, key, which) {
+    ctx.fillStyle = "#e6e6e6";
+    ctx.fillRect(0, 0, w, h);
+    if (key === "ball") {
+      ctx.fillStyle = "#f7f8fc";
+      ctx.beginPath(); ctx.arc(w / 2, h / 2, w * 0.36, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#c62828"; ctx.lineWidth = Math.max(4, w * 0.025);
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath(); ctx.arc(w * 0.22, h / 2, w * 0.28, -0.9, 0.9); ctx.stroke();
+      ctx.beginPath(); ctx.arc(w * 0.78, h / 2, w * 0.28, Math.PI - 0.9, Math.PI + 0.9); ctx.stroke();
+      ctx.setLineDash([]);
+      return;
+    }
+    const pad = w * 0.16;
+    ctx.fillStyle = "#ff0000";
+    ctx.fillRect(pad, pad, w - pad * 2, h - pad * 2);
+    ctx.fillStyle = "#00c000";
+    ctx.fillRect(pad * 1.4, h * (which ? 0.32 : 0.28), w - pad * 2.8, h * 0.16);
+    ctx.fillStyle = "#0000ff";
+    ctx.fillRect(pad * 1.6, h * 0.52, w - pad * 3.2, h * 0.22);
+    ctx.fillStyle = "#111111";
+    ctx.fillRect(pad, h * 0.78, w - pad * 2, h * 0.08);
+  }
+
+  function drawGearHint(ctx, w, h) {
+    ctx.clearRect(0, 0, w, h);
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 4;
+    ctx.setLineDash([10, 6]);
+    ctx.strokeRect(w * 0.16, h * 0.16, w * 0.68, h * 0.68);
+    ctx.setLineDash([]);
+    ctx.fillStyle = "rgba(11, 23, 48, 0.72)";
+    ctx.fillRect(w * 0.26, h * 0.19, w * 0.48, 28);
+    ctx.fillRect(w * 0.26, h * 0.33, w * 0.48, 28);
+    ctx.fillRect(w * 0.26, h * 0.59, w * 0.48, 28);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 16px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("ZONE 1 (RED)", w * 0.5, h * 0.19 + 20);
+    ctx.fillText("ZONE 2 (GREEN)", w * 0.5, h * 0.33 + 20);
+    ctx.fillText("ZONE 3 (BLUE)", w * 0.5, h * 0.59 + 20);
+  }
+
+  function drawGearPreview(ctx, w, h, key, painted) {
+    ctx.fillStyle = "#1b2847";
+    ctx.fillRect(0, 0, w, h);
+    if (key === "ball") {
+      drawGearPaint(ctx, w, h, key, 0);
+      return;
+    }
+    const pad = w * 0.18;
+    ctx.fillStyle = "#1f2d5a"; // Navy
+    ctx.fillRect(pad, pad, w - pad * 2, h - pad * 2);
+    ctx.fillStyle = "#e6aa1e"; // Gold
+    ctx.fillRect(pad * 1.35, h * 0.30, w - pad * 2.7, h * 0.15);
+    ctx.fillStyle = painted ? "#29b6f6" : "#ffffff"; // White (or Cyan when edited)
+    ctx.fillRect(pad * 1.5, h * 0.52, w - pad * 3.0, h * 0.22);
+    ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 3;
+    ctx.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
+  }
+
+  const PARKS = [
+    { id: "Stadium05", name: "Motor Yard" },
+    { id: "Stadium01", name: "Apple Field" },
+    { id: "Stadium03", name: "Emerald Diamond" },
+    { id: "Stadium08", name: "Sakura Hills" },
+    { id: "Stadium12", name: "Swagger Center" },
+    { id: "Stadium14", name: "Bingata Bowl" },
+  ];
+
+  const STADIUM_DEFS = [
+    { key: "Stadium05|Detroit_FieldWall01_ALB.png", label: "Outfield wall", group: "Walls", editable: true, width: 512, height: 512,
+      panels: [
+        { label: "A1", box: [0, 0, 256, 128], visible: true },
+        { label: "A2", box: [256, 0, 256, 128], visible: true },
+        { label: "B1", box: [0, 128, 256, 128], visible: true },
+        { label: "B2", box: [256, 128, 256, 128], visible: true },
+        { label: "C1", box: [0, 256, 256, 128], visible: true },
+        { label: "C2", box: [256, 256, 256, 128], visible: true },
+        { label: "Unused", box: [0, 384, 512, 128], visible: false },
+      ],
+      draw: (ctx, w, h) => drawWallArt(ctx, w, h, "MOTOR YARD") },
+    { key: "Stadium05|Detroit_FoulWall01_ALB.png", label: "Foul-side wall", group: "Walls", editable: true, width: 512, height: 512,
+      panels: [
+        { label: "F1", box: [0, 0, 256, 256], visible: true },
+        { label: "F2", box: [256, 0, 256, 256], visible: true },
+        { label: "F3", box: [0, 256, 256, 256], visible: true },
+        { label: "F4", box: [256, 256, 256, 256], visible: true },
+      ],
+      draw: (ctx, w, h) => drawSampleGraphic(ctx, w, h, "#233b5d", "#63ccff", "FOUL WALL", "NORTH BAY") },
+    { key: "Stadium05|Detroit_BackstopWall01_ALB.png", label: "Backstop wall", group: "Walls", editable: true, width: 512, height: 512, panels: [],
+      draw: (ctx, w, h) => drawSampleGraphic(ctx, w, h, "#262f42", "#9fb0d6", "BACKSTOP", "HOME PLATE") },
+    { key: "Stadium05|Detroit_AdBoards01_ALB.png", label: "Ad boards", group: "Ads & Signs", editable: true, width: 512, height: 512, panels: [],
+      draw: (ctx, w, h) => drawSampleGraphic(ctx, w, h, "#0f2347", "#f5c542", "SUMMIT", "HARDWARE CO.") },
+    { key: "Stadium05|Detroit_Scoreboard01_ALB.png", label: "Scoreboard", group: "Ads & Signs", editable: true, width: 512, height: 256, panels: [],
+      draw: (ctx, w, h) => drawSampleGraphic(ctx, w, h, "#182033", "#3fbf63", "SCOREBOARD", "HOME  0  •  GUEST  0") },
+    { key: "Stadium05|Detroit_Seats01_ALB.png", label: "Seats", group: "Field & Stands", editable: true, width: 512, height: 512, panels: [],
+      draw: (ctx, w, h) => drawSampleGraphic(ctx, w, h, "#253b6e", "#cfe3ff", "GRANDSTAND", "BLEACHERS") },
+    { key: "Stadium05|Detroit_Grass01_ALB.png", label: "Grass", group: "Field & Stands", editable: true, width: 512, height: 512, panels: [],
+      draw: (ctx, w, h) => drawSampleGraphic(ctx, w, h, "#2e7d32", "#a5d6a7", "OUTFIELD", "TURF") },
+    { key: "Stadium05|Detroit_LightMask_NRM.png", label: "Stadium lighting mask", group: "Other", editable: false, advanced: true, width: 256, height: 256, panels: [],
+      draw: (ctx, w, h) => drawSampleGraphic(ctx, w, h, "#2a2a2a", "#888888", "LIGHT", "MASK") },
+  ];
+
+  const GEAR_DEFS = [
+    { group: "Catcher's gear and guards", key: "chest_protector", label: "Chest protector", fixed: false, guides: 1,
+      scope_note: "Every player wears this.", colour_note: "Shows in the team's 3 colours.",
+      mirror_note: "Text and numbers read backwards on the left side — use shapes and stripes.",
+      zones: [{ colour: "red", label: "Main pad (Colour 1)" }, { colour: "green", label: "Trim (Colour 2)" }, { colour: "blue", label: "Straps (Colour 3)" }] },
+    { group: "Catcher's gear and guards", key: "shin_guards", label: "Shin guards", fixed: false, guides: 1,
+      scope_note: "Every player wears this.", colour_note: "Shows in the team's 3 colours.", mirror_note: "",
+      zones: [{ colour: "red", label: "Shell (Colour 1)" }, { colour: "green", label: "Knee pad (Colour 2)" }, { colour: "blue", label: "Straps (Colour 3)" }] },
+    { group: "Catcher's gear and guards", key: "elbow_guard", label: "Elbow guard", fixed: false, guides: 1,
+      scope_note: "Every player wears this.", colour_note: "Shows in the team's 2 colours.", mirror_note: "",
+      zones: [{ colour: "red", label: "Guard (Colour 1)" }, { colour: "green", label: "Strap (Colour 2)" }] },
+    { group: "Batting gloves", key: "batting_glove_1", label: "Glove style 1", fixed: false, guides: 2,
+      scope_note: "Replaces this style for every player who wears it.", colour_note: "Shows in the team's 3 colours.", mirror_note: "",
+      zones: [{ colour: "red", label: "Back (Colour 1)" }, { colour: "green", label: "Palm (Colour 2)" }, { colour: "blue", label: "Wrist (Colour 3)" }] },
+    { group: "Cleats", key: "cleats_1", label: "High-cut cleats 1", fixed: false, guides: 1,
+      scope_note: "Replaces this style for every player who wears it.", colour_note: "Shows in the team's 3 colours.", mirror_note: "",
+      zones: [{ colour: "red", label: "Upper (Colour 1)" }, { colour: "green", label: "Laces & trim (Colour 2)" }, { colour: "blue", label: "Sole (Colour 3)" }] },
+    { group: "Bats", key: "bat_1", label: "Bat paint 1", fixed: false, guides: 1,
+      scope_note: "Replaces this style for every player who wears it.", colour_note: "Shows in the team's 2 colours.", mirror_note: "",
+      zones: [{ colour: "red", label: "Barrel (Colour 1)" }, { colour: "green", label: "Handle (Colour 2)" }] },
+    { group: "Ball", key: "ball", label: "Ball", fixed: true, guides: 1,
+      scope_note: "Every game uses this ball.", colour_note: "Fixed colours: what you paint is what you get.", mirror_note: "",
+      zones: [] },
+  ];
+
+  // Runtime state in mock
+  let state = {
+    version: "2.1.0",
+    title: "SMB4 Texture Tool 2.1.0 (preview)",
+    game: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Super Mega Baseball 4",
+    mode: "stadium",
+    park: "Stadium05",
+    advanced: false,
+    parks: PARKS,
+    name: "Motor Yard Retro Walls",
+    author: "AlexM",
+    current: "Stadium05|Detroit_FieldWall01_ALB.png",
+    opened: null,
+    changed: [],
+    busy: false,
+    saving: false,
+  };
+
+  let orig = {};     // key -> data URL
+  let hist = {};     // key -> [{ url, canvas }]
+  let whichBody = 0;
+
+  function ensureOrig(key) {
+    if (orig[key]) return orig[key];
+    const sd = STADIUM_DEFS.find((d) => d.key === key);
+    if (sd) {
+      const c = makeCanvas(sd.width, sd.height, sd.draw);
+      orig[key] = { url: c.toDataURL("image/png"), canvas: c };
+      return orig[key];
+    }
+    const gd = GEAR_DEFS.find((g) => g.key === key);
+    if (gd) {
+      const c = makeCanvas(512, 512, (ctx, w, h) => drawGearPaint(ctx, w, h, key, whichBody));
+      orig[key] = { url: c.toDataURL("image/png"), canvas: c };
+      return orig[key];
+    }
+    return null;
+  }
+
+  function curEntry(key) {
+    const h = hist[key];
+    return (h && h.length) ? h[h.length - 1] : ensureOrig(key);
+  }
+
+  function curImage(key) {
+    const e = curEntry(key);
+    return e ? e.url : null;
+  }
+
+  function changedKeys() {
+    return Object.keys(hist).filter((k) => hist[k] && hist[k].length);
+  }
+
+  function publicState() {
+    return Object.assign({}, state, { changed: changedKeys() });
+  }
+
+  function piecePayload(key) {
+    if (state.mode === "equipment") return gearPayload(key);
+    const d = STADIUM_DEFS.find((x) => x.key === key);
+    if (!d) return null;
+    return {
+      key: d.key,
+      label: d.label,
+      width: d.width,
+      height: d.height,
+      image: curImage(d.key),
+      panels: d.panels || [],
+      modified: !!(hist[d.key] && hist[d.key].length),
+      edited: changedKeys().length,
+    };
+  }
+
+  function gearPayload(key) {
+    const g = GEAR_DEFS.find((x) => x.key === key);
+    if (!g) return null;
+    const mod = !!(hist[g.key] && hist[g.key].length);
+    return {
+      key: g.key,
+      label: g.label,
+      width: 512,
+      height: 512,
+      image: curImage(g.key),
+      hint: g.fixed ? null : dataUrl(512, 512, drawGearHint),
+      preview: dataUrl(256, 256, (ctx, w, h) => drawGearPreview(ctx, w, h, g.key, mod)),
+      fixed: g.fixed,
+      guides: g.guides,
+      which: g.guides === 2 ? whichBody : 0,
+      scope_note: g.scope_note,
+      colour_note: g.colour_note,
+      mirror_note: g.mirror_note,
+      zones: g.zones,
+      modified: mod,
+      edited: changedKeys().length,
+    };
+  }
+
+  const LOCAL_PACKS = [
+    {
+      file: "%USERPROFILE%\\SMB4 Texture Packs\\Motor Yard Retro Walls.zip",
+      id: "motor-yard-retro-walls",
+      name: "Motor Yard Retro Walls",
+      author: "AlexM",
+      version: "1.0.1",
+      description: "Outfield wall ads and retro scoreboard",
+      kind: "stadium",
+      park: "Stadium05",
+      preview: dataUrl(64, 64, (ctx, w, h) => drawSampleGraphic(ctx, w, h, "#17382b", "#f5c542", "MY", "WALLS")),
+    },
+    {
+      file: "%USERPROFILE%\\SMB4 Texture Packs\\Emerald Night Lights.zip",
+      id: "emerald-night-lights",
+      name: "Emerald Night Lights",
+      author: "JordanK",
+      version: "1.0.0",
+      description: "Evening stadium trim",
+      kind: "stadium",
+      park: "Stadium03",
+      preview: dataUrl(64, 64, (ctx, w, h) => drawSampleGraphic(ctx, w, h, "#13234a", "#29b6f6", "EM", "NIGHT")),
+    },
+    {
+      file: "%USERPROFILE%\\SMB4 Texture Packs\\Classic Pro Gear.zip",
+      id: "classic-pro-gear",
+      name: "Classic Pro Gear",
+      author: "SamR",
+      version: "2.0.0",
+      description: "Two-tone catcher and batting gloves",
+      kind: "equipment",
+      preview: dataUrl(64, 64, (ctx, w, h) => drawGearPreview(ctx, w, h, "chest_protector", true)),
+    },
+  ];
+
+  const api = {
+    state: () => ok(publicState()),
+
+    pick_game: () => {
+      state.game = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Super Mega Baseball 4";
+      return ok(publicState());
+    },
+
+    set_mode: (mode, drop) => {
+      if (mode !== "stadium" && mode !== "equipment") return err("Unknown kind of pack: " + mode);
+      if (mode === state.mode) return ok(publicState());
+      const ch = changedKeys();
+      if (!drop && ch.length) return ok({ ask: "drop", count: ch.length, why: "switching kind of pack" });
+      hist = {};
+      orig = {};
+      state.mode = mode;
+      state.park = null;
+      state.current = null;
+      state.opened = null;
+      state.name = mode === "equipment" ? "My equipment pack" : "My stadium pack";
+      return ok(publicState());
+    },
+
+    set_info: (name, author) => {
+      state.name = String(name || "").trim();
+      state.author = String(author || "").trim();
+      return ok(true);
+    },
+
+    list_local_packs: () => ok({
+      folder: "%USERPROFILE%\\SMB4 Texture Packs",
+      packs: LOCAL_PACKS.map((p) => ({
+        file: p.file, id: p.id, name: p.name, author: p.author,
+        version: p.version, description: p.description, preview: p.preview,
+      })),
+      skipped: [],
+    }),
+
+    open_pack: (path, drop) => {
+      const ch = changedKeys();
+      if (!drop && ch.length) return ok({ ask: "drop", count: ch.length, why: "opening another pack" });
+      const pack = LOCAL_PACKS.find((p) => p.file === path) || LOCAL_PACKS[0];
+      state.busy = true;
+      emit("log", "--- Open a pack ---");
+      emit("log", "Opening " + pack.name + "...");
+      setTimeout(() => {
+        hist = {};
+        orig = {};
+        state.opened = { id: pack.id, version: pack.version, file: pack.file };
+        state.name = pack.name;
+        state.author = pack.author;
+        if (pack.kind === "equipment") {
+          state.mode = "equipment";
+          state.park = null;
+          state.current = "chest_protector";
+          const c = makeCanvas(512, 512, (ctx, w, h) => {
+            drawGearPaint(ctx, w, h, "chest_protector", 0);
+            ctx.fillStyle = "#00c000";
+            ctx.fillRect(w * 0.25, h * 0.22, w * 0.5, 42);
+          });
+          hist["chest_protector"] = [{ url: c.toDataURL("image/png"), canvas: c }];
+          for (const g of GEAR_DEFS) {
+            emit("thumb", { key: g.key, url: dataUrl(92, 92, (ctx, w, h) => drawGearPreview(ctx, w, h, g.key, g.key === "chest_protector")) });
+          }
+          emit("opened", { state: publicState(), select: "chest_protector" });
+        } else {
+          state.mode = "stadium";
+          state.park = pack.park || "Stadium05";
+          const firstKey = STADIUM_DEFS[0].key;
+          state.current = firstKey;
+          const c = makeCanvas(512, 512, (ctx, w, h) => {
+            drawWallArt(ctx, w, h, (PARKS.find((pk) => pk.id === state.park) || PARKS[0]).name.toUpperCase());
+            drawSampleGraphic(ctx, w * 0.45, h * 0.22, "#f5c542", "#0b1730", "SUMMIT", "HARDWARE");
+          });
+          hist[firstKey] = [{ url: c.toDataURL("image/png"), canvas: c }];
+          const rows = STADIUM_DEFS.filter((d) => state.advanced || !d.advanced).map((d) => ({
+            key: d.key, label: d.label, group: d.group, editable: d.editable,
+            modified: !!(hist[d.key] && hist[d.key].length), width: d.width, height: d.height,
+          }));
+          emit("pieces", { park: state.park, pieces: rows });
+          for (const d of rows) {
+            emit("thumb", { key: d.key, url: dataUrl(48, 48, d.draw ? d.draw : (c, w, h) => drawWallArt(c, w, h)) });
+          }
+          emit("opened", { state: publicState(), select: firstKey });
+        }
+        state.busy = false;
+        emit("done", "Open a pack");
+      }, 150);
+      return ok(true);
+    },
+
+    load_park: (park, advanced, drop) => {
+      const ch = changedKeys();
+      if (park !== state.park && !drop && ch.length) {
+        return ok({ ask: "drop", count: ch.length, why: "a pack covers one park" });
+      }
+      if (park !== state.park) {
+        hist = {};
+        orig = {};
+        state.current = null;
+      }
+      state.mode = "stadium";
+      state.park = park;
+      state.advanced = !!advanced;
+      state.busy = true;
+      const parkName = (PARKS.find((p) => p.id === park) || { name: park }).name;
+      emit("log", "--- Read the park ---");
+      emit("log", "Reading " + parkName + "...");
+      setTimeout(() => {
+        const list = STADIUM_DEFS.filter((d) => state.advanced || !d.advanced);
+        const rows = list.map((d) => ({
+          key: d.key, label: d.label, group: d.group, editable: d.editable,
+          modified: !!(hist[d.key] && hist[d.key].length), width: d.width, height: d.height,
+        }));
+        emit("pieces", { park, pieces: rows });
+        for (const d of list) {
+          emit("thumb", { key: d.key, url: dataUrl(48, 48, (ctx, w, h) => d.draw(ctx, w, h)) });
+        }
+        emit("log", rows.length + " pieces.");
+        state.busy = false;
+        emit("done", "Read the park");
+      }, 120);
+      return ok(true);
+    },
+
+    select_piece: (key) => {
+      const d = STADIUM_DEFS.find((x) => x.key === key);
+      if (!d) return err("That piece is not in this park.");
+      if (!d.editable) return err(d.label + ": not editable yet.");
+      state.current = key;
+      return ok(piecePayload(key));
+    },
+
+    put_picture: (key, box, mode) => {
+      if (!box || box.length !== 4 || box[2] < 1 || box[3] < 1) {
+        return err("First click a panel or drag a box on the picture to show where your picture goes.");
+      }
+      const d = STADIUM_DEFS.find((x) => x.key === key);
+      if (!d) return err("Piece not found.");
+      const prev = curEntry(key);
+      const c = makeCanvas(d.width, d.height, (ctx) => {
+        if (prev && prev.canvas) ctx.drawImage(prev.canvas, 0, 0);
+        else d.draw(ctx, d.width, d.height);
+        const [bx, by, bw, bh] = box;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(bx, by, bw, bh);
+        ctx.clip();
+        if (mode === "fit") {
+          ctx.fillStyle = "rgba(11, 23, 48, 0.85)";
+          ctx.fillRect(bx, by, bw, bh);
+          const s = Math.min(bw, bh);
+          const ox = bx + (bw - s) / 2;
+          const oy = by + (bh - s) / 2;
+          ctx.translate(ox, oy);
+          drawSampleGraphic(ctx, s, s, "#f5c542", "#0b1730", "SUMMIT", "HARDWARE CO.");
+        } else {
+          ctx.translate(bx, by);
+          drawSampleGraphic(ctx, bw, bh, "#f5c542", "#0b1730", "SUMMIT", "HARDWARE CO.");
+        }
+        ctx.restore();
+      });
+      (hist[key] = hist[key] || []).push({ url: c.toDataURL("image/png"), canvas: c });
+      return ok(piecePayload(key));
+    },
+
+    blank_piece: (key) => {
+      const d = STADIUM_DEFS.find((x) => x.key === key);
+      if (!d) return err("Piece not found.");
+      const c = makeCanvas(d.width, d.height, (ctx, w, h) => {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, w, h);
+      });
+      (hist[key] = hist[key] || []).push({ url: c.toDataURL("image/png"), canvas: c });
+      return ok(piecePayload(key));
+    },
+
+    undo_piece: (key) => {
+      if (!hist[key] || !hist[key].length) return err("Nothing to undo on this piece.");
+      hist[key].pop();
+      return ok(piecePayload(key));
+    },
+
+    reset_piece: (key) => {
+      if (!hist[key] || !hist[key].length) return err("This piece is already the game's original.");
+      hist[key] = [];
+      return ok(piecePayload(key));
+    },
+
+    edit_outside: (key) => {
+      const fakePath = "%USERPROFILE%\\SMB4 Texture Packs\\.work\\" + key.split("|").pop();
+      setTimeout(() => {
+        const d = STADIUM_DEFS.find((x) => x.key === key);
+        const g = GEAR_DEFS.find((x) => x.key === key);
+        const w = d ? d.width : 512;
+        const h = d ? d.height : 512;
+        const prev = curEntry(key);
+        const c = makeCanvas(w, h, (ctx) => {
+          if (prev && prev.canvas) ctx.drawImage(prev.canvas, 0, 0);
+          else if (d) d.draw(ctx, w, h);
+          else drawGearPaint(ctx, w, h, key, whichBody);
+          ctx.fillStyle = "#29b6f6";
+          ctx.fillRect(w * 0.1, h * 0.82, w * 0.8, h * 0.08);
+        });
+        const url = c.toDataURL("image/png");
+        (hist[key] = hist[key] || []).push({ url, canvas: c });
+        emit("piece_updated", {
+          key,
+          image: url,
+          modified: true,
+          edited: changedKeys().length,
+          note: (d ? d.label : g.label) + ": updated from your photo editor (mock).",
+        });
+      }, 900);
+      return ok(fakePath);
+    },
+
+    test_pattern: (key, add, confirmed) => {
+      if (add && !confirmed) {
+        return ok({
+          ask: "profile",
+          profile: "Default",
+          others: [{ id: "sample-stadium-tweaks", looks_only: true }],
+        });
+      }
+      state.busy = true;
+      emit("log", "--- Save test pattern ---");
+      setTimeout(() => {
+        state.busy = false;
+        emit("saved", {
+          name: "Motor Yard test pattern",
+          zip: "%USERPROFILE%\\SMB4 Texture Packs\\Motor Yard test pattern.zip",
+          added: !!add,
+          profile: add ? "Default" : null,
+          clashes: [],
+          warn: [],
+        });
+        emit("done", "Save the pack");
+      }, 200);
+      return ok(true);
+    },
+
+    save_pack: (name, author, add, confirmed) => {
+      const ch = changedKeys();
+      if (!ch.length) return err("Change at least one piece first.");
+      if (add && !confirmed) {
+        return ok({
+          ask: "profile",
+          profile: "Default",
+          others: [{ id: "sample-stadium-tweaks", looks_only: true }],
+        });
+      }
+      state.name = String(name || "").trim() || (state.mode === "equipment" ? "My equipment pack" : "My stadium pack");
+      state.author = String(author || "").trim();
+      state.busy = true;
+      state.saving = true;
+      emit("log", "--- Save the pack ---");
+      emit("log", "Saving the pack...");
+      setTimeout(() => {
+        state.busy = false;
+        state.saving = false;
+        emit("saved", {
+          name: state.name,
+          zip: "%USERPROFILE%\\SMB4 Texture Packs\\" + state.name + ".zip",
+          added: !!add,
+          profile: add ? "Default" : null,
+          clashes: [],
+          warn: [],
+        });
+        emit("done", "Save the pack");
+      }, 220);
+      return ok(true);
+    },
+
+    list_gear: () => {
+      if (state.mode !== "equipment") return err("Switch to Equipment first.");
+      const map = new Map();
+      for (const g of GEAR_DEFS) {
+        if (!map.has(g.group)) map.set(g.group, []);
+        map.get(g.group).push({
+          key: g.key, label: g.label, fixed: g.fixed, modified: !!(hist[g.key] && hist[g.key].length),
+        });
+      }
+      const groups = Array.from(map.entries()).map(([title, items]) => ({ title, items }));
+      state.busy = true;
+      emit("log", "--- Draw the gear ---");
+      setTimeout(() => {
+        for (const g of GEAR_DEFS) {
+          emit("thumb", {
+            key: g.key,
+            url: dataUrl(92, 92, (ctx, w, h) => drawGearPreview(ctx, w, h, g.key, !!(hist[g.key] && hist[g.key].length))),
+          });
+        }
+        state.busy = false;
+        emit("done", "Draw the gear");
+      }, 120);
+      return ok(groups);
+    },
+
+    select_gear: (key, which) => {
+      if (state.mode !== "equipment") return err("Switch to Equipment first.");
+      if (which !== null && which !== undefined) whichBody = which ? 1 : 0;
+      const g = GEAR_DEFS.find((x) => x.key === key);
+      if (!g) return err("That is not a piece of gear.");
+      state.current = key;
+      return ok(gearPayload(key));
+    },
+
+    has_changes: () => ok(changedKeys().length > 0),
+    start_pack: () => ok(null),
+    close_request: () => ok(changedKeys().length > 0 ? "ask_unsaved" : "close"),
+    close_answer: () => ok(true),
+  };
+
+  window.pywebview = {
+    api: new Proxy(api, {
+      get: (t, k) => t[k] || (() => ok(true)),
+      ownKeys: (t) => Reflect.ownKeys(t),
+      getOwnPropertyDescriptor: (t, k) => Reflect.getOwnPropertyDescriptor(t, k),
+    }),
+  };
+  window.dispatchEvent(new Event("pywebviewready"));
+})();
