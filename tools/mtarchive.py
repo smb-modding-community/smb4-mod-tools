@@ -23,8 +23,9 @@ ASSETS = smb4paths.ASSETS or r"C:\Program Files (x86)\Steam\steamapps\common\Sup
 MAGIC = b"RYHPX\x00\x00\x00"
 
 
-def chunk_files(name, assets=ASSETS):
-    idx = os.path.join(assets, name + ".mt.index")
+def chunk_files(name, assets=ASSETS, index=None):
+    """Chunk paths in `assets`; `index` reads another copy of the .mt.index (e.g. smb4mm's backup of the original)."""
+    idx = index or os.path.join(assets, name + ".mt.index")
     if not os.path.exists(idx):
         p = os.path.join(assets, name + ".mt")
         return [p] if os.path.exists(p) else []
@@ -37,9 +38,9 @@ def chunk_files(name, assets=ASSETS):
     return out
 
 
-def inflate_archive(name, assets=ASSETS):
+def inflate_archive(name, assets=ASSETS, index=None):
     d = zlib.decompressobj(-15)
-    parts = [d.decompress(open(f, "rb").read()) for f in chunk_files(name, assets)]
+    parts = [d.decompress(open(f, "rb").read()) for f in chunk_files(name, assets, index)]
     parts.append(d.flush())
     if not d.eof:
         raise ValueError(f"{name}: deflate stream incomplete")

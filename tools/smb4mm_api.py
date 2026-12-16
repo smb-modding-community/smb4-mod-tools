@@ -19,7 +19,7 @@ from smb4 import modmgr  # noqa: E402
 from smb4.modmgr import FILTER_OF, Manager, ModError, is_texture_pack, load_mod, mod_category, mod_parks  # noqa: E402
 from smb4.uiapi import Bridge  # noqa: E402
 
-VERSION = "2.3.1"
+VERSION = "2.3.2"
 TITLE = f"SMB4 Mod Manager {VERSION}"
 STEAM_URL = f"steam://run/{modmgr.APPID}"
 FILTERS = ("All", "Stadiums", "Uniforms & Logos", "Gameplay", "Texture Packs")

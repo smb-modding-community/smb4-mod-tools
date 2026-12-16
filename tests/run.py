@@ -805,6 +805,45 @@ def modmgr_edit_steps_build_from_original():
         shutil.rmtree(tmp, ignore_errors=True)
 
 @test
+def texturetool_reads_originals_while_modded():
+    # Texture Tool bug 2026-12-16: with a pack applied, the tool took the modded archive as "the original", so a
+    # reopened pack showed its edits laid over the old picture (and saves diffed against it). It must read smb4mm's backup.
+    import json, shutil, tempfile
+    import site; sys.path.append(site.getusersitepackages())
+    from smb4.modmgr import Manager, parse_index
+    from smb4 import texturetool as T
+    need_game()
+    A = os.path.join(smb4.GAME, 'D3D12', 'assets')
+    idx = 'StaticAssetsStadiumShared.mt.index'
+    ref = {'container': 'StaticAssetsStadiumShared', 'asset': 'assets/characters/baseball/Props/maps/Bat_Wood_ALB.png'}
+    tmp = tempfile.mkdtemp(prefix='smb4tt_orig_')
+    old = os.environ.get('SMB4MM_HOME')
+    try:
+        fake, home = os.path.join(tmp, 'assets'), os.path.join(tmp, 'home')
+        for rel in [idx] + parse_index(open(os.path.join(A, idx), 'rb').read()):
+            os.makedirs(os.path.dirname(os.path.join(fake, rel)), exist_ok=True)
+            shutil.copyfile(os.path.join(A, rel), os.path.join(fake, rel))
+        os.environ['SMB4MM_HOME'] = home
+        before = T._decode(ref, fake).convert('RGBA')
+        m = os.path.join(tmp, 'tt-orig')
+        os.makedirs(m)
+        json.dump({'id': 'tt-orig', 'name': 't', 'version': '0', 'format': 1, 'ops': [
+            {'op': 'texture', 'archive': ref['container'], 'asset': ref['asset'], 'edit': [{'multiply': [255, 0, 0]}]}]},
+            open(os.path.join(m, 'mod.json'), 'w'))
+        mm = Manager(home=home, assets=fake, check_running=False, on_log=lambda s: None)
+        mm.add(m)
+        mm.enable('tt-orig')
+        mm.apply()
+        assert open(os.path.join(fake, idx), 'rb').read() != open(os.path.join(A, idx), 'rb').read()   # really modded
+        assert not T.differs(before, T._decode(ref, fake)), 'Texture Tool read the modded picture as the original'
+    finally:
+        if old is None:
+            os.environ.pop('SMB4MM_HOME', None)
+        else:
+            os.environ['SMB4MM_HOME'] = old
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
 def modjson_format_and_source_rules():
     # F2: "format" (missing = 1, higher than smb4mm knows = refused); texture/loose/wwise need exactly one of
     # png|edit / wav|edit; edit steps are validated and their files must be in the mod.

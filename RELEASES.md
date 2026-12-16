@@ -3,6 +3,15 @@
 From 2.2.0 on, each release is one program: `SMB4ModManager.exe` (Mod Manager, Texture Tool and Logo Tool in one)
 plus `SHA256SUMS.txt`. (2.1.0 was `SMB4ModTools-<version>.zip` with three programs.)
 
+## 2.3.2 (2026-12-16): reopening a pack no longer mixes in the old pictures
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **Texture Tool:** when a pack was turned on in the game and you opened it again to edit, the tool took your applied
+  pack as the game's own picture. The pieces showed the new pictures with the old ones showing through, and saving
+  left parts of your picture out. The tool now always starts from the game's real original.
+- **If a pack you re-saved with 2.3.1 or older looks mixed:** the tool kept full copies of your pictures from each
+  save in `SMB4 Texture Packs\_editing\<pack>\work\saved\` (piece01.png, piece02.png, ... in the pack's order).
+
 ## 2.3.1 (2026-12-14): side walls fixed in 3D
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 

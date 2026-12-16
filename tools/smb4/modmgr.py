@@ -1023,14 +1023,18 @@ class Manager:
             self.state["files"][rel] = {"orig": cur_sha, "written": cur_sha}
         return open(cur, "rb").read()
 
-    def original_readonly(self, rel):
-        """The original bytes of a game file without taking a backup (for checks): smb4mm's backup if our
-        install is in place, else the current file."""
+    def original_path(self, rel):
+        """Where the original of a game file is, without taking a backup: smb4mm's backup if our install is in
+        place, else the game file."""
         cur = self.game(rel)
         rec = self.state["files"].get(rel)
-        if rec and sha1_file(cur) == rec["written"] and rec["written"] != rec["orig"]:
-            return open(self.backup(rel), "rb").read()
-        return open(cur, "rb").read()
+        if rec and rec["written"] != rec["orig"] and sha1_file(cur) == rec["written"]:
+            return self.backup(rel)
+        return cur
+
+    def original_readonly(self, rel):
+        """The original bytes of a game file without taking a backup (for checks)."""
+        return open(self.original_path(rel), "rb").read()
 
     # ---------- composing ----------
     def _cancel_point(self):

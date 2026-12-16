@@ -150,9 +150,20 @@ _CACHE = {"key": None, "data": {}}
 _WANT = {}                                                   # container -> asset names worth keeping
 
 
+def _orig(assets, rel):
+    """The game's own copy of a file: smb4mm's backup while a mod it applied is in the game folder (else a pack on
+    in the game would be taken as the original, and reopening or saving a pack would merge it in)."""
+    from smb4.modmgr import Manager, state_home
+    home = state_home(say=lambda s: None)
+    if not os.path.isfile(os.path.join(home, "state.json")):
+        return os.path.join(assets, *rel.split("/"))
+    return Manager(home=home, assets=assets, check_running=False, on_log=None, saves=False).original_path(rel)
+
+
 def _archive_key(cont, assets):
     import mtarchive
-    files = [os.path.join(assets, cont + ".mt.index")] + mtarchive.chunk_files(cont, assets)
+    idx = _orig(assets, cont + ".mt.index")
+    files = [idx] + mtarchive.chunk_files(cont, assets, idx)
     sig = []
     for f in files:
         try:
@@ -160,7 +171,7 @@ def _archive_key(cont, assets):
             sig.append((os.path.basename(f), st.st_size, st.st_mtime_ns))
         except OSError:
             sig.append((os.path.basename(f), None, None))
-    return (cont, os.path.abspath(assets), tuple(sig))
+    return (cont, os.path.abspath(assets), idx, tuple(sig))
 
 
 def remember(refs):
@@ -183,7 +194,7 @@ def _cluster(cont, asset, assets):
         keep = set(_WANT.get(cont, ())) | {asset}
         if _CACHE["key"] == key:
             keep |= set(_CACHE["data"])
-        blob = mtarchive.inflate_archive(cont, assets)
+        blob = mtarchive.inflate_archive(cont, assets, key[2])
         data = {nm: blob[o:o + n] for o, n, nm in mtarchive.clusters(blob) if nm in keep}
         del blob
         _CACHE.update(key=key, data=data)
@@ -205,7 +216,7 @@ def preload(refs, assets=None):
 def _decode(ref, assets):
     import phyretex
     if ref["container"] == "(loose)":
-        with open(os.path.join(assets, ref["asset"]), "rb") as f:
+        with open(_orig(assets, ref["asset"].replace("\\", "/")), "rb") as f:
             return phyretex.to_image(phyretex.parse(phyretex.inflate(f.read())))
     return phyretex.to_image(phyretex.parse(_cluster(ref["container"], ref["asset"], assets)))
 
