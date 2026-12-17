@@ -3,6 +3,17 @@
 From 2.2.0 on, each release is one program: `SMB4ModManager.exe` (Mod Manager, Texture Tool and Logo Tool in one)
 plus `SHA256SUMS.txt`. (2.1.0 was `SMB4ModTools-<version>.zip` with three programs.)
 
+## 2.4.0 (2026-12-16): the mod manager updates itself
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **Updates:** when the mod manager starts, it checks for a newer version in the background. If one is out, a bar
+  says **"Version X is out"** with **Update**, **Later** and **Release notes**. **Update** downloads the new
+  `SMB4ModManager.exe`, checks it against `SHA256SUMS.txt` (a file that doesn't match is refused), puts it in place
+  of the old one and restarts. Only full releases are offered, not pre-releases.
+- Turn the check off under **Program > Check for updates**. With no internet, nothing is shown.
+- If the program sits in a folder it can't write to, **Update** opens the release page instead.
+- 2.3.2 and older can't update themselves: get 2.4.0 by hand once.
+
 ## 2.3.2 (2026-12-16): reopening a pack no longer mixes in the old pictures
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 

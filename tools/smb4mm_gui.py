@@ -101,6 +101,9 @@ def main():
         sys.exit(restore_only())
     if not webview2_ok():
         sys.exit(1)
+    if getattr(sys, "frozen", False):   # the old exe a self-update left behind (MmApi.update_install)
+        from smb4 import selfupdate
+        selfupdate.cleanup(sys.executable)
     try:
         api = MmApi()
     except ModError as e:   # e.g. old states that disagree (modmgr.migrate_home): tell the player, change nothing

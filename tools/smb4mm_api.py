@@ -12,14 +12,15 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import webbrowser
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from smb4 import modmgr  # noqa: E402
+from smb4 import modmgr, selfupdate  # noqa: E402
 from smb4.modmgr import FILTER_OF, Manager, ModError, is_texture_pack, load_mod, mod_category, mod_parks  # noqa: E402
 from smb4.uiapi import Bridge  # noqa: E402
 
-VERSION = "2.3.2"
+VERSION = "2.4.0"
 TITLE = f"SMB4 Mod Manager {VERSION}"
 STEAM_URL = f"steam://run/{modmgr.APPID}"
 FILTERS = ("All", "Stadiums", "Uniforms & Logos", "Gameplay", "Texture Packs")
@@ -29,6 +30,21 @@ NOT_FOUND = "Super Mega Baseball 4 was not found. Use 'Change...' to pick its fo
 # ---------- helpers shared with the old window and --restore ----------
 def settings_path(home):
     return os.path.join(home, "settings.json")
+
+
+def load_settings(home):
+    """The window's settings.json ({'game': ..., 'check_updates': ...}); {} when missing or broken."""
+    try:
+        s = json.load(open(settings_path(home)))
+        return s if isinstance(s, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_settings(home, **changes):
+    s = load_settings(home)
+    s.update(changes)
+    json.dump(s, open(settings_path(home), "w"), indent=1)
 
 
 def default_home():
@@ -55,12 +71,9 @@ TOOL_APPS = {"SMB4TextureTool": "smb4texture_app", "SMB4LogoTool": "smb4logo_app
 
 def load_game_dir(home):
     """The game folder from settings.json, else found on this PC; None when neither has D3D12\\assets."""
-    try:
-        g = json.load(open(settings_path(home))).get("game")
-        if g and os.path.isdir(os.path.join(g, "D3D12", "assets")):
-            return g
-    except (OSError, ValueError):
-        pass
+    g = load_settings(home).get("game")
+    if g and os.path.isdir(os.path.join(g, "D3D12", "assets")):
+        return g
     g, _ = modmgr.find_game()
     return g
 
@@ -157,6 +170,8 @@ class MmApi(Bridge):
         self._close_after_job = False
         self._park_names = {}
         self._stamp = self._lib_stamp()
+        self._release = None                       # the newer Latest release update_check() found
+        self._exe = sys.executable if getattr(sys, "frozen", False) else None   # None: source run, banner only
 
     # ---------- internals ----------
     def _manager(self, on_log=None):
@@ -219,7 +234,8 @@ class MmApi(Bridge):
     def _state(self):
         base = {"version": VERSION, "title": TITLE, "game": None, "build": "", "profile": "", "profiles": [],
                 "banner": "original", "status": NOT_FOUND, "pending": False, "extras": [], "rows": [],
-                "counts": {f: 0 for f in FILTERS}, "busy": self._busy}
+                "counts": {f: 0 for f in FILTERS}, "busy": self._busy,
+                "check_updates": load_settings(self._home).get("check_updates", True)}
         try:
             mm = self._manager()
         except ModError:
@@ -348,7 +364,7 @@ class MmApi(Bridge):
         if not os.path.isdir(os.path.join(p, "D3D12", "assets")):
             return {"error": "That folder has no D3D12\\assets inside. Pick the game's main folder."}
         self._game = os.path.normpath(p)
-        json.dump({"game": self._game}, open(settings_path(self._home), "w"), indent=1)
+        save_settings(self._home, game=self._game)
         return {"ok": True}
 
     # ---------- profiles ----------
@@ -577,6 +593,69 @@ class MmApi(Bridge):
             packs.migrate(mm, packs.migration_candidates(mm) if yes else [])
             return True
         return self._call(go)
+
+    # ---------- updates (Latest release of the public repo) ----------
+    def update_check(self):
+        """None, or {'version', 'can_install'} when the Latest release is newer. pywebview runs each call on its own
+        thread, so the window never waits for this; offline or rate-limited is simply None."""
+        def go():
+            if not load_settings(self._home).get("check_updates", True):
+                return None
+            rel = selfupdate.latest()
+            if not selfupdate.newer(rel, VERSION):
+                return None
+            self._release = rel
+            return {"version": rel["version"], "can_install": self._exe is not None}
+        return self._call(go)
+
+    def update_setting(self, on):
+        return self._call(lambda: save_settings(self._home, check_updates=bool(on)))
+
+    def update_notes(self):
+        return self._call(lambda: bool(self._release) and webbrowser.open(self._release["page"]))
+
+    def update_install(self):
+        """Download, check the sha256, swap the exe, restart. 'page' when the exe folder is read-only (the release
+        page opens instead)."""
+        rel, exe = self._release, self._exe
+        if not rel:
+            return {"error": "No update was found."}
+        if exe is None:
+            return {"error": "This copy runs from source: get the new version from the release page."}
+        if self._busy:
+            return {"error": "Still working on the last step - wait until it says done."}
+        if self._other_windows():
+            return {"error": "Close the Texture Tool and Logo Tool windows first (so nothing unsaved is lost)."}
+        if not selfupdate.writable(os.path.dirname(exe)):
+            webbrowser.open(rel["page"])
+            return {"ok": "page"}
+
+        def run(say):
+            tmp = tempfile.mkdtemp(prefix="smb4mm-update-")
+            try:
+                say(f"Downloading SMB4 Mod Manager {rel['version']}...")
+                new = selfupdate.download(rel, tmp)
+                say("Checksum OK. Replacing the program...")
+                selfupdate.swap(new, exe)
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+
+        def done(kind):
+            if kind == "done":
+                self._restart(exe)
+        return self._start_job(f"Update to {rel['version']}", run, on_done=done)
+
+    def _other_windows(self):
+        try:
+            import webview
+            return len(webview.windows) > 1
+        except ImportError:
+            return False
+
+    def _restart(self, exe):
+        # a fresh one-file program, not one that reuses this process's unpacked files (PyInstaller 6.9+)
+        subprocess.Popen([exe], env=dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1"), close_fds=True)
+        self._destroy()
 
     # ---------- closing ----------
     def close_request(self):

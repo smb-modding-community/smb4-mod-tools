@@ -4318,6 +4318,103 @@ def mmapi_broken_mod_turned_on():
         shutil.rmtree(tmp, ignore_errors=True)
 
 @test
+def mmapi_selfupdate():
+    # U2 (2026-12-16): update check + self-update from a fake local release (no network): version compare, checksum
+    # refusal, https-only downloads for the real check, the exe swap + restart, the settings toggle.
+    import hashlib, json, shutil, tempfile, time
+    import smb4mm_api as A
+    from smb4 import selfupdate as U
+    from smb4.modmgr import ModError
+    tmp = tempfile.mkdtemp(prefix='selfupd_')
+    old_env = os.environ.get('SMB4MM_RELEASE')
+    try:
+        rel = os.path.join(tmp, 'rel'); os.makedirs(rel)
+        exe_src = os.path.join(rel, U.EXE); open(exe_src, 'wb').write(b'NEW EXE')
+        sums = os.path.join(rel, U.SUMS)
+        open(sums, 'w').write(hashlib.sha256(b'NEW EXE').hexdigest() + '  ' + U.EXE + '\n')
+        page = 'https://github.com/x/y/releases/tag/v9.0.0'
+        api_json = os.path.join(rel, 'latest.json')
+        json.dump({'tag_name': 'v9.0.0', 'html_url': page, 'prerelease': False,
+                   'assets': [{'name': U.EXE, 'browser_download_url': exe_src},
+                              {'name': U.SUMS, 'browser_download_url': sums}]}, open(api_json, 'w'))
+        os.environ['SMB4MM_RELEASE'] = api_json
+        r = U.latest()
+        assert r == {'version': '9.0.0', 'page': page, 'exe': exe_src, 'sums': sums}, r
+        assert U.newer(r, '2.3.2') and not U.newer(r, '9.0.0') and not U.newer(None, '1.0')
+        assert U.newer({'version': '2.10.0'}, '2.9.1'), 'numeric, not text, compare'
+        open(os.path.join(rel, 'bad.json'), 'w').write('{ broken')
+        assert U.latest(os.path.join(rel, 'bad.json')) is None and U.latest(os.path.join(rel, 'nope.json')) is None
+        # checksum: good file kept, bad file refused and deleted
+        dl = os.path.join(tmp, 'dl'); os.makedirs(dl)
+        assert open(U.download(r, dl), 'rb').read() == b'NEW EXE'
+        open(sums, 'w').write('0' * 64 + '  ' + U.EXE + '\n')
+        try:
+            U.download(r, dl); raise AssertionError('mismatch accepted')
+        except ModError as e:
+            assert 'checksum' in str(e)
+        assert not os.path.exists(os.path.join(dl, U.EXE)), 'a refused download must not stay'
+        open(sums, 'w').write(hashlib.sha256(b'NEW EXE').hexdigest() + ' *' + U.EXE + '\n')   # binary-mode line
+        U.download(r, dl)
+        # the real check (https API) never reads local files named by a release
+        del os.environ['SMB4MM_RELEASE']
+        try:
+            U._get(exe_src, 100); raise AssertionError('local file read for an https check')
+        except ModError:
+            pass
+        os.environ['SMB4MM_RELEASE'] = api_json
+        # swap + cleanup
+        app = os.path.join(tmp, 'app'); os.makedirs(app)
+        exe = os.path.join(app, U.EXE); open(exe, 'wb').write(b'OLD EXE')
+        new = os.path.join(dl, U.EXE)
+        U.swap(new, exe)
+        assert open(exe, 'rb').read() == b'NEW EXE' and open(U.old_path(exe), 'rb').read() == b'OLD EXE'
+        U.cleanup(exe)
+        assert not os.path.exists(U.old_path(exe)) and U.writable(app)
+        # the window's API: setting off -> no check; source run -> banner without Update; exe -> swap + restart
+        open(exe, 'wb').write(b'OLD EXE')
+        home = os.path.join(tmp, 'home')
+        api = A.MmApi(home=home, game=None)
+        A.save_settings(home, game='C:/somewhere')
+        assert api.state()['ok']['check_updates'] is True
+        assert api.update_setting(False) == {'ok': None} and api.update_check() == {'ok': None}
+        assert A.load_settings(home) == {'game': 'C:/somewhere', 'check_updates': False}, 'settings merge, not replace'
+        assert api.state()['ok']['check_updates'] is False
+        api.update_setting(True)
+        assert api.update_check() == {'ok': {'version': '9.0.0', 'can_install': False}}
+        api._exe = None
+        assert 'source' in api.update_install()['error']
+        restarted = []
+        api._exe, api._restart = exe, restarted.append
+        assert api.update_check()['ok']['can_install'] is True
+        assert api.update_install() == {'ok': True}
+        end = time.time() + 20
+        while api._busy or not restarted:
+            assert time.time() < end, 'update job did not finish'
+            time.sleep(0.05)
+        assert restarted == [exe] and open(exe, 'rb').read() == b'NEW EXE'
+        assert open(U.old_path(exe), 'rb').read() == b'OLD EXE'
+        # a bad checksum through the window: error, the program stays as it was, no restart
+        open(exe, 'wb').write(b'OLD EXE'); os.remove(U.old_path(exe))
+        open(sums, 'w').write('0' * 64 + '  ' + U.EXE + '\n')
+        events, restarted[:] = [], []
+        api._emit = lambda k, d=None: events.append((k, d))
+        api.update_install()
+        while not any(k in ('done', 'error') for k, _ in events):
+            assert time.time() < end + 20, 'update job did not finish'
+            time.sleep(0.05)
+        assert [k for k, _ in events][-1] == 'error' and not restarted
+        assert open(exe, 'rb').read() == b'OLD EXE' and not os.path.exists(U.old_path(exe))
+        # the program's own requests: no token, a generic agent
+        src = open(os.path.join(ROOT, 'tools', 'smb4', 'selfupdate.py'), encoding='utf-8').read()
+        assert '/releases/latest' in src and 'Authorization' not in src and '"User-Agent": "smb4mm"' in src
+    finally:
+        if old_env is None:
+            os.environ.pop('SMB4MM_RELEASE', None)
+        else:
+            os.environ['SMB4MM_RELEASE'] = old_env
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
 def mmapi_pack_offer_no_game():
     # 2.0 window (final review): no game folder -> the pack-move offer is simply "nothing to ask", not an error box.
     import shutil, tempfile

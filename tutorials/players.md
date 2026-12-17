@@ -122,6 +122,13 @@ When the top bar says **"Game files are original"** (blue-grey), you're clear to
 
 ## Good to know
 
+- **Updates (versions after 2.3.2):** when a newer version is out, the mod manager shows **"Version X is out"** in
+  the bottom right: **Update** downloads it, checks it against the release's checksum, swaps the program and starts
+  the new one (your mods, list and settings stay). **Release notes** opens the release page, **Later** hides it until
+  next start. Only full releases are offered, not test (pre-)releases. If the program's folder can't be written to,
+  the release page opens instead. Turn the check off with **Check for updates** under *Program* on the right. Close
+  the Texture Tool and Logo Tool windows first. Offline, nothing is shown.
+
 - **Game updates:** after Super Mega Baseball 4 updates, open the mod manager and click **Apply changes** again.
   It notices the new files, takes them as the new originals, and reinstalls your mods. A mod made for an older game
   version usually still works; if one doesn't, the log says which.

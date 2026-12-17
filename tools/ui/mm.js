@@ -18,6 +18,7 @@ async function refresh() {
   drawHeader();
   drawStatus();
   drawChips();
+  $("checkUpdates").checked = st.check_updates !== false;
   setBusy(!!st.busy);   // Python's flag is the truth: a job that failed fast may have ended before the page heard of it
 }
 
@@ -347,6 +348,26 @@ async function offerPackMove() {
   refresh();
 }
 
+// ---------- updates: a banner when the repo's Latest release is newer (checked once at start) ----------
+async function checkUpdate() {
+  const u = await call(pywebview.api.update_check());
+  if (!u) return;
+  $("updateText").textContent = "";
+  $("updateText").append(el("b", { text: "Version " + u.version + " is out." }),
+    u.can_install ? "" : " Get it from the release page.");
+  $("updateGo").hidden = !u.can_install;
+  $("update").hidden = false;
+}
+
+async function installUpdate() {
+  if (!await ui.confirm(T(), "Download the new version, check it, and restart the mod manager?\n(Your mods and settings stay as they are.)", "Update")) return;
+  const r = await call(pywebview.api.update_install());
+  if (r === undefined) return;
+  $("update").hidden = true;
+  if (r === "page") ui.alert(T(), "This folder can't be written to, so the release page opened: download SMB4ModManager.exe there.");
+  else { setBusy(true); refresh(); }   // the job's log shows the download; the program restarts when it is done
+}
+
 // ---------- wiring ----------
 function wire() {
   const api = pywebview.api;
@@ -380,6 +401,10 @@ function wire() {
   btn("cancel", "x", () => call(api.cancel()));
   btn("logToggle", "log", () => { document.body.classList.toggle("keeplog"); document.body.classList.toggle("showlog", document.body.classList.contains("keeplog") || busy); });
   $("ruleIcon").appendChild(icon("warn"));
+  $("checkUpdates").addEventListener("change", (e) => call(api.update_setting(e.target.checked)));
+  btn("updateGo", "down", installUpdate);
+  btn("updateLater", null, () => { $("update").hidden = true; });
+  btn("updateNotes", null, () => call(api.update_notes()));
   window.addEventListener("focus", async () => { if (!busy && (await call(api.stamp_changed()))) refresh(); });
   document.addEventListener("keydown", (e) => {
     if (document.querySelector(".overlay") || e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
@@ -398,4 +423,5 @@ whenApiReady(async () => {
   wire();
   await refresh();
   offerPackMove();
+  checkUpdate();
 });

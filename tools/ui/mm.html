@@ -88,6 +88,11 @@
   .packrow img, .packrow .noimg { width: 40px; height: 40px; border-radius: 6px; background: #0c1938; object-fit: cover; flex: none; }
   .packcols { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; min-height: 300px; }
   .packcols .side { display: flex; flex-direction: column; gap: 6px; justify-content: center; }
+  #update { position: fixed; right: 16px; bottom: 58px; z-index: 5; display: flex; gap: 10px; align-items: center;
+            padding: 10px 14px; border-color: var(--gold); box-shadow: 0 6px 20px rgba(0,0,0,.5); }
+  #update[hidden] { display: none; }
+  #update b { color: var(--gold); }
+  aside .check { display: flex; gap: 6px; align-items: center; font-size: 12.5px; cursor: pointer; }
   .packcols .lst { border: 1px solid var(--line); border-radius: 8px; overflow: auto; max-height: 52vh; }
 </style>
 </head>
@@ -148,10 +153,17 @@
     <div class="label">Selection</div>
     <button class="btn block" id="toggle">Turn On / Off</button>
     <button class="btn block danger" id="remove">Remove Mod</button>
+    <div class="label">Program</div>
+    <label class="check"><input type="checkbox" id="checkUpdates"> Check for updates</label>
   </aside>
 </main>
 
 <div class="card" id="logbox"></div>
+<div class="card" id="update" hidden><span id="updateText"></span>
+  <button class="btn gold" id="updateGo">Update</button>
+  <button class="btn" id="updateLater">Later</button>
+  <button class="btn" id="updateNotes">Release notes</button>
+</div>
 <footer>
   <button class="btn go" id="applyLaunch"><span id="applyLaunchText">Apply Changes &amp; Launch Game</span></button>
   <button class="btn primary" id="apply">Apply Changes</button>
