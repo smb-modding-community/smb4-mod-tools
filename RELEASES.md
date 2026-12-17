@@ -3,6 +3,16 @@
 From 2.2.0 on, each release is one program: `SMB4ModManager.exe` (Mod Manager, Texture Tool and Logo Tool in one)
 plus `SHA256SUMS.txt`. (2.1.0 was `SMB4ModTools-<version>.zip` with three programs.)
 
+## 2.6.0 (2026-12-17): score bug background, easier mowing pattern
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **Texture Tool, score bug background:** **Score bug & jumbotron > Score bug** now has the score bug's background:
+  the dark bar and the two score boxes are one picture, so you can repaint them (team colours, a texture, ...).
+  Also the pressure meter's background. (2.5.0 said these couldn't be changed: they can.) Paint them in your own
+  photo editor like stadium pieces; the Score bug group is now listed first.
+- **Texture Tool, mowing pattern:** where no grass grows (infield dirt, base paths, track) now shows faint brown
+  instead of see-through, so you can see where you are painting.
+
 ## 2.5.0 (2026-12-17): grass mowing patterns, score bug and jumbotron pictures
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 

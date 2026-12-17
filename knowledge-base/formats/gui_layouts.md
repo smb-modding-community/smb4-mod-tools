@@ -19,7 +19,12 @@ Proven in game with `lab-hud-debug` (labelled colour pictures, 2 rounds, Tiger D
 - In-game HUD = `GUI_HUD.DAE` (StadiumShared, ~3 MB layout). The score bug is its nodes `TextHook_Team/ScoreHome/Away`,
   `WidgetHook_TeamLogo_01/02`, `WidgetHook_ScoreCountDot01_B01..04/S01..03/O01..03`, `TextHook_Outs/Inning`.
   ✅ Only picture of its own: `GUI_ScoreCountDot01.png` (StadiumShared, RGBA8 43×59, 6 mips; the game tints it,
-  lit = brighter). ✅ Its bar and score boxes are flat material colours: swapping `GUI_Block01/02/03s/12`,
+  lit = brighter). ✅ (S2 2026-12-17) Its bar and score boxes ARE a picture: `GUI_HUD_MatchSummaryBG.png`
+  (StadiumShared, BC7 1180×196; a copy in FrontEnd), the texture of the `BG` mesh under `GUI_HUD_MatchSummary1`
+  (= the score bug); navy/gold test seen in game. Also under it: `GUI_PressureBG01.png` (pressure meter),
+  `GUI_Arrow16.png` (Root; inning arrow), `GUI_TeamLogo_Sm.png`. Material tint = PParameterBuffer floats at
+  object +224/228/232 (RGB; 23 distinct values in GUI_HUD; count dots 0.137 grey), +260 opacity-like; buffers are
+  ssGUI.fx, texture = the buffer's user-fixup import. The S1 test below swapped the wrong blocks: swapping `GUI_Block01/02/03s/12`,
   `GUI_Notch01` (Root) and `GUI_Parallelogram02/03/04/07`, `GUI_LabelBG01`, `GUI_Line07`, `GUI_Block24`,
   `GUI_Block03`, `GUI_Block17`, `GUI_WhiteOpacityBG` changed menus (rows = Block03s, dialogs = Block17), not the bug.
 - `GUI_ScoreBoard01` (StadiumShared) is a line score (innings 1-10, R/H/E) of coloured quads; not seen in this test.

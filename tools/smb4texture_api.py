@@ -23,7 +23,7 @@ from smb4 import gear, logotool, modmgr, packs, park3d, texturetool as T  # noqa
 from smb4.modmgr import ModError  # noqa: E402
 from smb4.uiapi import Bridge  # noqa: E402
 
-VERSION = "2.5.0"
+VERSION = "2.6.0"
 TITLE = f"SMB4 Texture Tool {VERSION}"
 THUMB = 48
 GEAR_TILE = 92
@@ -157,7 +157,7 @@ class TextureApi(Bridge):
                 if key_of(r) not in self._hist:      # an edited piece keeps the name it had when changed
                     self._by_key[key_of(r)] = r
             rows = [self._piece_row(self._by_key.get(key_of(r), r)) for r in refs]
-        groups = sorted({r["group"] for r in rows}, key=lambda g: (g == "Other", g))
+        groups = sorted({r["group"] for r in rows}, key=lambda g: (g == "Other", g != "Score bug", g))   # bug above ~100 jumbotron shows
         rows.sort(key=lambda r: groups.index(r["group"]))
         self._emit("pieces", {"park": park, "pieces": rows})
         from PIL import Image

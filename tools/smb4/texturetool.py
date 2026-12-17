@@ -18,13 +18,15 @@ import smb4paths  # noqa: E402
 
 PARKS = [f"Stadium{i:02d}" for i in range(24)]
 # Not a park: the shared in-game GUI pictures (StadiumShared): the score bug's count dots and every jumbotron screen.
-# Proven in game 2026-12-16 (lab-hud-debug). The score bug's bar and boxes are flat layout colours, not pictures.
+# Proven in game 2026-12-16 (lab-hud-debug); the bar + score boxes picture (MatchSummaryBG) 2026-12-17 (S2).
 SCOREBOARD = "StadiumShared"
 PIECE_SETS = PARKS + [SCOREBOARD]
 SCOREBOARD_NAME = "Score bug & jumbotron"
 # (regex on the file name, label, group); first match wins; anything else is hidden unless 'Show every piece'
 HUD_RULES = [
     (r"^GUI_ScoreCountDot01\.png$", "Count dots (balls, strikes, outs)", "Score bug"),
+    (r"^GUI_HUD_MatchSummaryBG\.png$", "Background (bar and score boxes)", "Score bug"),
+    (r"^GUI_PressureBG01\.png$", "Pressure meter background", "Score bug"),
     (r"^GUI_JumboTron_BG01\.png$", "Jumbotron background (batter vs pitcher)", "Jumbotron"),
     (r"^(GUI_)?Jumbo[Tt]ron_", None, "Jumbotron shows"),
 ]
@@ -53,22 +55,30 @@ def is_mow(ref):
     return bool(_MOW.search(ref.get("asset", "")))
 
 
+_MOW_GROUND = (150, 110, 70, 70)    # dirt/track (no grass) shown faintly brown so painters can see where they are
+
+
 def mow_view(raw):
-    """Upright raw mask -> the grey mowing picture the tool shows (B as grey, grass area opaque)."""
+    """Upright raw mask -> the grey mowing picture the tool shows: B as grey where grass grows (alpha = A), and a
+    faint brown where no grass grows (A = 0) so the dirt and track show through."""
+    import numpy as np
     from PIL import Image
-    r, g, b, a = raw.convert("RGBA").split()
-    return Image.merge("RGBA", (b, b, b, a))
+    r = np.asarray(raw.convert("RGBA"), np.uint8)
+    v = np.dstack([r[..., 2], r[..., 2], r[..., 2], r[..., 3]])
+    v[r[..., 3] == 0] = _MOW_GROUND
+    return Image.fromarray(v, "RGBA")
 
 
 def mow_merge(raw, edited):
-    """Upright raw mask + edited grey picture -> raw mask with B = the edit's brightness wherever the edit is not
-    fully transparent (editors may blank the colour of transparent pixels); R, G, A stay the game's."""
+    """Upright raw mask + edited grey picture -> raw mask with B = the edit's brightness where grass grows (A > 0)
+    and the edit is not fully transparent (editors may blank the colour of transparent pixels); B under no grass,
+    and R, G, A, stay the game's."""
     import numpy as np
     from PIL import Image
     out = np.asarray(raw.convert("RGBA"), np.uint8).copy()
     e = edited.convert("RGBA")
     lum = np.asarray(e.convert("RGB").convert("L"), np.uint8)
-    seen = np.asarray(e.getchannel("A")) > 0
+    seen = (np.asarray(e.getchannel("A")) > 0) & (out[..., 3] > 0)
     out[..., 2] = np.where(seen, lum, out[..., 2])
     return Image.fromarray(out, "RGBA")
 
@@ -287,7 +297,7 @@ def thumbnails(refs, size=48, assets=None, cache_dir=None):
     remember(refs)
     tdir = os.path.join(_cache_dir(cache_dir), "thumbs")
     for r in refs:
-        h = hashlib.sha1(f"{r['container']}|{r['asset']}|{size}{'|mow' if is_mow(r) else ''}".encode()).hexdigest()[:20]
+        h = hashlib.sha1(f"{r['container']}|{r['asset']}|{size}{'|mow2' if is_mow(r) else ''}".encode()).hexdigest()[:20]
         path = os.path.join(tdir, h + ".png")
         img = None
         try:

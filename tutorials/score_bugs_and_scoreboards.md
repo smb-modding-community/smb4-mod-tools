@@ -7,7 +7,9 @@ Everything here is a picture swap, so the result is a **looks-only** mod (fine o
 
 | Where | Piece | In the Texture Tool |
 |---|---|---|
-| Score bug (top of the screen) | Count dots (balls, strikes, outs). The game tints them: the lit dot is drawn brighter. | **Score bug & jumbotron** → Score bug |
+| Score bug (top of the screen) | Background: the dark bar and the two grey score boxes, one picture (1180×196) ✅ 2026-12-17 | **Score bug & jumbotron** → Score bug |
+| Score bug | Pressure meter background | **Score bug & jumbotron** → Score bug |
+| Score bug | Count dots (balls, strikes, outs). The game tints them: the lit dot is drawn brighter. | **Score bug & jumbotron** → Score bug |
 | Jumbotron, every park | Background of the batter-vs-pitcher screen (960×540) | **Score bug & jumbotron** → Jumbotron |
 | Jumbotron, every park | The pictures of the jumbotron shows: home run and grand slam animations, the ads (pizza, hot dog movie, crab, pyramid, deep water, hypnotic food), static | **Score bug & jumbotron** → Jumbotron shows |
 | A park's scoreboard / jumbotron frame | e.g. Peril Point's frame, Big Sky Park's and Tiger Den's jumbotron base, Stade Royale's jumbotron, Golden Field's jumbotron ads | that park → Ads & signs → **Scoreboard** |
@@ -18,7 +20,9 @@ The jumbotron pictures are shared: one change shows in every park.
 
 1. Open the Texture Tool (Mod Manager → Texture Tool, or `python -I tools/smb4texture_app.py`).
 2. Stadium Pack → pick **Score bug & jumbotron** at the bottom of the park list (or a park, for its scoreboard frame).
-3. Pick a piece, put your picture in (or Edit in your photo editor), Save. Draw it the right way up: the tool turns
+3. Pick a piece (the **Score bug** group is at the top), put your picture in, or click **Edit in My Photo Editor**
+   and paint it there (Paint, Paint.NET, ...): every save there shows in the tool at once, see-through edges stay
+   see-through even if your editor drops transparency. Then Save. Draw it the right way up: the tool turns
    it the way the game stores it.
 4. Turn the pack on in the mod manager and Apply (game closed).
 
@@ -26,8 +30,6 @@ A pack covers one entry of the list, so a score bug pack and a park pack are two
 
 ## What is NOT editable (with pictures)
 
-- **The score bug's bar and boxes** (the dark band, the grey score boxes, the inning arrow): flat colours stored in
-  the HUD layout, not pictures. Repainting the generic GUI blocks changes the menus, not the score bug.
 - **Text and numbers** (team names, score, inning, count letters, the jumbotron's names and stats): drawn by the game
   from its fonts; the team logos come from the teams.
 - **Layout and positions**: where each piece sits and how big it is comes from the HUD layout and the game's code;

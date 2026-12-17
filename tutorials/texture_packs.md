@@ -43,7 +43,8 @@ file sits next to the game's program: restore the originals before going online.
 
 **Mowing pattern** (in the **Field** group) is the park's grass stripes, shown in grey: lighter grey = a lighter
 stripe, darker grey = a darker stripe. Paint stripes, checks or circles in grey; colour turns into grey. The
-transparent parts are where no grass grows (dirt, track): painting there does nothing. Every park has one except
+faint brown parts are where no grass grows (infield dirt, base paths, track, outside the field): they are there so
+you can see where you are, and painting there does nothing. Every park has one except
 Peril Point (artificial turf).
 
 The last entry of the Park list, **Score bug & jumbotron**, holds the score bug's count dots and the jumbotron

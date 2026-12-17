@@ -2868,13 +2868,19 @@ def texturetool_mowing_pattern():
     assert 'DXT5'.startswith(smb4assets.ENCODABLE)
     rs = np.random.RandomState(2)
     raw = rs.randint(0, 256, (64, 64, 4)).astype(np.uint8)
+    raw[..., 3] |= 1
+    raw[:, :8, 3] = 0                            # no grass here: shown faintly brown, B never written
     v = np.asarray(T.mow_view(Image.fromarray(raw, 'RGBA')))
-    assert (v[..., 0] == raw[..., 2]).all() and (v[..., 2] == raw[..., 2]).all() and (v[..., 3] == raw[..., 3]).all()
+    g = raw[..., 3] > 0
+    assert (v[g][:, 0] == raw[g][:, 2]).all() and (v[g][:, 2] == raw[g][:, 2]).all() and (v[g][:, 3] == raw[g][:, 3]).all()
+    assert (v[~g] == T._MOW_GROUND).all()
     e = np.zeros((64, 64, 4), np.uint8)
     e[:32] = (100, 100, 100, 255)                # painted half; the other half transparent (colour blanked)
     m = np.asarray(T.mow_merge(Image.fromarray(raw, 'RGBA'), Image.fromarray(e, 'RGBA')))
     assert (m[..., [0, 1, 3]] == raw[..., [0, 1, 3]]).all()
-    assert (m[:32, :, 2] == 100).all() and (m[32:, :, 2] == raw[32:, :, 2]).all()
+    assert (m[:32, 8:, 2] == 100).all() and (m[32:, :, 2] == raw[32:, :, 2]).all()
+    assert (m[:, :8, 2] == raw[:, :8, 2]).all()
+    assert not T.differs(Image.fromarray(raw, 'RGBA'), T.mow_merge(Image.fromarray(raw, 'RGBA'), T.mow_view(Image.fromarray(raw, 'RGBA'))))
 
 @test
 def texturetool_box_maps_pattern():
@@ -4604,11 +4610,16 @@ def hud_scoreboard_pieces():
         dots, bg = refs['Count dots (balls, strikes, outs)'], refs['Jumbotron background (batter vs pitcher)']
         assert (dots['width'], dots['height'], dots['fmt']) == (43, 59, 'RGBA8_SRGB') and (bg['width'], bg['height']) == (960, 540)
         assert all(r['group'] in ('Score bug', 'Jumbotron', 'Jumbotron shows') for r in refs.values()), refs.keys()
+        # S2 (2026-12-17): the bug's bar + score boxes are a picture of their own (GUI_HUD_MatchSummary's BG material)
+        sbg = refs['Background (bar and score boxes)']
+        assert sbg['asset'].endswith('GUI_HUD_MatchSummaryBG.png') and sbg['editable'], sbg
+        assert refs['Pressure meter background']['editable']
         api = A.TextureApi(home=os.path.join(tmp, 'home2'), game=smb4.GAME)
         ev = []
         api._emit = lambda k, d=None: ev.append((k, d))
         assert 'ok' in api.load_park(T.SCOREBOARD)
         _texapi_wait(api, ev)
+        assert [d for kk, d in ev if kk == 'pieces'][-1]['pieces'][0]['group'] == 'Score bug', 'score bug listed first'
         k = A.key_of(dots)
         assert api.select_piece(k)['ok']
         top = os.path.join(tmp, 'top.png'); im = Image.new('RGBA', (43, 59), (0, 0, 255, 255))
@@ -4624,6 +4635,22 @@ def hud_scoreboard_pieces():
         png = Image.open(z.open([f for f in z.namelist() if f.endswith(op['png'])][0])).convert('RGBA')
         assert png.getpixel((20, 58))[:3] == (255, 255, 0), 'stored upside down (proven in game)'
         assert T.pack_park(mod['ops']) == (T.SCOREBOARD, False)
+        # 3) S3 (2026-12-17): the score bug background through the photo-editor round trip, saved the way MS Paint
+        # saves (no transparency): the bar's see-through corners must stay see-through.
+        old_editor, T.open_in_editor = T.open_in_editor, lambda p: None
+        try:
+            kb = A.key_of(sbg)
+            work = api.edit_outside(kb)['ok']
+            im = Image.open(work).convert('RGB')
+            im.paste((20, 40, 140), (300, 60, 400, 120)); im.save(work)
+            api._poll_editor()
+            up = [d for kk, d in ev if kk == 'piece_updated'][-1]
+            assert up['key'] == kb, up
+            got = api._image(kb)
+            assert got.getpixel((350, 90))[:3] == (20, 40, 140), got.getpixel((350, 90))
+            assert got.getpixel((0, 0))[3] == T.load_original(sbg).getpixel((0, 0))[3] == 0, 'corner stays clear'
+        finally:
+            T.open_in_editor = old_editor
     finally:
         if old_env is None: os.environ.pop('SMB4_TEXTURE_PACKS', None)
         else: os.environ['SMB4_TEXTURE_PACKS'] = old_env
