@@ -1440,8 +1440,39 @@ class Manager:
             raise ModError(f"{mid}: {png} encodes to {len(px)} bytes, texture needs {len(t['pixels'])}")
         return px
 
+    def _compose_single(self, archive, items, files):
+        """A single-file archive (`<Name>.mt`, no index, e.g. Root: shared GUI pictures): one raw-DEFLATE stream of
+        clusters. Only same-size texture/cluster swaps; the whole file is re-deflated."""
+        rel = f"{archive}.mt"
+        blob = bytearray(phyretex.inflate(self.original(rel)))
+        where = {}
+        for o, ln, nm in mtarchive.clusters(bytes(blob)):
+            where.setdefault(nm, []).append((o, ln))
+        for k, mid, op, d in items:
+            self._cancel_point()
+            if op["op"] not in ("texture", "cluster"):
+                raise ModError(f"{mid}: {op['op']} ops can't change the single-file archive {archive}")
+            hit = where.get(op["asset"], [])
+            if len(hit) != 1:
+                raise ModError(f"{mid}: {op['asset']} found {len(hit)} times in {archive}")
+            o, n = hit[0]
+            if op["op"] == "cluster":
+                new = open(os.path.join(d, op["file"]), "rb").read()
+                if len(new) != n:
+                    raise ModError(f"{mid}: {op['file']} is {len(new)} bytes, cluster is {n}")
+                blob[o:o + n] = new
+            else:
+                t = phyretex.parse(bytes(blob[o:o + n]))
+                px = self._pixels(t, self._tex_source(t, op, d, mid), mid)
+                blob[o + n - len(px):o + n] = px
+        raw = phyretex.deflate(bytes(blob))
+        assert phyretex.inflate(raw) == bytes(blob)
+        files[rel] = raw
+
     def _compose_archive(self, archive, items, files, added):
         idx_rel = f"{archive}.mt.index"
+        if not os.path.exists(self.game(idx_rel)) and os.path.exists(self.game(f"{archive}.mt")):
+            return self._compose_single(archive, items, files)
         names = parse_index(self.original(idx_rel))
         raws = []
         for n in names:

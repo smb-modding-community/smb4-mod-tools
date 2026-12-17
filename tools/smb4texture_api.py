@@ -23,7 +23,7 @@ from smb4 import gear, logotool, modmgr, packs, park3d, texturetool as T  # noqa
 from smb4.modmgr import ModError  # noqa: E402
 from smb4.uiapi import Bridge  # noqa: E402
 
-VERSION = "2.4.0"
+VERSION = "2.5.0"
 TITLE = f"SMB4 Texture Tool {VERSION}"
 THUMB = 48
 GEAR_TILE = 92
@@ -105,9 +105,9 @@ class TextureApi(Bridge):
             try:
                 self._names = T.park_names(self._assets())
             except ModError:
-                return {p: p for p in T.PARKS}
+                return {**{p: p for p in T.PARKS}, T.SCOREBOARD: T.SCOREBOARD_NAME}
             except Exception:  # noqa: BLE001  (names are cosmetic: fall back to the ids)
-                self._names = {p: p for p in T.PARKS}
+                self._names = {**{p: p for p in T.PARKS}, T.SCOREBOARD: T.SCOREBOARD_NAME}
         return self._names
 
     def _edited(self):
@@ -235,11 +235,11 @@ class TextureApi(Bridge):
         return self._call(self._state)
 
     def _state(self):
-        names = self._park_names() if self._game else {p: p for p in T.PARKS}
+        names = self._park_names() if self._game else {**{p: p for p in T.PARKS}, T.SCOREBOARD: T.SCOREBOARD_NAME}
         o = self._opened
         return {"version": VERSION, "title": TITLE, "game": self._game if self._game_ok() else None,
                 "mode": self._mode, "park": self._park, "advanced": self._adv,
-                "parks": [{"id": p, "name": names.get(p, p)} for p in T.PARKS],
+                "parks": [{"id": p, "name": names.get(p, p)} for p in T.PIECE_SETS],
                 "name": self._name, "author": self._author, "current": self._cur,
                 "opened": {"id": o["id"], "version": o["version"], "file": o["file"]} if o else None,
                 "changed": self._edited(), "busy": self._busy, "saving": self._saving}
@@ -358,7 +358,7 @@ class TextureApi(Bridge):
         unsaved changes (asks first). The same park again only changes 'Show every piece'."""
         try:
             self._assets()
-            if park not in T.PARKS:
+            if park not in T.PIECE_SETS:
                 raise ModError(f"Unknown park: {park}")
             if park != self._park:
                 ask = self._ask_drop(drop, "a pack covers one park")
@@ -400,6 +400,8 @@ class TextureApi(Bridge):
             park = self._park
             if self._mode != "stadium" or not park:
                 raise ModError("Pick a park first.")
+            if park == T.SCOREBOARD:
+                raise ModError("The score bug and jumbotron screens have no 3D view.")
             if self._p3d and self._p3d[0] == park:
                 self._p3d_ready(park, self._p3d[1])
                 return True

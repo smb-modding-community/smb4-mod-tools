@@ -2855,6 +2855,28 @@ def texturetool_changes_to_steps():
         assert (np.asarray(im)[..., 3] == 200).all(), 'a saved alpha must win'
 
 @test
+def texturetool_mowing_pattern():
+    # M1 (2026-12-16): the grass mask shows as a grey 'Mowing pattern'; an edit changes only B (R noise, G wear,
+    # A grass stay the game's); transparent edit pixels keep the old B. No game needed.
+    from smb4 import texturetool as T, edits     # noqa: F401  (edits adds the user site under -I)
+    import smb4assets
+    import numpy as np
+    from PIL import Image
+    a = 'assets/maps/stadiums/_Detroit/Detroit_GrassBlend_MSK4.png'
+    assert T.friendly_name(a) == ('Mowing pattern', 'Field') and T.is_mow({'asset': a})
+    assert not T.is_mow({'asset': 'assets/maps/stadiums/_Detroit/Grass/Grass_Patchy02_ALB.png'})
+    assert 'DXT5'.startswith(smb4assets.ENCODABLE)
+    rs = np.random.RandomState(2)
+    raw = rs.randint(0, 256, (64, 64, 4)).astype(np.uint8)
+    v = np.asarray(T.mow_view(Image.fromarray(raw, 'RGBA')))
+    assert (v[..., 0] == raw[..., 2]).all() and (v[..., 2] == raw[..., 2]).all() and (v[..., 3] == raw[..., 3]).all()
+    e = np.zeros((64, 64, 4), np.uint8)
+    e[:32] = (100, 100, 100, 255)                # painted half; the other half transparent (colour blanked)
+    m = np.asarray(T.mow_merge(Image.fromarray(raw, 'RGBA'), Image.fromarray(e, 'RGBA')))
+    assert (m[..., [0, 1, 3]] == raw[..., [0, 1, 3]]).all()
+    assert (m[:32, :, 2] == 100).all() and (m[32:, :, 2] == raw[32:, :, 2]).all()
+
+@test
 def texturetool_box_maps_pattern():
     # Task 6 (2026-12-11): draw-a-box placement, Motor Yard wall panel map, labelled test pattern; no game needed.
     import json, tempfile
@@ -4468,7 +4490,7 @@ def texapi_stadium_flow():
         ev = []
         api._emit = lambda k, d=None: ev.append((k, d))
         st = api.state()['ok']
-        assert st['game'] and st['mode'] is None and len(st['parks']) == 24 and st['changed'] == [], st
+        assert st['game'] and st['mode'] is None and len(st['parks']) == 25 and st['changed'] == [], st
         assert 'ok' in api.load_park('Stadium05')
         _texapi_wait(api, ev)
         pieces = [d for k, d in ev if k == 'pieces'][-1]['pieces']
@@ -4535,6 +4557,74 @@ def texapi_stadium_flow():
         assert 'error' in api3.open_pack(sv['zip'])
     finally:
         T.open_in_editor = old_editor
+        if old_env is None: os.environ.pop('SMB4_TEXTURE_PACKS', None)
+        else: os.environ['SMB4_TEXTURE_PACKS'] = old_env
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test
+def hud_scoreboard_pieces():
+    # 2026-12-16 (S1): score bug count dots + jumbotron screens in the Texture Tool ("Score bug & jumbotron" =
+    # StadiumShared, proven in game with lab-hud-debug); small RGBA8 mips no longer padded to 4x4; smb4mm patches
+    # single-file archives (Root.mt) and restores them byte-identical.
+    import json, shutil, tempfile, zipfile, phyretex, mtarchive
+    from smb4 import texturetool as T
+    from smb4.modmgr import Manager
+    from PIL import Image
+    import smb4texture_api as A
+    for w, h in ((43, 59), (2, 12), (5, 3)):
+        assert len(phyretex.build_mips(Image.new('RGBA', (w, h), (1, 2, 3, 4)), 'RGBA8_SRGB')) == \
+            phyretex.mip_chain_size(w, h, 4), (w, h)
+    need_game()
+    A_ = os.path.join(smb4.GAME, 'D3D12', 'assets')
+    tmp = tempfile.mkdtemp(prefix='hud_')
+    old_env = os.environ.get('SMB4_TEXTURE_PACKS')
+    os.environ['SMB4_TEXTURE_PACKS'] = os.path.join(tmp, 'packs')
+    try:
+        # 1) single-file archive: texture op into Root.mt, then restore
+        fake = os.path.join(tmp, 'assets'); os.makedirs(fake)
+        shutil.copyfile(os.path.join(A_, 'Root.mt'), os.path.join(fake, 'Root.mt'))
+        pristine = open(os.path.join(fake, 'Root.mt'), 'rb').read()
+        asset = 'assets/gui/baseball/scenes/ImageSource/GUI_Block01.png'
+        m = os.path.join(tmp, 'm'); os.makedirs(m)
+        Image.new('RGBA', (64, 64), (255, 0, 0, 255)).save(os.path.join(m, 'red.png'))
+        json.dump({'id': 'root-test', 'name': 't', 'version': '0', 'ops': [
+            {'op': 'texture', 'archive': 'Root', 'asset': asset, 'png': 'red.png'}]}, open(os.path.join(m, 'mod.json'), 'w'))
+        mm = Manager(home=os.path.join(tmp, 'home'), assets=fake, check_running=False, on_log=lambda s: None)
+        mm.enable(mm.add(m)); mm.apply()
+        blob = phyretex.inflate(open(os.path.join(fake, 'Root.mt'), 'rb').read())
+        (o, n), = [(o, n) for o, n, nm in mtarchive.clusters(blob) if nm == asset]
+        t = phyretex.parse(blob[o:o + n])
+        assert t['pixels'] == phyretex.from_image(t, os.path.join(m, 'red.png'))
+        mm.restore()
+        assert open(os.path.join(fake, 'Root.mt'), 'rb').read() == pristine
+        # 2) the Texture Tool's score bug set (real game read-only; the pack goes to the temp pack folder)
+        assert T.SCOREBOARD in T.PIECE_SETS and T.park_names()[T.SCOREBOARD] == T.SCOREBOARD_NAME
+        refs = {r['label']: r for r in T.park_textures(T.SCOREBOARD)}
+        dots, bg = refs['Count dots (balls, strikes, outs)'], refs['Jumbotron background (batter vs pitcher)']
+        assert (dots['width'], dots['height'], dots['fmt']) == (43, 59, 'RGBA8_SRGB') and (bg['width'], bg['height']) == (960, 540)
+        assert all(r['group'] in ('Score bug', 'Jumbotron', 'Jumbotron shows') for r in refs.values()), refs.keys()
+        api = A.TextureApi(home=os.path.join(tmp, 'home2'), game=smb4.GAME)
+        ev = []
+        api._emit = lambda k, d=None: ev.append((k, d))
+        assert 'ok' in api.load_park(T.SCOREBOARD)
+        _texapi_wait(api, ev)
+        k = A.key_of(dots)
+        assert api.select_piece(k)['ok']
+        top = os.path.join(tmp, 'top.png'); im = Image.new('RGBA', (43, 59), (0, 0, 255, 255))
+        im.paste((255, 255, 0, 255), (0, 0, 43, 10)); im.save(top)          # yellow band = the top, as drawn
+        assert api.put_picture(k, [0, 0, 43, 59], 'stretch', top)['ok']['modified']
+        assert 'error' in api.park3d_start()
+        assert api.save_pack('My score bug', 'me', add=False) == {'ok': True}
+        _texapi_wait(api, ev)
+        z = zipfile.ZipFile([d for kk, d in ev if kk == 'saved'][-1]['zip'])
+        mod = json.loads(z.read([f for f in z.namelist() if f.endswith('mod.json')][0]))
+        (op,) = mod['ops']
+        assert (op['op'], op['archive'], op['asset']) == ('texture', 'StadiumShared', dots['asset']), op
+        png = Image.open(z.open([f for f in z.namelist() if f.endswith(op['png'])][0])).convert('RGBA')
+        assert png.getpixel((20, 58))[:3] == (255, 255, 0), 'stored upside down (proven in game)'
+        assert T.pack_park(mod['ops']) == (T.SCOREBOARD, False)
+    finally:
         if old_env is None: os.environ.pop('SMB4_TEXTURE_PACKS', None)
         else: os.environ['SMB4_TEXTURE_PACKS'] = old_env
         shutil.rmtree(tmp, ignore_errors=True)

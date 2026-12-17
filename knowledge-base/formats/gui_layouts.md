@@ -13,6 +13,24 @@ levels. The layout's 60 Hz opacity tracks time mouth poses and the lead-in. A lo
 playback check exercised ticks 120–273. Full in-game composition and audio were outside that test.
 See [Motor Yard visual geometry](stadium_visual.md) for the separate display mesh.
 
+## Score bug and jumbotron pictures ✅ (2026-12-16)
+
+Proven in game with `lab-hud-debug` (labelled colour pictures, 2 rounds, Tiger Den + Peril Point Watch Game):
+- In-game HUD = `GUI_HUD.DAE` (StadiumShared, ~3 MB layout). The score bug is its nodes `TextHook_Team/ScoreHome/Away`,
+  `WidgetHook_TeamLogo_01/02`, `WidgetHook_ScoreCountDot01_B01..04/S01..03/O01..03`, `TextHook_Outs/Inning`.
+  ✅ Only picture of its own: `GUI_ScoreCountDot01.png` (StadiumShared, RGBA8 43×59, 6 mips; the game tints it,
+  lit = brighter). ✅ Its bar and score boxes are flat material colours: swapping `GUI_Block01/02/03s/12`,
+  `GUI_Notch01` (Root) and `GUI_Parallelogram02/03/04/07`, `GUI_LabelBG01`, `GUI_Line07`, `GUI_Block24`,
+  `GUI_Block03`, `GUI_Block17`, `GUI_WhiteOpacityBG` changed menus (rows = Block03s, dialogs = Block17), not the bug.
+- `GUI_ScoreBoard01` (StadiumShared) is a line score (innings 1-10, R/H/E) of coloured quads; not seen in this test.
+- Jumbotron screen = the `Jumbotron.agx` layouts `GUI_Jumbotron_{PlayerInfo, HomeRun, GrandSlam, PizzaAd, KillerHotDog,
+  BostonCrab, PyramidInvestments, HypnoticFood, Static}` (StadiumShared), the same in every park. ✅
+  `GUI_JumboTron_BG01.png` (BC7 960×540) = the batter-vs-pitcher background. The park only owns the frame/body
+  (e.g. Stadium21 `T_Jumbotron_Frame_ALB.png` ✅ test pattern seen; Motor Yard's is stub textures).
+- ✅ GUI pictures are stored upside down like park textures (white top band showed at the bottom; not mirrored).
+- `Root.mt` is a single-file archive (no index) holding generic GUI pictures; smb4mm's texture op handles it since
+  2026-12-16 (whole file re-deflated, level 1).
+
 Menu screens are Phyre clusters in **FrontEnd** (menus) and **StadiumShared** (in-game HUD, end-of-game tables):
 `assets/gui/baseball/scenes/{Layouts,Widgets}/export/GUI_*/GUI_*.dae` (+ `animations/*.ags`). Extract one with
 `python -I tools/mtarchive.py extract FrontEnd "GUI_Table_ModularRosterStats_Row/" out.phyre`.

@@ -107,10 +107,11 @@ def build_mips(img, fmt):
     cur = img
     while True:
         w, h = cur.size
-        bw, bh = max(4, w), max(4, h)
+        rgba = fmt.startswith("RGBA8")
+        bw, bh = (w, h) if rgba else (max(4, w), max(4, h))     # only block formats need whole 4x4 blocks
         lvl = cur if (bw, bh) == (w, h) else cur.resize((bw, bh), Image.NEAREST)
         px, py = -bw % 4, -bh % 4
-        if (px or py) and not fmt.startswith("RGBA8"):  # partial blocks: repeat the edge pixels (level_size counts whole blocks)
+        if (px or py) and not rgba:  # partial blocks: repeat the edge pixels (level_size counts whole blocks)
             a = np.asarray(lvl)
             a = np.pad(a, ((0, py), (0, px)) + ((0, 0),) * (a.ndim - 2), mode="edge")
             lvl = Image.fromarray(a, lvl.mode)

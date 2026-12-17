@@ -41,6 +41,14 @@ file sits next to the game's program: restore the originals before going online.
 6. In the mod manager: close the game, click **Apply changes** (the new pack is turned on at the top of
    **Texture packs...**). Start an Exhibition game at that park.
 
+**Mowing pattern** (in the **Field** group) is the park's grass stripes, shown in grey: lighter grey = a lighter
+stripe, darker grey = a darker stripe. Paint stripes, checks or circles in grey; colour turns into grey. The
+transparent parts are where no grass grows (dirt, track): painting there does nothing. Every park has one except
+Peril Point (artificial turf).
+
+The last entry of the Park list, **Score bug & jumbotron**, holds the score bug's count dots and the jumbotron
+screens of every park: see [Score bug and scoreboard pictures](score_bugs_and_scoreboards.md).
+
 ## 2. An equipment pack
 
 ![The Texture Tool making an equipment pack: the chest protector's red, green and blue colour zones (sample pictures, not the game's)](img/texture_tool_equipment.png)

@@ -3,6 +3,19 @@
 From 2.2.0 on, each release is one program: `SMB4ModManager.exe` (Mod Manager, Texture Tool and Logo Tool in one)
 plus `SHA256SUMS.txt`. (2.1.0 was `SMB4ModTools-<version>.zip` with three programs.)
 
+## 2.5.0 (2026-12-17): grass mowing patterns, score bug and jumbotron pictures
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **Texture Tool, mowing patterns:** every park (except Peril Point, which has artificial turf) has a new piece,
+  **Field > Mowing pattern**: the grass stripes as a grey picture. Lighter grey is a lighter stripe, darker grey a
+  darker one. Paint stripes, checks or circles, or edit it in your photo editor. Only the stripes change: the grass
+  edges and worn patches stay as they are. See-through parts are where no grass grows.
+- **Texture Tool, score bug and jumbotron:** the last entry of the Park list, **Score bug & jumbotron**, holds the
+  score bug's count dots, the jumbotron's batter-vs-pitcher background and every jumbotron show picture (shared by
+  all parks). The score bug's bar and boxes, text and numbers can't be changed (they aren't pictures).
+- Very small pictures (like the count dots) can now be saved.
+- The first time you open a park after updating, the tool reads its piece list again (a few seconds).
+
 ## 2.4.0 (2026-12-16): the mod manager updates itself
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 

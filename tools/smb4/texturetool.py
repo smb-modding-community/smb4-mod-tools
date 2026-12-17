@@ -17,6 +17,17 @@ if TOOLS not in sys.path:
 import smb4paths  # noqa: E402
 
 PARKS = [f"Stadium{i:02d}" for i in range(24)]
+# Not a park: the shared in-game GUI pictures (StadiumShared): the score bug's count dots and every jumbotron screen.
+# Proven in game 2026-12-16 (lab-hud-debug). The score bug's bar and boxes are flat layout colours, not pictures.
+SCOREBOARD = "StadiumShared"
+PIECE_SETS = PARKS + [SCOREBOARD]
+SCOREBOARD_NAME = "Score bug & jumbotron"
+# (regex on the file name, label, group); first match wins; anything else is hidden unless 'Show every piece'
+HUD_RULES = [
+    (r"^GUI_ScoreCountDot01\.png$", "Count dots (balls, strikes, outs)", "Score bug"),
+    (r"^GUI_JumboTron_BG01\.png$", "Jumbotron background (batter vs pitcher)", "Jumbotron"),
+    (r"^(GUI_)?Jumbo[Tt]ron_", None, "Jumbotron shows"),
+]
 
 # (regex on the file name, label, group); first match wins
 RULES = [
@@ -25,6 +36,7 @@ RULES = [
     (r"FieldWall", "Outfield wall", "Walls"),
     (r"Adboard|Billboard|Sign", "Ad boards", "Ads & signs"),
     (r"Seat", "Seats", "Stands"),
+    (r"GrassBlend_MSK", "Mowing pattern", "Field"),
     (r"Grass", "Grass", "Field"),
     (r"Dirt|Clay", "Dirt", "Field"),
     (r"Warning|Track", "Warning track", "Field"),
@@ -32,6 +44,33 @@ RULES = [
     (r"Building", "Buildings", "Outside"),
 ]
 _ALBEDO = re.compile(r"_ALBA?\.png$", re.I)
+# The field's grass mask (knowledge-base/stadium/rebuild_feasibility.md): A = where grass grows, B = the mowing pattern
+# (lighter = lighter stripe), R = noise, G = wear. The tool shows and edits only B, as grey (A kept as transparency).
+_MOW = re.compile(r"GrassBlend_MSK\d*\.png$", re.I)
+
+
+def is_mow(ref):
+    return bool(_MOW.search(ref.get("asset", "")))
+
+
+def mow_view(raw):
+    """Upright raw mask -> the grey mowing picture the tool shows (B as grey, grass area opaque)."""
+    from PIL import Image
+    r, g, b, a = raw.convert("RGBA").split()
+    return Image.merge("RGBA", (b, b, b, a))
+
+
+def mow_merge(raw, edited):
+    """Upright raw mask + edited grey picture -> raw mask with B = the edit's brightness wherever the edit is not
+    fully transparent (editors may blank the colour of transparent pixels); R, G, A stay the game's."""
+    import numpy as np
+    from PIL import Image
+    out = np.asarray(raw.convert("RGBA"), np.uint8).copy()
+    e = edited.convert("RGBA")
+    lum = np.asarray(e.convert("RGB").convert("L"), np.uint8)
+    seen = np.asarray(e.getchannel("A")) > 0
+    out[..., 2] = np.where(seen, lum, out[..., 2])
+    return Image.fromarray(out, "RGBA")
 
 
 def park_names(assets=None):
@@ -44,7 +83,7 @@ def park_names(assets=None):
             s, _ = L.strings(W.decode(L.inflate(f.read())))
     except (OSError, ValueError):
         pass
-    return {p: (s.get(f"StadiumNames/{p}") or p) for p in PARKS}
+    return {**{p: (s.get(f"StadiumNames/{p}") or p) for p in PARKS}, SCOREBOARD: SCOREBOARD_NAME}
 
 
 def _clean(fn):
@@ -56,9 +95,14 @@ def _clean(fn):
     return words.strip() or base
 
 
-def friendly_name(asset):
+def friendly_name(asset, rules=None):
     """-> (label, group) for a texture asset path (rules table above, on the file name)."""
     fn = asset.replace("\\", "/").split("/")[-1]
+    if rules is not None:
+        for rx, label, group in rules:
+            if re.search(rx, fn):
+                return label or _clean(re.sub(r"^(GUI_)?Jumbo[Tt]ron_", "X_", fn)), group
+        return _clean("X_" + fn), "Other"
     for rx, label, group in RULES:
         if re.search(rx, fn, re.I):
             return label, group
@@ -74,8 +118,9 @@ def _cache_dir(cache_dir=None):
     if cache_dir:
         return cache_dir
     from smb4 import modmgr
+    # "-2": lists cached before DXT5 became writable (2026-12-16) marked the grass masks not editable
     return os.path.join(modmgr.state_home(say=None), "texturetool",
-                        smb4paths.build_id(smb4paths.MANIFEST) or "unknown")
+                        (smb4paths.build_id(smb4paths.MANIFEST) or "unknown") + "-2")
 
 
 def _rows(park, assets, cache_dir):
@@ -98,12 +143,16 @@ def park_textures(park, assets=None, cache_dir=None, advanced=False):
     the colour (albedo) textures only; `advanced` shows every texture, the not-yet-editable ones with editable False."""
     assets = assets or smb4paths.ASSETS
     refs, seen, used = [], {}, set()
+    hud = park == SCOREBOARD
     for r in sorted(_rows(park, assets, cache_dir), key=lambda r: r["asset"].lower()):
-        if not advanced and (not _ALBEDO.search(r["asset"]) or "/tools/" in r["asset"].replace("\\", "/").lower()
+        if hud:
+            if "/gui/" not in r["asset"].lower() or (not advanced and friendly_name(r["asset"], HUD_RULES)[1] == "Other"):
+                continue
+        elif not advanced and not _MOW.search(r["asset"]) and (not _ALBEDO.search(r["asset"]) or "/tools/" in r["asset"].replace("\\", "/").lower()
                              or r["asset"].replace("\\", "/").split("/")[-1].startswith("PT_")):
             continue
         fmt, w, h = _dims(r["detail"])
-        label, group = friendly_name(r["asset"])
+        label, group = friendly_name(r["asset"], HUD_RULES if hud else None)
         base, n = label, seen.get(label, 1)
         while label in used:                                 # " 2", " 3" ... for repeats, never a clash
             n += 1
@@ -116,7 +165,8 @@ def park_textures(park, assets=None, cache_dir=None, advanced=False):
 
 
 def stored_flipped(ref):
-    """True when the game stores this texture upside down. Parks and logos: proven in game. Gear (catcher's gear,
+    """True when the game stores this texture upside down. Parks, logos and the score bug/jumbotron GUI pictures:
+    proven in game. Gear (catcher's gear,
     guards, cleats, batting gloves, bat, ball): offline from the 3D models' UVs (knowledge-base/formats/gear_textures.md,
     smb4/gearuv.py): the exported image hangs upside down on every item (chest/shin/ankle/cleat front: 94-99% of
     the area; bat: knob at the top of the image = barrel down; glove: fingers toward the bottom)."""
@@ -224,7 +274,8 @@ def _decode(ref, assets):
 def load_original(ref, assets=None):
     """The game's original of this texture as an upright RGBA image."""
     assets = assets or smb4paths.ASSETS
-    return to_upright(_decode(ref, assets).convert("RGBA"), ref)
+    img = to_upright(_decode(ref, assets).convert("RGBA"), ref)
+    return mow_view(img) if is_mow(ref) else img
 
 
 def thumbnails(refs, size=48, assets=None, cache_dir=None):
@@ -236,7 +287,7 @@ def thumbnails(refs, size=48, assets=None, cache_dir=None):
     remember(refs)
     tdir = os.path.join(_cache_dir(cache_dir), "thumbs")
     for r in refs:
-        h = hashlib.sha1(f"{r['container']}|{r['asset']}|{size}".encode()).hexdigest()[:20]
+        h = hashlib.sha1(f"{r['container']}|{r['asset']}|{size}{'|mow' if is_mow(r) else ''}".encode()).hexdigest()[:20]
         path = os.path.join(tdir, h + ".png")
         img = None
         try:
@@ -244,7 +295,7 @@ def thumbnails(refs, size=48, assets=None, cache_dir=None):
                 img = im.convert("RGBA")
         except (OSError, ValueError):
             try:
-                img = to_upright(_decode(r, assets).convert("RGBA"), r)
+                img = load_original(r, assets)
                 img.thumbnail((size, size), Image.LANCZOS)
                 try:
                     os.makedirs(tdir, exist_ok=True)
@@ -611,7 +662,13 @@ def _build_pack(pack, items, pid, out_dir, assets):
         edited, _ = read_work_png(it["edited"], orig.size)
         key = "t%02d" % i
         src = None
-        if it.get("replace") or alpha_changed(orig, edited):
+        if is_mow(ref):                                      # one channel: no edit step can carry it, ship the mask
+            raw = to_upright(_decode(ref, assets).convert("RGBA"), ref)
+            merged = mow_merge(raw, edited)
+            if not differs(raw, merged):
+                continue
+            src = {"png": full_replace(merged, out_dir, key)}
+        elif it.get("replace") or alpha_changed(orig, edited):
             if not differs(orig, edited) and not it.get("replace"):
                 continue
             src = {"png": full_replace(edited, out_dir, key)}
@@ -788,7 +845,7 @@ def pack_park(ops, assets=None, cache_dir=None):
     """(park, advanced) of a stadium pack's ops: the one park whose piece list holds every op's picture (colour
     pieces first, then every piece). ValueError with a plain reason otherwise."""
     want = {(o["archive"], o["asset"]) if o["op"] == "texture" else ("(loose)", o["path"]) for o in ops}
-    named = {o["archive"] for o in ops if o["op"] == "texture" and o["archive"] in PARKS}
+    named = {o["archive"] for o in ops if o["op"] == "texture" and o["archive"] in PIECE_SETS}
     if len(named) > 1:
         raise ValueError("this pack changes pictures from more than one park; the Texture Tool edits one park at a time")
     for park in sorted(named) or PARKS:
@@ -840,7 +897,7 @@ def read_pack(path, assets=None, cache_dir=None):
             else:
                 stored = edits.apply_texture(_decode(ref, assets).convert("RGBA"), o["edit"], folder)
                 img, replace = to_upright(stored.convert("RGBA"), ref), False
-            out["items"].append({"ref": ref, "image": img, "replace": replace})
+            out["items"].append({"ref": ref, "image": mow_view(img) if is_mow(ref) else img, "replace": replace})
         out.update(kind="stadium", park=park, advanced=adv)
         return out
     finally:

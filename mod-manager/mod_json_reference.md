@@ -57,6 +57,7 @@ Options: `--home <dir>` (or env `SMB4MM_HOME`), `--assets <dir>` (tests use a co
     {"op": "strings", "path": "localization/localization.en-US.mt", "set": {"StadiumNames/Stadium05": "New name"}} ] }
 ```
 - `texture`: PNG must match the texture's size; it is encoded to the game's format (BC4/BC5/BC7/RGBA8, mips) at apply time.
+  `archive` may also be a single-file archive (`Root`: `Root.mt`, no index; 2026-12-16, test `hud_scoreboard_pieces`).
 - `loose`: same, for a standalone `.png.mt.stream` file (path relative to `D3D12/assets`).
 - `wwise`: 16-bit WAV (mono/stereo) replaces one embedded media id (`wwpatch` rules).
 - `cluster`: whole same-size cluster swap. It carries game-derived bytes: **personal use only, not for shared mods.**

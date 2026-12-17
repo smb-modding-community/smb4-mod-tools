@@ -51,7 +51,7 @@ def _kind(name):
     return "other"
 
 
-ENCODABLE = ("RGBA8", "BC4", "BC5", "BC7")   # what phyretex can write (and read back)
+ENCODABLE = ("RGBA8", "BC4", "BC5", "BC7", "BC3", "DXT5")   # what phyretex can write (and read back)
 
 
 def _tex_detail(b):
