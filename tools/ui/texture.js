@@ -382,12 +382,17 @@
     $("texFrame").classList.toggle("hidden", !hasPiece);
     $("canvasHint").classList.toggle("hidden", !hasPiece);
     $("stageEmpty").classList.toggle("hidden", hasPiece);
-    const is3d = hasPiece && S.mode === "stadium" && view === "3d";
-    $("viewTabs").classList.toggle("hidden", !hasPiece || S.mode !== "stadium");
+    // score bug & jumbotron: no 3D; its pieces get a Preview of the whole screen instead (smb4/guipreview.py)
+    const hud = hasPiece && S.mode === "stadium" && S.park === "StadiumShared";
+    const isPrev = hud && !!currentPiece.preview && view === "3d";
+    const is3d = (hasPiece && S.mode === "stadium" && view === "3d" && !hud) || isPrev;
+    $("viewTabs").classList.toggle("hidden", !hasPiece || S.mode !== "stadium" || (hud && !currentPiece.preview));
+    $("view3d").textContent = hud ? "Preview" : "3D";
     $("viewFlat").classList.toggle("active", !is3d);
     $("view3d").classList.toggle("active", is3d);
-    $("stage3d").classList.toggle("hidden", !is3d);
-    $("hint3d").classList.toggle("hidden", !is3d);
+    $("stage3d").classList.toggle("hidden", !is3d || isPrev);
+    $("stagePrev").classList.toggle("hidden", !isPrev);
+    $("hint3d").classList.toggle("hidden", !is3d || isPrev);
     for (const id of ["zoomFit", "zoom100", "zoomIn", "zoomOut", "zoomPct", "selectionPill"]) $(id).style.display = is3d ? "none" : "";
     if (is3d) {
       $("texFrame").classList.add("hidden");
@@ -449,12 +454,28 @@
         : "Paint red, green, or blue zones in your photo editor.";
     }
 
+    if (isPrev) {
+      syncPreview();
+      return;
+    }
     if (is3d) {
       $("canvasTitle").textContent = currentPiece.label;
       sync3d();
       return;
     }
     applyZoom();
+  }
+
+  // ---------- score bug preview ----------
+  let tokenPrev = 0;
+  async function syncPreview() {
+    const key = currentPiece && currentPiece.key, my = ++tokenPrev;
+    if (!key) return;
+    const r = await call(pywebview.api.preview(key));
+    if (my !== tokenPrev || !r) return;
+    $("prevImg").src = r.image;
+    $("prevNote").textContent = r.scene + ", with your changes. Names, numbers, players and logos are samples: " +
+      "the game fills those in while you play.";
   }
 
   // ---------- 3D view ----------
@@ -477,7 +498,7 @@
   }
 
   async function sync3d() {
-    if (!currentPiece || !S || S.mode !== "stadium" || view !== "3d") return;
+    if (!currentPiece || !S || S.mode !== "stadium" || view !== "3d" || S.park === "StadiumShared") return;
     if (!mounted3d) { View3D.mount($("stage3d")); View3D.onPlace(placeText); mounted3d = true; }
     View3D.resize();
     const park = S.park, key = currentPiece.key, my = ++token3d;

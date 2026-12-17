@@ -142,6 +142,10 @@
   .view-tabs .btn { height: 23px; border: none; background: transparent; }
   .view-tabs .btn.active { background: var(--cyan2); color: #fff; }
   .stage3d { position: absolute; inset: 0; }
+  .stage-prev { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; }
+  .stage-prev img { max-width: 100%; max-height: calc(100% - 40px); object-fit: contain; border-radius: 6px;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, .45); }
+  .prev-note { font-size: 11.5px; color: var(--muted, #9fb0d0); text-align: center; max-width: 640px; line-height: 1.4; }
   .stage3d .msg3d {
     position: absolute; left: 50%; top: 16px; transform: translateX(-50%); max-width: 80%; text-align: center;
     padding: 8px 14px; border-radius: 8px; background: rgba(9, 18, 40, .85); border: 1px solid var(--line2);
@@ -408,6 +412,10 @@
       </div>
       <div class="stage3d hidden" id="stage3d">
         <div class="msg3d hidden" id="msg3d"></div>
+      </div>
+      <div class="stage3d stage-prev hidden" id="stagePrev">
+        <img id="prevImg" alt="Preview">
+        <div class="prev-note" id="prevNote"></div>
       </div>
     </div>
 

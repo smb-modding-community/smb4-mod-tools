@@ -14,7 +14,7 @@ sys.path.append(site.getusersitepackages())
 from smb4 import gear, texturetool as T  # noqa: E402
 from smb4texture_api import TITLE, TextureApi  # noqa: E402
 
-VERSION = "2.7.0"   # same as smb4texture_api.VERSION (test texture_app_open_arg); build_exe.ps1 reads it here
+VERSION = "2.8.0"   # same as smb4texture_api.VERSION (test texture_app_open_arg); build_exe.ps1 reads it here
 
 
 def selftest(out):

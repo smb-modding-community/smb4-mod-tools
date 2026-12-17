@@ -80,12 +80,14 @@ def run(title, storage):
     import webview
     threading.excepthook = lambda a: errorlog.write(title + " (background)", a.exc_type, a.exc_value,
                                                     a.exc_traceback)
-    # the page server is always 127.0.0.1:42001, so the browser cache would serve an older version's scripts after an
-    # update (seen S4 2026-12-17): drop the cache, keep Local Storage
-    import shutil
-    for d in ("Cache", "Code Cache"):
-        shutil.rmtree(os.path.join(storage, "EBWebView", "Default", d), ignore_errors=True)
-    webview.start(gui="edgechromium", private_mode=False, storage_path=storage)
+    # pywebview's page server is 127.0.0.1:42001 unless told otherwise, and Windows lets a second program listen there
+    # too: its window then loads the FIRST program's pages (another version: buttons that call missing functions; seen
+    # S5 2026-12-17). Our pages keep nothing in browser storage, so each program takes a free port of its own.
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    webview.start(gui="edgechromium", private_mode=False, storage_path=storage, http_port=port)
 
 
 def start_window(api, page, title, width, height, min_size, storage):

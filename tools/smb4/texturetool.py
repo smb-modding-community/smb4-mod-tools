@@ -27,6 +27,12 @@ HUD_RULES = [
     (r"^GUI_ScoreCountDot01\.png$", "Count dots (balls, strikes, outs)", "Score bug"),
     (r"^GUI_HUD_MatchSummaryBG\.png$", "Background (bar and score boxes)", "Score bug"),
     (r"^GUI_PressureBG01\.png$", "Pressure meter background", "Score bug"),
+    # S5 2026-12-17: the in-game player cards ("Up to bat" card, jumbotron batter vs pitcher); menus use FrontEnd copies
+    (r"^GUI_PlayerCardCharacterBG\.png$", "Card background", "Player cards"),
+    (r"^GUI_PlayerCardCharacterBG_Legend\.png$", "Card background (legend players)", "Player cards"),
+    (r"^GUI_GradeTab\.png$", "Number tab", "Player cards"),
+    (r"^GUI_Stamp_Star02\.png$", "Rating star (shape; the game colours it)", "Player cards"),
+    (r"^GUI_PlayerCardHighlighed\.png$", "Card highlight outline", "Player cards"),
     (r"^GUI_JumboTron_BG01\.png$", "Jumbotron background (batter vs pitcher)", "Jumbotron"),
     (r"^(GUI_)?Jumbo[Tt]ron_", None, "Jumbotron shows"),
 ]
@@ -310,6 +316,24 @@ def _decode(ref, assets):
         with open(_orig(assets, ref["asset"].replace("\\", "/")), "rb") as f:
             return phyretex.to_image(phyretex.parse(phyretex.inflate(f.read())))
     return phyretex.to_image(phyretex.parse(_cluster(ref["container"], ref["asset"], assets)))
+
+
+def decode_aside(cont, names, assets=None):
+    """{file name: upright RGBA} of the GUI pictures named (file names) in archive `cont`, read on their own: the
+    one-archive cache of the listed pieces is left alone (the score bug preview needs a few Root pictures)."""
+    import mtarchive
+    import phyretex
+    assets = assets or smb4paths.ASSETS
+    blob = mtarchive.inflate_archive(cont, assets, _orig(assets, cont + ".mt.index"))
+    out = {}
+    for o, n, nm in mtarchive.clusters(blob):
+        f = nm.replace("\\", "/").split("/")[-1]
+        if f in names and f not in out:
+            try:
+                out[f] = to_upright(phyretex.to_image(phyretex.parse(bytes(blob[o:o + n]))).convert("RGBA"))
+            except Exception:  # noqa: BLE001  (a picture we can't decode is left out of the preview)
+                pass
+    return out
 
 
 def load_original(ref, assets=None):

@@ -3,6 +3,20 @@
 From 2.2.0 on, each release is one program: `SMB4ModManager.exe` (Mod Manager, Texture Tool and Logo Tool in one)
 plus `SHA256SUMS.txt`. (2.1.0 was `SMB4ModTools-<version>.zip` with three programs.)
 
+## 2.8.0 (2026-12-17): player cards, previews
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **Texture Tool, player cards:** **Score bug & jumbotron > Player cards** holds the pictures of the in-game player
+  card (the "Up to bat" card and the jumbotron's batter vs pitcher screen): card background, number tab, card
+  background for legend players, highlight outline and the rating star's shape (the game colours the star). The
+  menus' player cards are separate and don't change.
+- **Texture Tool, Preview:** score bug and player card pieces have a **Preview** button (where parks have 3D): the
+  whole score bug, player card or batter vs pitcher screen with all your changes, drawn from the game's own layout
+  and updated as you edit. Names, numbers, players and logos are samples.
+- **Fixed:** with two copies of the program open (say an old and a new version), the second one's windows showed the
+  first one's pages, so buttons could do nothing or fail. Each copy now uses its own connection. (2.7.0 blamed the
+  browser cache; that was not the cause.)
+
 ## 2.7.0 (2026-12-17): score bug colours
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 

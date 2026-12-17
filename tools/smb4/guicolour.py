@@ -72,7 +72,8 @@ def _graph(data):
         wm, ms = MP.get((o, 'm_localToWorldMatrix')), MP.get((o, 'm_materialSet'))
         if not wm or not ms:
             continue
-        p = path(node_of_wm.get(wm[0]['target']))
+        node = node_of_wm.get(wm[0]['target'])
+        p = path(node)
         for m in sets.get(ms[0]['target'], []):
             bl = buf.get(m)
             if bl is None or len(d.lists[bl].objects) != SIZE:
@@ -80,7 +81,7 @@ def _graph(data):
             ob = c.lists[bl].objects                 # file offset of the buffer object
             r, g, b = struct.unpack_from('<3f', data, ob + COLOUR)
             rows.append({'path': p, 'colour': (r, g, b), 'opacity': struct.unpack_from('<f', data, ob + OPACITY)[0],
-                         'picture': picture(bl), 'buffer': bl, 'at': ob + COLOUR})
+                         'picture': picture(bl), 'buffer': bl, 'at': ob + COLOUR, 'instance': o, 'node': node})
     return rows
 
 

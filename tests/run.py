@@ -4609,7 +4609,7 @@ def hud_scoreboard_pieces():
         refs = {r['label']: r for r in T.park_textures(T.SCOREBOARD)}
         dots, bg = refs['Count dots (balls, strikes, outs)'], refs['Jumbotron background (batter vs pitcher)']
         assert (dots['width'], dots['height'], dots['fmt']) == (43, 59, 'RGBA8_SRGB') and (bg['width'], bg['height']) == (960, 540)
-        assert all(r['group'] in ('Score bug', 'Jumbotron', 'Jumbotron shows') for r in refs.values()), refs.keys()
+        assert all(r['group'] in ('Score bug', 'Player cards', 'Jumbotron', 'Jumbotron shows') for r in refs.values()), refs.keys()
         # S2 (2026-12-17): the bug's bar + score boxes are a picture of their own (GUI_HUD_MatchSummary's BG material)
         sbg = refs['Background (bar and score boxes)']
         assert sbg['asset'].endswith('GUI_HUD_MatchSummaryBG.png') and sbg['editable'], sbg
@@ -4684,6 +4684,31 @@ def hud_scoreboard_pieces():
         mdir = os.path.join(tmp, 'gm'); z.extractall(mdir)
         lm = load_mod(os.path.dirname([os.path.join(mdir, f) for f in z.namelist() if f.endswith('mod.json')][0]))
         assert looks_only(lm) and is_texture_pack(lm)
+        # 5) S5 (2026-12-17): player card pieces (in game: card background + number tab on the 'Up to bat' card) and
+        #    previews drawn from the layouts (score bug, player card, batter vs pitcher), edits included
+        import base64, io
+        import numpy as np
+        pc = {r['label'] for r in T.park_textures(T.SCOREBOARD) if r['group'] == 'Player cards'}
+        assert {'Card background', 'Number tab', 'Card background (legend players)'} <= pc, pc
+        assert all(r['container'] == 'StadiumShared' for r in T.park_textures(T.SCOREBOARD) if r['group'] == 'Player cards')
+        want = {'Inning arrow colour': 'Score bug', 'Background (bar and score boxes)': 'Score bug',
+                'Card background': 'Player card', 'Number tab': 'Player card',
+                'Jumbotron background (batter vs pitcher)': 'Batter vs pitcher (jumbotron)'}
+        for lab, scene in want.items():
+            k = next(k for k, r in api3._by_key.items() if r['label'] == lab)
+            assert api3.select_piece(k)['ok'].get('preview') == scene, (lab, api3.select_piece(k))
+        ka = next(k for k, r in api3._by_key.items() if r['label'] == 'Inning arrow colour')
+        def shot(k):
+            u = api3.preview(k)['ok']['image']
+            return Image.open(io.BytesIO(base64.b64decode(u.split(',', 1)[1]))).convert('RGB')
+        base = shot(ka)
+        assert base.size[0] == 900 and 100 < base.size[1] < 200, base.size
+        api3.set_colour(ka, '#FF0000')
+        red = np.asarray(shot(ka)).astype(int)
+        assert ((red[..., 0] > 200) & (red[..., 1] < 60)).sum() > 50 and not ((np.asarray(base)[..., 0] > 200) & (np.asarray(base)[..., 1] < 60)).any()
+        kj = next(k for k, r in api3._by_key.items() if r['label'] == 'Jumbotron background (batter vs pitcher)')
+        assert shot(kj).size[0] == 960
+        assert api3.preview(next(k for k, r in api3._by_key.items() if r['group'] == 'Jumbotron shows'))['ok'] is None
     finally:
         if old_env is None: os.environ.pop('SMB4_TEXTURE_PACKS', None)
         else: os.environ['SMB4_TEXTURE_PACKS'] = old_env

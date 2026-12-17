@@ -50,6 +50,17 @@ Menu screens are Phyre clusters in **FrontEnd** (menus) and **StadiumShared** (i
   unchanged (set by the game at run time).
 - Text colours are in the shared Font2 objects, not in the layout.
 
+## Where each part sits ✅ (S5 2026-12-17)
+- Screen rectangle of a mesh = world matrix of its node x its local box. Local matrix = PNode +4 (16 floats, column
+  major, translation at 12..14; PNode objects are 69 bytes), chained up m_parent. PWorldMatrix (48 bytes) is mostly
+  blank in the file (filled at run time): don't use it. Box = PMeshInstanceBounds (26 bytes): m_min 3 floats at +0,
+  m_size 3 floats at +13 (the two pointers take 1 byte each). Text spots = TextHook_* nodes (position + scale).
+- Drawn from this (`smb4/guipreview.py`) the score bug matches the game; the jumbotron batter vs pitcher is close (its
+  bands slide in, the game fills the BG quad (GUI_Temp01 -> GUI_JumboTron_BG01), player renders and logos).
+- In game (a debug pack, S5): StadiumShared `GUI_PlayerCardCharacterBG` = the "Up to bat" card background ✅,
+  `GUI_GradeTab` = its number tab ✅, `GUI_Stamp_Star02` = rating star (shape ours, colour set by the game). Menus'
+  cards use the FrontEnd copies (unchanged). Legend background + highlight outline not seen yet.
+
 ## What a layout holds 🔬
 - Only **nodes, meshes, materials and animations**: named hooks where the code puts widgets and text.
 - Stats tables are **generic numbered slots**, e.g.

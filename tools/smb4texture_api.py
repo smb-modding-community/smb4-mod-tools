@@ -19,11 +19,12 @@ import sys
 import threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from smb4 import gear, logotool, modmgr, packs, park3d, texturetool as T  # noqa: E402
+from smb4 import errorlog, gear, guicolour, logotool, modmgr, packs, park3d, texturetool as T  # noqa: E402
+from smb4 import guipreview as GP  # noqa: E402
 from smb4.modmgr import ModError  # noqa: E402
 from smb4.uiapi import Bridge  # noqa: E402
 
-VERSION = "2.7.0"
+VERSION = "2.8.0"
 TITLE = f"SMB4 Texture Tool {VERSION}"
 THUMB = 48
 GEAR_TILE = 92
@@ -78,6 +79,8 @@ class TextureApi(Bridge):
         self._open_at_start = None               # --open <zip>: the page asks start_pack() once it is ready
         self._p3d = None                         # (park, park3d data) of the last park read for the 3D view
         self._p3d_run = None                     # park whose 3D data is being read now
+        self._pv = None                          # score bug previews (smb4/guipreview.py) once the list is read
+        self._pv_scene, self._pv_pics, self._pv_refs = {}, {}, {}
         self._reset_pack()
 
     def _reset_pack(self):
@@ -158,7 +161,9 @@ class TextureApi(Bridge):
                 if key_of(r) not in self._hist:      # an edited piece keeps the name it had when changed
                     self._by_key[key_of(r)] = r
             rows = [self._piece_row(self._by_key.get(key_of(r), r)) for r in refs]
-        groups = sorted({r["group"] for r in rows}, key=lambda g: (g == "Other", g != "Score bug", g))   # bug above ~100 jumbotron shows
+        first = ("Score bug", "Player cards")        # above the ~120 jumbotron show pictures
+        groups = sorted({r["group"] for r in rows},
+                        key=lambda g: (g == "Other", first.index(g) if g in first else len(first), g))
         rows.sort(key=lambda r: groups.index(r["group"]))
         self._emit("pieces", {"park": park, "pieces": rows})
         from PIL import Image
@@ -167,12 +172,63 @@ class TextureApi(Bridge):
             if im is not None:
                 tile.alpha_composite(im, ((THUMB - im.width) // 2, (THUMB - im.height) // 2))
             self._emit("thumb", {"key": key_of(r), "url": png_url(tile)})
+        if park == T.SCOREBOARD:                     # previews draw more pictures than the list: keep them too
+            every = T.park_textures(park, assets=a, advanced=True)
+            T.remember(every + [{"container": park, "asset": GP.HUD}, {"container": park, "asset": GP.PLAYER_INFO}])
         try:
             T.preload(refs, a)                       # pieces open at once after this
         except Exception:  # noqa: BLE001  (a piece click reads the archive itself and reports errors)
             pass
-        self.park3d_start()                          # after the list: greys unused pieces, readies the 3D tab
+        if park == T.SCOREBOARD:
+            self._preview_setup(every, a)
+        else:
+            self.park3d_start()                      # after the list: greys unused pieces, readies the 3D tab
         say(f"{len(refs)} pieces." + ("" if adv else " Turn on 'Show every piece' for more."))
+
+    # ---------- score bug previews ----------
+    def _preview_setup(self, every, a):
+        """Which listed piece shows in which preview (smb4/guipreview.py); the Root pictures the previews need."""
+        try:
+            pv = GP.Previews(self._preview_picture, lambda asset: T._cluster(T.SCOREBOARD, asset, a))
+            scene = {}
+            for k, r in list(self._by_key.items()):
+                scene[k] = (pv.scene_of(layout=r["layout"], node=r["node"]) if T.is_colour(r)
+                            else pv.scene_of(picture=r["asset"].split("/")[-1]))
+            refs = {r["asset"].split("/")[-1]: r for r in every if not T.is_colour(r)}
+            need = set().union(*(pv.pictures(s["id"]) for s in GP.SCENES)) - set(refs)
+            root = T.decode_aside("Root", need, a)
+        except Exception as e:  # noqa: BLE001  (no preview is not an error worth stopping the list for)
+            errorlog.write(TITLE + " (preview)", type(e), e, e.__traceback__)
+            return
+        with self._edit:
+            self._pv, self._pv_scene, self._pv_refs, self._pv_pics = pv, scene, refs, dict(root)
+
+    def _preview_picture(self, name):
+        """A preview's picture by file name: the edited one when this pack changes it, else the game's."""
+        with self._edit:
+            for k in self._edited():
+                r = self._by_key.get(k)
+                if r and not T.is_colour(r) and r["asset"].split("/")[-1] == name:
+                    return self._image(k)
+            if name in self._pv_pics:
+                return self._pv_pics[name]
+            ref = self._pv_refs.get(name)
+        img = T.load_original(ref, self._assets()) if ref else None
+        with self._edit:
+            self._pv_pics[name] = img
+        return img
+
+    def preview(self, key):
+        """The preview the piece shows in ({"image", "scene"}), with every edit of this pack; None when it has none."""
+        def go():
+            sid = self._pv_scene.get(key)
+            if not sid or self._pv is None:
+                return None
+            with self._edit:
+                tints = {r["node"]: guicolour.linear_of(T.swatch_colour(self._image(k)))
+                         for k in self._edited() for r in [self._by_key.get(k)] if r and T.is_colour(r)}
+            return {"image": png_url(self._pv.render(sid, tints)), "scene": GP.SCENE[sid]["name"]}
+        return self._call(go)
 
     def _panels(self, k):
         """The piece's snap panels in picture pixels: [{label, box, visible}] ([] when it has no map)."""
@@ -196,6 +252,8 @@ class TextureApi(Bridge):
                "edited": len(self._edited())}
         if T.is_colour(r):                       # a tint colour, shown and edited as a plain square
             out["colour"] = "#%06X" % T.swatch_colour(self._image(k))
+        if self._pv_scene.get(k):
+            out["preview"] = GP.SCENE[self._pv_scene[k]]["name"]
         return out
 
     def _open_piece(self, k):

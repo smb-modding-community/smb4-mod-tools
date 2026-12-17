@@ -11,6 +11,7 @@ Everything here is a picture swap or a colour tint, so the result is a **looks-o
 | Score bug | Pressure meter background | **Score bug & jumbotron** → Score bug |
 | Score bug | **Inning arrow colour** and **Pressure meter colour**: pick a colour (a colour picker, not a picture) ✅ 2026-12-17 | **Score bug & jumbotron** → Score bug |
 | Score bug | Count dots (balls, strikes, outs). The game tints them: the lit dot is drawn brighter. | **Score bug & jumbotron** → Score bug |
+| In-game player cards ("Up to bat" card and the jumbotron's batter vs pitcher) | **Card background** ✅, **Number tab** ✅ (holds the #), card background for legend players, highlight outline, rating star (its shape: the game colours it). The menus' cards are separate pictures and don't change. | **Score bug & jumbotron** → Player cards |
 | Jumbotron, every park | Background of the batter-vs-pitcher screen (960×540) | **Score bug & jumbotron** → Jumbotron |
 | Jumbotron, every park | The pictures of the jumbotron shows: home run and grand slam animations, the ads (pizza, hot dog movie, crab, pyramid, deep water, hypnotic food), static | **Score bug & jumbotron** → Jumbotron shows |
 | A park's scoreboard / jumbotron frame | e.g. Peril Point's frame, Big Sky Park's and Tiger Den's jumbotron base, Stade Royale's jumbotron, Golden Field's jumbotron ads | that park → Ads & signs → **Scoreboard** |
@@ -26,6 +27,9 @@ The jumbotron pictures are shared: one change shows in every park.
    see-through even if your editor drops transparency. Then Save. Draw it the right way up: the tool turns
    it the way the game stores it.
 4. Turn the pack on in the mod manager and Apply (game closed).
+
+**Preview:** on a score bug, player card or batter-vs-pitcher piece, click **Preview** (next to Flat) to see the whole
+screen with all your changes, drawn from the game's own layout. Names, numbers, players and logos are samples.
 
 A pack covers one entry of the list, so a score bug pack and a park pack are two packs; turn both on.
 
