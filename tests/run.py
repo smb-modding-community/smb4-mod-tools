@@ -4651,6 +4651,39 @@ def hud_scoreboard_pieces():
             assert got.getpixel((0, 0))[3] == T.load_original(sbg).getpixel((0, 0))[3] == 0, 'corner stays clear'
         finally:
             T.open_in_editor = old_editor
+        # 4) S4 (2026-12-17): tint colours (inning arrow, pressure meter; proven in game with lab-hud-colours)
+        from smb4 import guicolour as GC
+        from smb4.modmgr import load_mod
+        hud = T._cluster(T.SCOREBOARD, T.HUD_LAYOUT, T.smb4paths.ASSETS)
+        new, n = GC.set_colour(hud, 'GUI_HUD_MatchSummary1/Arrow*', 0x00FF00)
+        assert len(new) == len(hud) and n == 1
+        assert [GC.srgb_hex(r['colour']) for r in GC.meshes(new) if GC.matches(r, 'GUI_HUD_MatchSummary1/ArrowUp')] == ['#00FF00']
+        assert sum(GC.matches(r, 'GUI_HUD_MatchSummary1/*GUI_ScoreCountDot2/Mesh') for r in GC.meshes(hud)) == 10
+        cols = [r for r in T.park_textures(T.SCOREBOARD) if T.is_colour(r)]
+        assert [r['label'] for r in cols] == ['Inning arrow colour', 'Pressure meter colour'], cols
+        api3 = A.TextureApi(home=os.path.join(tmp, 'home3'), game=smb4.GAME)
+        ev3 = []
+        api3._emit = lambda k, d=None: ev3.append((k, d))
+        api3.load_park(T.SCOREBOARD)
+        _texapi_wait(api3, ev3)
+        ka = A.key_of(cols[0])
+        p = api3.select_piece(ka)['ok']
+        assert p['colour'] == '#FFFFFF', p.get('colour')
+        assert api3.set_colour(ka, '#12ab34')['ok']['colour'] == '#12AB34'
+        assert 'error' in api3.set_colour(A.key_of(dots), '#000000')
+        assert api3.save_pack('Green arrow', 'me', add=False) == {'ok': True}
+        _texapi_wait(api3, ev3)
+        zp = [d for kk, d in ev3 if kk == 'saved'][-1]['zip']
+        z = zipfile.ZipFile(zp)
+        mod = json.loads(z.read([f for f in z.namelist() if f.endswith('mod.json')][0]))
+        assert mod['ops'] == [{'op': 'gui_colour', 'archive': 'StadiumShared', 'asset': T.HUD_LAYOUT,
+                               'node': 'GUI_HUD_MatchSummary1/Arrow*', 'colour': '#12AB34'}], mod['ops']
+        rp = T.read_pack(zp)
+        assert rp['park'] == T.SCOREBOARD and T.swatch_colour(rp['items'][0]['image']) == 0x12AB34
+        from smb4.modmgr import looks_only, is_texture_pack
+        mdir = os.path.join(tmp, 'gm'); z.extractall(mdir)
+        lm = load_mod(os.path.dirname([os.path.join(mdir, f) for f in z.namelist() if f.endswith('mod.json')][0]))
+        assert looks_only(lm) and is_texture_pack(lm)
     finally:
         if old_env is None: os.environ.pop('SMB4_TEXTURE_PACKS', None)
         else: os.environ['SMB4_TEXTURE_PACKS'] = old_env

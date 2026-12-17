@@ -322,6 +322,18 @@ so instance lists and fixup tables stay identical. Single-segment, single-instan
   mesh that uses it: check what else uses a texture before filling it.
 - Library `smb4/stadiumvis.py` (`place_mesh`, `place_level_mesh`), test `mesh_place_restore_and_move`.
 
+### `gui_colour`: tint colour of a GUI layout mesh ✅ (2026-12-17, S4) (needs smb4mm 2.7.0+)
+```json
+{"op": "gui_colour", "archive": "StadiumShared", "asset": "assets/gui/baseball/scenes/Layouts/export/GUI_HUD/GUI_HUD.DAE",
+ "node": "GUI_HUD_MatchSummary1/Arrow*", "colour": "#FFC800"}
+```
+- Sets MaterialColor (sRGB hex, stored linear) of every material on the meshes whose node path (layout node names
+  joined by `/`) ends with `node`; `*` = any text. Same size; looks-only; allowed in texture packs (the Texture
+  Tool's score bug colour pieces write it). One colour per (asset, node): a later mod wins.
+- In game (S4): the inning arrows and the pressure meter background follow it; the count dots and pressure boxes
+  don't (the game sets their colour); a tint on the bar's background multiplies its picture.
+- Library `smb4/guicolour.py` (`meshes`, `set_colour`), test `hud_scoreboard_pieces`.
+
 ### `camera`: move a cinematic camera ✅ (2026-12-04; moved cameras seen in game 2026-12-06) (needs smb4mm 1.6.0+)
 ```json
 {"op": "camera", "stadium": "Stadium05", "camera": "Camera_Static08", "offset": [0, -20, 0]}

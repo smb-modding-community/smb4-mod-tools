@@ -17,7 +17,7 @@ from smb4.modmgr import ModError  # noqa: E402
 from smb4.uiapi import Bridge  # noqa: E402
 from smb4texture_api import find_game_dir  # noqa: E402
 
-VERSION = "2.6.0"
+VERSION = "2.7.0"
 TITLE = f"SMB4 Logo Tool {VERSION}"
 KIND = {"prop": "Prop", "mascot": "Mascot", "shape": "Shape"}
 AREA_TXT = {"colour1": "Colour 1", "colour2": "Colour 2", "keep": "Keep as is"}

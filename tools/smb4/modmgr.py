@@ -37,6 +37,9 @@ Ops (paths are relative to D3D12/assets, forward slashes):
       # mesh for a mesh_add copy; "restore": false = keep the current shape). One op per level .plv too (same
       # move; levels place meshes with their own matrices). smb4/stadiumvis.py place_mesh
       # crowd op + "capacity": N raises the park's seat count to N first (smb4/crowd.py grow; offline-proven only)
+  {"op": "gui_colour", "archive": "StadiumShared", "asset": "assets/.../GUI_HUD/GUI_HUD.DAE",
+   "node": "GUI_HUD_MatchSummary1/ArrowUp", "colour": "#FFD700"}
+      # tint colour (sRGB hex) of the GUI layout meshes whose node path ends with "node" (smb4/guicolour.py; same size)
   {"op": "strings", "path": "localization/localization.en-US.mt", "set": {"StadiumNames/Stadium05": "New name"}}
       # UI text, any length (cluster writer); "set": {} re-packs the file unchanged through our writer
   {"op": "logo", "name": "My Logo", "type": "prop", "layers": [{"png": "tex/logo.png"}, {"texture": "assets/..."}]}
@@ -251,9 +254,11 @@ OPS = {"texture": ("archive", "asset"), "loose": ("path",), "wwise": ("bank", "m
        "lightmap": ("archive", "asset", "mesh"), "mesh_hide": ("archive", "asset", "mesh"),
        "physics_shape": ("stadium", "shape"), "mesh_cut": ("archive", "asset", "mesh", "region"),
        "crowd": ("stadium",), "mesh_add": ("archive", "asset", "template", "mesh"),
-       "camera": ("stadium", "camera"), "mesh_place": ("archive", "asset", "mesh")}
+       "camera": ("stadium", "camera"), "mesh_place": ("archive", "asset", "mesh"),
+       "gui_colour": ("archive", "asset", "node", "colour")}
 # Ops that only change how the game looks or sounds (no gameplay data): mods made of these only are fine online.
-LOOKS_ONLY = frozenset({"texture", "loose", "logo", "logo_slot", "logo_component", "strings", "wwise", "stream"})
+LOOKS_ONLY = frozenset({"texture", "loose", "logo", "logo_slot", "logo_component", "strings", "wwise", "stream",
+                        "gui_colour"})
 LOGO_ARCHIVE = "FrontEndShared"
 LOGO_LABEL = "LogoEditor/LogoComponent/*/"   # + component name: resolved to its Mascot/Prop/Shape text key
 LOGO_LABEL_ALIAS = {"Baloon": "Balloon"}      # component names whose text key is spelled differently
@@ -272,7 +277,7 @@ class Cancelled(ModError):
     """Apply was cancelled before anything was written to the game."""
 
 
-TEXTURE_PACK_OPS = frozenset({"texture", "loose"})   # what the Texture Tool writes (pictures only)
+TEXTURE_PACK_OPS = frozenset({"texture", "loose", "gui_colour"})   # what the Texture Tool writes (pictures, tints)
 
 
 def is_texture_pack(mod):
@@ -483,6 +488,14 @@ def load_mod(folder):
                 raise ModError(f"op {i} (mesh_place): 'turn' must be degrees (-360 to 360)")
             if not (num(op.get("scale", 1)) and 0.1 <= op.get("scale", 1) <= 10):
                 raise ModError(f"op {i} (mesh_place): 'scale' must be 0.1 to 10")
+        if op["op"] == "gui_colour":
+            from .hexcolour import parse
+            try:
+                parse(op["colour"]) if isinstance(op["colour"], str) else parse("")
+            except ValueError:
+                raise ModError(f"op {i} (gui_colour): 'colour' must be a hex colour like #1E5AA8") from None
+            if not (isinstance(op["node"], str) and op["node"].strip()):
+                raise ModError(f"op {i} (gui_colour): 'node' must be a layout node path")
         if op["op"] == "camera":
             import re
             if not (isinstance(op["stadium"], str) and re.fullmatch(r"Stadium(0[1-9]|1\d|2[0-3])", op["stadium"])):
@@ -667,6 +680,8 @@ def op_key(op):
         return ("archive", op["archive"], op["asset"] + "#add:" + op["mesh"])
     if op["op"] == "mesh_place":  # one placement per mesh: a later mod's placement of the same mesh wins
         return ("archive", op["archive"], op["asset"] + "#place:" + op["mesh"])
+    if op["op"] == "gui_colour":  # one colour per mesh path: a later mod's colour wins
+        return ("archive", op["archive"], op["asset"] + "#colour:" + op["node"])
     if op["op"] == "camera":      # one move per camera: a later mod's move of the same camera wins
         return ("archive", op["stadium"], "camera:" + op["camera"])
     if op["op"] == "mesh_cut":
@@ -1339,6 +1354,22 @@ class Manager:
                  + (f", fading out over {rep['fade']:.0%} of each clip" if rep.get('fade') else ""))
         return {o: (n, new)}
 
+    def _colour_edit(self, op, mid, archive, blob, where, edits):
+        """gui_colour: tint colour of GUI layout meshes (smb4/guicolour.py; same size)."""
+        from . import guicolour as GC
+        from .hexcolour import parse
+        hit = where.get(op["asset"], [])
+        if len(hit) != 1:
+            raise ModError(f"{mid}: {op['asset']} found {len(hit)} times in {archive}")
+        o, n = hit[0]
+        cur = edits[o][1] if o in edits else bytes(blob[o:o + n])
+        try:
+            new, k = GC.set_colour(cur, op["node"], parse(op["colour"]))
+        except KeyError as e:
+            raise ModError(f"{mid}: gui_colour: {e.args[0]}") from None
+        self.say(f"{mid}: {archive} {op['node']} tint {op['colour']} ({k} material{'s' if k != 1 else ''})")
+        return {o: (n, new)}
+
     def _mesh_edit(self, op, mid, d, blob, where, edits):
         """mesh: the mod's OBJ replaces one park mesh's geometry (any vertex count; smb4/stadiumvis.py); mesh_bounds:
         a level's culling box for that mesh grows to hold it. Built on top of earlier edits of the same cluster."""
@@ -1495,7 +1526,7 @@ class Manager:
         for o, ln, nm in mtarchive.clusters(bytes(blob)):
             where.setdefault(nm, []).append((o, ln))
         edits, logo_ops, logo_dirs, comp_ops, mesh_ops, phys_ops, crowd_ops = {}, [], [], [], [], [], []
-        add_ops, cam_ops = [], []
+        add_ops, cam_ops, col_ops = [], [], []
         for k, mid, op, d in items:
             self._cancel_point()
             if op["op"] == "logo":
@@ -1518,6 +1549,9 @@ class Manager:
                 continue
             if op["op"] == "camera":
                 cam_ops.append((mid, op, d))
+                continue
+            if op["op"] == "gui_colour":
+                col_ops.append((mid, op, d))
                 continue
             if op["op"] in ("mesh", "mesh_bounds", "lightmap", "mesh_hide", "mesh_cut", "mesh_place"):
                 mesh_ops.append((mid, op, d))
@@ -1546,6 +1580,8 @@ class Manager:
             edits.update(self._crowd_edit(op, mid, d, archive, blob, where, edits))
         for mid, op, d in cam_ops:
             edits.update(self._camera_edit(op, mid, archive, blob, where, edits))
+        for mid, op, d in col_ops:
+            edits.update(self._colour_edit(op, mid, archive, blob, where, edits))
         if comp_ops:
             if logo_ops:
                 raise ModError(f"{comp_ops[0][0]}: logo_component and the research-only logo op can't be applied together")

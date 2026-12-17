@@ -80,6 +80,11 @@ def run(title, storage):
     import webview
     threading.excepthook = lambda a: errorlog.write(title + " (background)", a.exc_type, a.exc_value,
                                                     a.exc_traceback)
+    # the page server is always 127.0.0.1:42001, so the browser cache would serve an older version's scripts after an
+    # update (seen S4 2026-12-17): drop the cache, keep Local Storage
+    import shutil
+    for d in ("Cache", "Code Cache"):
+        shutil.rmtree(os.path.join(storage, "EBWebView", "Default", d), ignore_errors=True)
     webview.start(gui="edgechromium", private_mode=False, storage_path=storage)
 
 

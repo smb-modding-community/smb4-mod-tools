@@ -284,7 +284,7 @@
           thumbBox,
           el("div", { cls: "piece-meta" },
             el("div", { cls: "piece-title", text: p.label }),
-            el("div", { cls: "piece-sub", text: p.editable ? (p.width + " × " + p.height) + (unused ? " · Not used here" : "")
+            el("div", { cls: "piece-sub", text: p.editable ? (p.colour ? "Colour" : p.width + " × " + p.height) + (unused ? " · Not used here" : "")
               : "Not editable yet" })),
           p.modified ? el("span", { cls: "badge-mod", text: "Modified" }) : null
         );
@@ -608,6 +608,10 @@
 
     if (isSt) {
       $("rightTitle").textContent = "Change This Piece";
+      const isCol = !!currentPiece.colour;          // score bug tints: a colour, not a picture
+      $("colourBlock").classList.toggle("hidden", !isCol);
+      for (const id of ["putPicBtn", "fitBlock", "blankBtn", "testBlock"]) $(id).classList.toggle("hidden", isCol);
+      if (isCol && $("colourInput").value.toUpperCase() !== currentPiece.colour) $("colourInput").value = currentPiece.colour;
       const wp = watchedKeys[currentPiece.key];
       $("watchPill").classList.toggle("hidden", !wp);
       if (wp) {
@@ -1408,6 +1412,11 @@
 
     $("putPicBtn").addEventListener("click", putPicture);
     $("editOutsideBtn").addEventListener("click", editOutside);
+    $("colourInput").addEventListener("change", async () => {
+      if (!currentPiece || !currentPiece.colour) return;
+      const res = await call(pywebview.api.set_colour(currentPiece.key, $("colourInput").value));
+      if (res) applyPieceResult(res);
+    });
     $("blankBtn").addEventListener("click", blankPiece);
     $("undoBtn").addEventListener("click", undoPiece);
     $("resetBtn").addEventListener("click", resetPiece);

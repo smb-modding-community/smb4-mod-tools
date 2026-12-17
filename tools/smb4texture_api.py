@@ -23,7 +23,7 @@ from smb4 import gear, logotool, modmgr, packs, park3d, texturetool as T  # noqa
 from smb4.modmgr import ModError  # noqa: E402
 from smb4.uiapi import Bridge  # noqa: E402
 
-VERSION = "2.6.0"
+VERSION = "2.7.0"
 TITLE = f"SMB4 Texture Tool {VERSION}"
 THUMB = 48
 GEAR_TILE = 92
@@ -145,7 +145,8 @@ class TextureApi(Bridge):
     def _piece_row(self, r):
         k = key_of(r)
         return {"key": k, "label": r["label"], "group": r["group"], "editable": r["editable"],
-                "modified": bool(self._hist.get(k)), "width": r["width"], "height": r["height"]}
+                "modified": bool(self._hist.get(k)), "width": r["width"], "height": r["height"],
+                "colour": T.is_colour(r)}
 
     def _list_park(self, say):
         """Read the park's pieces (job thread): pieces event, then thumbnails, then preload the archive."""
@@ -190,9 +191,12 @@ class TextureApi(Bridge):
         if self._mode == "equipment":
             return self._gear_piece(k)
         r = self._by_key[k]
-        return {"key": k, "label": r["label"], "width": r["width"], "height": r["height"],
-                "image": png_url(self._image(k)), "panels": self._panels(k), "modified": bool(self._hist.get(k)),
-                "edited": len(self._edited())}
+        out = {"key": k, "label": r["label"], "width": r["width"], "height": r["height"],
+               "image": png_url(self._image(k)), "panels": self._panels(k), "modified": bool(self._hist.get(k)),
+               "edited": len(self._edited())}
+        if T.is_colour(r):                       # a tint colour, shown and edited as a plain square
+            out["colour"] = "#%06X" % T.swatch_colour(self._image(k))
+        return out
 
     def _open_piece(self, k):
         if self._mode == "equipment":
@@ -487,6 +491,24 @@ class TextureApi(Bridge):
             except Exception as e:  # noqa: BLE001  (a picture PIL can't read is the player's message)
                 raise ModError(f"Can't use that picture: {e}") from None
             self._push(key, img)
+            return self._piece(key)
+        return self._call(go)
+
+    def set_colour(self, key, colour):
+        """A colour piece (score bug tints) to this '#RRGGBB'."""
+        def go():
+            from smb4.hexcolour import parse
+            self._not_saving()
+            self._stadium_only("Pick a colour")
+            r = self._open_piece(key)
+            if not T.is_colour(r):
+                raise ModError(f"{r['label']} is a picture, not a colour.")
+            try:
+                c = parse(str(colour))
+            except ValueError:
+                raise ModError(f"Not a colour: {colour}") from None
+            if c != T.swatch_colour(self._image(key)):
+                self._push(key, T.swatch(c))
             return self._piece(key)
         return self._call(go)
 

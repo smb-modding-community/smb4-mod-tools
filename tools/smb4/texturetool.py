@@ -31,6 +31,35 @@ HUD_RULES = [
     (r"^(GUI_)?Jumbo[Tt]ron_", None, "Jumbotron shows"),
 ]
 
+# Score bug tint colours (not pictures): GUI_HUD mesh tints the game keeps (S4 2026-12-17, in game: arrow and pressure
+# meter follow the tint; the count dots and pressure boxes are coloured by the game's code). smb4/guicolour.py.
+HUD_LAYOUT = "assets/gui/baseball/scenes/Layouts/export/GUI_HUD/GUI_HUD.DAE"
+COLOURS = [("GUI_HUD_MatchSummary1/Arrow*", "Inning arrow colour"),
+           ("GUI_HUD_MatchSummary1/*GUI_Pressure2/BG", "Pressure meter colour")]
+SWATCH = 64
+
+
+def is_colour(ref):
+    return ref.get("op") == "gui_colour"
+
+
+def colour_ref(node, label):
+    return dict(op="gui_colour", container=SCOREBOARD, asset=HUD_LAYOUT + "#" + node, layout=HUD_LAYOUT, node=node,
+                width=SWATCH, height=SWATCH, fmt="colour", label=label, group="Score bug", editable=True)
+
+
+def swatch(rgb):
+    """0xRRGGBB -> the square picture a colour piece shows (and edits: paint it, or pick a colour)."""
+    from PIL import Image
+    return Image.new("RGBA", (SWATCH, SWATCH), (rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255, 255))
+
+
+def swatch_colour(img):
+    """The colour a (maybe painted) swatch stands for: its centre pixel, 0xRRGGBB."""
+    r, g, b = img.convert("RGB").getpixel((img.width // 2, img.height // 2))
+    return r << 16 | g << 8 | b
+
+
 # (regex on the file name, label, group); first match wins
 RULES = [
     (r"WallShort", "Foul-side wall", "Walls"),
@@ -171,6 +200,8 @@ def park_textures(park, assets=None, cache_dir=None, advanced=False):
         used.add(label)
         refs.append(dict(op=r["op"], container=r["container"], asset=r["asset"], width=w, height=h, fmt=fmt,
                          label=label, group=group, editable=bool(r["op"])))
+    if hud:
+        refs = [colour_ref(n, l) for n, l in COLOURS] + refs
     return refs
 
 
@@ -239,7 +270,7 @@ def remember(refs):
     by = {}
     for r in refs:
         if r["container"] != "(loose)":
-            by.setdefault(r["container"], set()).add(r["asset"])
+            by.setdefault(r["container"], set()).add(r.get("layout", r["asset"]))
     with _LOCK:
         _WANT.update(by)
 
@@ -269,7 +300,7 @@ def preload(refs, assets=None):
     remember(refs)
     for r in refs:
         if r["container"] != "(loose)":
-            _cluster(r["container"], r["asset"], assets)
+            _cluster(r["container"], r.get("layout", r["asset"]), assets)
             break
 
 
@@ -284,6 +315,12 @@ def _decode(ref, assets):
 def load_original(ref, assets=None):
     """The game's original of this texture as an upright RGBA image."""
     assets = assets or smb4paths.ASSETS
+    if is_colour(ref):
+        from smb4 import guicolour
+        rows = [m for m in guicolour.meshes(_cluster(ref["container"], ref["layout"], assets)) if guicolour.matches(m, ref["node"])]
+        if not rows:
+            raise ValueError(f"{ref['node']} not found in {ref['layout']}")
+        return swatch(int(guicolour.srgb_hex(rows[0]["colour"])[1:], 16))
     img = to_upright(_decode(ref, assets).convert("RGBA"), ref)
     return mow_view(img) if is_mow(ref) else img
 
@@ -672,6 +709,15 @@ def _build_pack(pack, items, pid, out_dir, assets):
         edited, _ = read_work_png(it["edited"], orig.size)
         key = "t%02d" % i
         src = None
+        if is_colour(ref):
+            c = swatch_colour(edited)
+            if c == swatch_colour(orig):
+                continue
+            ops.append({"op": "gui_colour", "archive": ref["container"], "asset": ref["layout"], "node": ref["node"],
+                        "colour": "#%06X" % c})
+            shown.append(swatch(c))
+            names.append(ref["label"])
+            continue
         if is_mow(ref):                                      # one channel: no edit step can carry it, ship the mask
             raw = to_upright(_decode(ref, assets).convert("RGBA"), ref)
             merged = mow_merge(raw, edited)
@@ -854,8 +900,8 @@ def _is_gear_op(op):
 def pack_park(ops, assets=None, cache_dir=None):
     """(park, advanced) of a stadium pack's ops: the one park whose piece list holds every op's picture (colour
     pieces first, then every piece). ValueError with a plain reason otherwise."""
-    want = {(o["archive"], o["asset"]) if o["op"] == "texture" else ("(loose)", o["path"]) for o in ops}
-    named = {o["archive"] for o in ops if o["op"] == "texture" and o["archive"] in PIECE_SETS}
+    want = {_want(o) for o in ops}
+    named = {o["archive"] for o in ops if o["op"] in ("texture", "gui_colour") and o["archive"] in PIECE_SETS}
     if len(named) > 1:
         raise ValueError("this pack changes pictures from more than one park; the Texture Tool edits one park at a time")
     for park in sorted(named) or PARKS:
@@ -864,6 +910,13 @@ def pack_park(ops, assets=None, cache_dir=None):
             if want <= have:
                 return park, adv
     raise ValueError("this pack changes a picture the Texture Tool can't show")
+
+
+def _want(o):
+    """(container, asset) of the piece a stadium pack op changes (as park_textures names it)."""
+    if o["op"] == "gui_colour":
+        return o["archive"], o["asset"] + "#" + o["node"]
+    return (o["archive"], o["asset"]) if o["op"] == "texture" else ("(loose)", o["path"])
 
 
 def read_pack(path, assets=None, cache_dir=None):
@@ -900,7 +953,11 @@ def read_pack(path, assets=None, cache_dir=None):
         park, adv = pack_park(m["ops"], assets, cache_dir)
         refs = {(r["container"], r["asset"]): r for r in park_textures(park, assets, cache_dir, advanced=adv)}
         for o in m["ops"]:
-            ref = refs[(o["archive"], o["asset"]) if o["op"] == "texture" else ("(loose)", o["path"])]
+            ref = refs[_want(o)]
+            if o["op"] == "gui_colour":
+                from smb4.hexcolour import parse
+                out["items"].append({"ref": ref, "image": swatch(parse(o["colour"])), "replace": False})
+                continue
             if "png" in o:
                 with Image.open(os.path.join(folder, o["png"])) as im:
                     img, replace = to_upright(im.convert("RGBA"), ref), True

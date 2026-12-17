@@ -3,6 +3,18 @@
 From 2.2.0 on, each release is one program: `SMB4ModManager.exe` (Mod Manager, Texture Tool and Logo Tool in one)
 plus `SHA256SUMS.txt`. (2.1.0 was `SMB4ModTools-<version>.zip` with three programs.)
 
+## 2.7.0 (2026-12-17): score bug colours
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **Texture Tool, score bug colours:** **Score bug & jumbotron > Score bug** has two colour pieces, **Inning arrow
+  colour** and **Pressure meter colour**: pick a colour with the colour picker (undo, reset and re-opening a pack work
+  as for pictures). The count dots and the pressure boxes get their colour from the game while you play, so to change
+  them repaint their pictures.
+- **Mod manager:** new looks-only change `gui_colour` (tint colour of a score bug part), allowed in texture packs.
+  Packs with score bug colours need 2.7.0 or newer.
+- **Fixed:** after an update, the tool windows could keep showing the previous version's page until its browser
+  cache ran out. The windows now clear that cache when they open (your settings stay).
+
 ## 2.6.0 (2026-12-17): score bug background, easier mowing pattern
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 

@@ -1,7 +1,7 @@
 # Score bug and scoreboard pictures ✅ (2026-12-16)
 
 What you can repaint on the on-screen score bug, the jumbotrons and the parks' scoreboards, and how to do it.
-Everything here is a picture swap, so the result is a **looks-only** mod (fine online, green bar in the mod manager).
+Everything here is a picture swap or a colour tint, so the result is a **looks-only** mod (fine online, green bar in the mod manager).
 
 ## What is editable
 
@@ -9,6 +9,7 @@ Everything here is a picture swap, so the result is a **looks-only** mod (fine o
 |---|---|---|
 | Score bug (top of the screen) | Background: the dark bar and the two grey score boxes, one picture (1180×196) ✅ 2026-12-17 | **Score bug & jumbotron** → Score bug |
 | Score bug | Pressure meter background | **Score bug & jumbotron** → Score bug |
+| Score bug | **Inning arrow colour** and **Pressure meter colour**: pick a colour (a colour picker, not a picture) ✅ 2026-12-17 | **Score bug & jumbotron** → Score bug |
 | Score bug | Count dots (balls, strikes, outs). The game tints them: the lit dot is drawn brighter. | **Score bug & jumbotron** → Score bug |
 | Jumbotron, every park | Background of the batter-vs-pitcher screen (960×540) | **Score bug & jumbotron** → Jumbotron |
 | Jumbotron, every park | The pictures of the jumbotron shows: home run and grand slam animations, the ads (pizza, hot dog movie, crab, pyramid, deep water, hypnotic food), static | **Score bug & jumbotron** → Jumbotron shows |
@@ -32,6 +33,9 @@ A pack covers one entry of the list, so a score bug pack and a park pack are two
 
 - **Text and numbers** (team names, score, inning, count letters, the jumbotron's names and stats): drawn by the game
   from its fonts; the team logos come from the teams.
+- **Colours the game sets itself**: the count dots and the pressure boxes ignore a colour tint (the game colours them
+  while you play); repaint their pictures instead. A tint on the bar's background multiplies the picture: paint the
+  picture for a real colour change.
 - **Layout and positions**: where each piece sits and how big it is comes from the HUD layout and the game's code;
   the Texture Tool changes only what a picture looks like, at the same size.
 - **What the jumbotron shows when**: chosen by the game (batter card between at-bats, a show after a home run).

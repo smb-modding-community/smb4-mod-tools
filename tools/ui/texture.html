@@ -440,9 +440,15 @@
 
     <!-- Stadium Actions -->
     <div class="aside-body hidden" id="stadiumActions">
+      <div class="hidden" id="colourBlock" style="display:flex; flex-direction:column; gap:6px;">
+        <div class="label">Colour</div>
+        <input type="color" id="colourInput" aria-label="Colour" style="width:100%; height:38px; cursor:pointer;">
+        <div class="muted" style="font-size:11.5px; line-height:1.4;" id="colourNote">The game tints this part with the colour you pick.</div>
+        <div class="divider"></div>
+      </div>
       <button class="btn primary block" id="putPicBtn">Put a Picture Here...</button>
 
-      <div style="display:flex; flex-direction:column; gap:5px;">
+      <div style="display:flex; flex-direction:column; gap:5px;" id="fitBlock">
         <div class="label">How Picture Fits</div>
         <div class="seg-3" role="group" aria-label="Picture fit mode">
           <button class="chip active" data-fit="fit">Fit</button>
@@ -462,12 +468,14 @@
       <button class="btn block" id="undoBtn">Undo Last</button>
       <button class="btn block danger" id="resetBtn">Reset This Piece</button>
 
+      <div id="testBlock" style="display:flex; flex-direction:column; gap:inherit;">
       <div class="divider"></div>
 
       <div class="label">Not Sure Where It Shows?</div>
       <button class="btn block" id="testPatternBtn">Test Pattern...</button>
       <div class="muted" style="font-size:11.5px; line-height:1.4;">
         Saves a separate pack with a labelled grid on this piece. Turn it on, look in the game which squares show, then turn it off.
+      </div>
       </div>
     </div>
 

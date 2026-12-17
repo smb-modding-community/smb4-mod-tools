@@ -40,6 +40,16 @@ Menu screens are Phyre clusters in **FrontEnd** (menus) and **StadiumShared** (i
 `assets/gui/baseball/scenes/{Layouts,Widgets}/export/GUI_*/GUI_*.dae` (+ `animations/*.ags`). Extract one with
 `python -I tools/mtarchive.py extract FrontEnd "GUI_Table_ModularRosterStats_Row/" out.phyre`.
 
+## Mesh tint colours ✅ (S4 2026-12-17)
+- Each GUI mesh material has an ssGUI parameter buffer (268 bytes): MaterialColor = linear RGB floats at +224
+  (+236 = 1.0), opacity-like float at +260, the picture is the buffer's import. Reached node -> world matrix <- mesh
+  instance -> material set -> material -> buffer (`smb4/guicolour.py`). Score bug defaults: arrows, BG, logos white;
+  count dots #686868; pressure BG black; pressure boxes white at 0.1.
+- In game with `lab-hud-colours` (dots red, arrows green, BG #8080FF, pressure BG magenta, boxes yellow): arrow green ✅,
+  pressure BG magenta ✅, BG tint turned the grey score boxes blue (multiplies the picture) ✅; dots and pressure boxes
+  unchanged (set by the game at run time).
+- Text colours are in the shared Font2 objects, not in the layout.
+
 ## What a layout holds 🔬
 - Only **nodes, meshes, materials and animations**: named hooks where the code puts widgets and text.
 - Stats tables are **generic numbered slots**, e.g.
