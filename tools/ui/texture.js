@@ -58,6 +58,21 @@
   let shown3d = null;             // "park|key" of the piece the 3D view holds
   let token3d = 0;                // newest sync3d call (older answers are dropped)
   let mounted3d = false;
+  let place3d = { i: -1, n: 0 };  // the 3D view's place (onPlace) and how many places the piece has
+  let focused3d = null;           // what the 3D view's gold frame is on (so a redraw doesn't move the camera)
+  // Stickers (smb4texture_api sticker calls): one picked sticker replaces the open piece in the middle and right.
+  let stkSel = null;              // n of the picked sticker (currentPiece is null then)
+  let stkView = new Map();        // n -> {png, quad} from sticker_view: the picture as the game gets it + 3D corners
+  let stkViewSig = "";            // which park + sticker list stkView was made for
+  let stkEdit = null;             // the picked field sticker while it is dragged or turned (not sent yet)
+  let stkDrag = null;
+  let fieldMap = null;            // {park, img, t: [pixels per metre, x0, y0]} from field_map()
+  let fieldMapPark = null;        // park whose map is being read
+  let stripMsg = "";              // a refusal shown in the status strip until the next change
+  let onlySpot = false;           // 'Only this spot' on a wall piece
+  let spotPick = null;            // {key, panel, place, spot, count, quads}: the spot picked with Prev/Next
+  const spotCache = new Map();    // "park|key|place|panel" -> {count, quads, error}
+  const stkImgs = new Map();      // picture data URL -> <img> for the field map
   const UNUSED_3D = "This picture isn't used anywhere in this park, so changing it probably won't show in the game.";
 
   const T = () => (S && S.title) || "SMB4 Texture Tool";
@@ -158,8 +173,20 @@
 
   function renderStatus() {
     if (!S) return;
+    $("status").classList.toggle("warn", !!stripMsg);
+    $("statusLabel").textContent = stripMsg ? "CAN'T DO THAT:" : "LOOKS-ONLY MOD:";
+    $("statusIcon").style.visibility = stripMsg ? "hidden" : "";
     let sub = "Texture packs only change looks — fine for online play.";
-    if (!S.game) {
+    const st = selSticker();
+    if (stripMsg) {
+      sub = stripMsg;
+    } else if (st) {
+      sub = st.kind === "wall"
+        ? "Check the sticker in the 3D view; Prev / Next moves it to another spot with the same panel."
+        : "Drag the sticker on the field to move it, drag a corner to size it, use Turn on the right to turn it.";
+    } else if (spotMode()) {
+      sub = "Pick the spot with Prev / Next in the 3D view, then click 'Put a Picture Here...'.";
+    } else if (!S.game) {
       sub = "Super Mega Baseball 4 was not found. Click Change... (top right) and pick its folder.";
     } else if (S.mode === "stadium") {
       sub = currentPiece
@@ -174,10 +201,10 @@
     }
     $("statusText").textContent = sub;
 
-    const count = (S.changed || []).length;
-    $("changedSummary").textContent = count
+    const count = (S.changed || []).length, ns = stickers().length;
+    $("changedSummary").textContent = (count
       ? count + " piece" + (count === 1 ? "" : "s") + " changed in this pack"
-      : "No pieces changed yet";
+      : "No pieces changed yet") + (ns ? " · " + ns + " sticker" + (ns === 1 ? "" : "s") : "");
   }
 
   function renderLeft() {
@@ -200,6 +227,7 @@
     if (mode === "stadium") {
       renderParkSelect();
       renderStadiumList();
+      syncStickerView();
     } else if (mode === "equipment") {
       renderGearList();
     }
@@ -237,6 +265,7 @@
       return;
     }
 
+    if (stickerPark()) renderStickerGroup(box);
     const q = searchQuery.trim().toLowerCase();
     const filtered = parkPieces.filter((p) =>
       !q || p.label.toLowerCase().includes(q) || p.group.toLowerCase().includes(q));
@@ -377,6 +406,11 @@
   }
 
   function renderCenter() {
+    const st = selSticker();
+    if (st) { renderStickerCenter(st); return; }
+    $("stageField").classList.add("hidden");
+    $("viewFlat").disabled = false;
+    $("zoomTip").style.display = "";
     const hasPiece = !!currentPiece;
     $("canvasBar").classList.toggle("hidden", !hasPiece);
     $("texFrame").classList.toggle("hidden", !hasPiece);
@@ -498,10 +532,13 @@
   }
 
   async function sync3d() {
-    if (!currentPiece || !S || S.mode !== "stadium" || view !== "3d" || S.park === "StadiumShared") return;
+    const st = selSticker();
+    if (!(currentPiece || st) || !S || S.mode !== "stadium" || S.park === "StadiumShared" ||
+        $("stage3d").classList.contains("hidden")) return;
     if (!mounted3d) { View3D.mount($("stage3d")); View3D.onPlace(placeText); mounted3d = true; }
     View3D.resize();
-    const park = S.park, key = currentPiece.key, my = ++token3d;
+    const park = S.park, my = ++token3d;
+    const key = currentPiece ? currentPiece.key : st.kind === "wall" ? wallKey(st) : "";
     if (!p3d || p3d.park !== park) {
       msg3d("Reading the park in 3D...");
       await call(pywebview.api.park3d_start());
@@ -521,25 +558,527 @@
       View3D.setOutline(b.pos, b.tri);
       outline3d = park;
     }
+    if (!key) {                                        // a field sticker: the park and the stickers only
+      if (shown3d !== park + "|") { View3D.clearPiece(); shown3d = park + "|"; focused3d = null; }
+      msg3d("");
+      focus3d();
+      return;
+    }
     if (shown3d !== park + "|" + key) {
+      placeText(-1, 0);                                // Prev/Next off until the new piece's places are known
       const pc = await call(pywebview.api.piece3d(key));
       if (!pc || my !== token3d) return;
       const list = [];
       for (const pl of pc.places) list.push(await buffers(pl, { pos: Float32Array, uv: Float32Array, tri: Uint32Array }));
       if (my !== token3d) return;
       shown3d = park + "|" + key;
+      focused3d = null;
       if (pc.unused) { View3D.clearPiece(); msg3d(UNUSED_3D); return; }
       msg3d("");
-      View3D.setPiece(list, currentPiece.image);
+      View3D.setPiece(list, currentPiece ? currentPiece.image : null);   // a wall sticker: the wall plain white
+      focus3d();
       return;
     }
-    View3D.setImage(currentPiece.image);              // live: the picture changed, the shapes did not
+    if (currentPiece) View3D.setImage(currentPiece.image);   // live: the picture changed, the shapes did not
+    focus3d();
+  }
+
+  // The gold frame: on the picked sticker, or on the spot picked for 'Only this spot'; moves the camera only when
+  // the framed thing changes.
+  function focus3d() {
+    if (!mounted3d) return;
+    const st = selSticker();
+    let q = null;
+    if (st) {
+      const v = stkView.get(st.n);
+      q = v && v.quad;
+      msg3d(v && !v.quad ? "This sticker's spot can't be read from the park (is another mod applied that changes it?)." : "");
+    } else if (spotMode() && spotPick && spotPick.key === currentPiece.key && spotPick.panel === selectedPanel.label) {
+      q = spotPick.quads[spotPick.spot];
+    }
+    const k = q ? JSON.stringify(q) : null;
+    if (k !== focused3d) { focused3d = k; View3D.focus(q, !!(st && st.kind === "field")); }
+    render3dHint();
   }
 
   function placeText(i, n) {
-    $("places3d").textContent = !n ? "" : i >= 0 ? "Place " + (i + 1) + " of " + n
+    place3d = { i, n };
+    render3dHint();
+  }
+
+  function render3dHint() {
+    const { i, n } = place3d, st = selSticker();
+    let t = !n ? "" : i >= 0 ? "Place " + (i + 1) + " of " + n
       : (n === 1 ? "1 place uses this picture" : n + " places use this picture");
-    $("prev3d").disabled = $("next3d").disabled = n < 2;
+    if (st && st.kind === "wall") {
+      const c = spotCache.get(spotKey(wallKey(st), st.place, st.panel));
+      t = "Place " + (st.place + 1) + (n ? " of " + n : "") + " · spot " + ((st.spot || 0) + 1) +
+        (c && c.count ? " of " + c.count : "");
+    } else if (st) {
+      t = "Sticker " + st.n + " on the field";
+    } else if (spotMode()) {
+      const sp = spotPick && spotPick.key === currentPiece.key && spotPick.panel === selectedPanel.label ? spotPick : null;
+      t = sp ? "Place " + (sp.place + 1) + " of " + n + " · spot " + (sp.spot + 1) + " of " + sp.count
+        : "Prev / Next picks the spot";
+      $("places3d").title = "Panel " + selectedPanel.label + ": " + t;
+    } else {
+      $("places3d").title = t;
+    }
+    $("places3d").textContent = t;
+    $("prev3d").disabled = $("next3d").disabled = st ? st.kind !== "wall" || !n : spotMode() ? !n : n < 2;
+  }
+
+  // ---------- stickers ----------
+  const R2 = Math.SQRT1_2;
+  function stickers() { return (S && S.stickers) || []; }
+  function selSticker() { return stkSel === null ? null : stickers().find((s) => s.n === stkSel) || null; }
+  function stickerPark() { return !!(S && S.mode === "stadium" && S.game && S.park && S.park !== "StadiumShared"); }
+  function wallKey(st) { return S.park + "|" + st.texture; }
+  function spotKey(key, place, panel) { return S.park + "|" + key + "|" + place + "|" + panel; }
+  function spotMode() {
+    return !!(currentPiece && onlySpot && selectedPanel && currentPiece.panels && currentPiece.panels.length);
+  }
+  const num = (v) => Math.round(v * 100) / 100;
+  const turnShown = (t) => { const v = ((t % 360) + 360) % 360; return v > 180 ? v - 360 : v; };
+
+  // A call whose refusal goes to the status strip instead of a dialog: {ok} or {error}.
+  async function quiet(promise) {
+    try { return (await promise) || { error: "No answer from the tool." }; } catch (e) { return { error: String(e) }; }
+  }
+  async function working(promise) {                 // the footer's 'Working...' while Python reads the park
+    document.body.classList.add("busy");
+    try { return await promise; } finally { document.body.classList.toggle("busy", busy); }
+  }
+  function setStrip(msg) { stripMsg = msg || ""; renderStatus(); }
+
+  function stickerWhere(st) {
+    if (st.kind === "wall") {
+      const p = parkPieces.find((x) => x.key === wallKey(st));
+      return (p ? p.label : "Wall") + ": panel " + st.panel + ", place " + (st.place + 1) + ", spot " + ((st.spot || 0) + 1);
+    }
+    return "Field: " + num(st.w) + " × " + num(st.h) + " m" + (st.turn ? ", turned " + Math.round(turnShown(st.turn)) + "°" : "");
+  }
+
+  function renderStickerGroup(box) {
+    const list = stickers();
+    box.appendChild(el("div", { cls: "group-hdr" }, el("span", { text: "Stickers" }), el("span", { text: String(list.length) })));
+    box.appendChild(el("button", {
+      type: "button", cls: "btn block add-sticker", disabled: busy || !!S.saving || list.length >= 16,
+      title: list.length >= 16 ? "At most 16 stickers per park in one pack." : "Put your own picture on the field (PNG, see-through kept)",
+      onclick: addSticker,
+    }, makeIcon("image"), "Add a Sticker..."));
+    for (const st of list) {
+      box.appendChild(el("button", {
+        type: "button", cls: "piece-row" + (stkSel === st.n ? " sel" : ""), title: "Sticker " + st.n,
+        onclick: () => selectSticker(st.n),
+      },
+        el("div", { cls: "piece-thumb" }, st.thumb ? el("img", { src: st.thumb, alt: "" }) : el("span", { text: "#" + st.n })),
+        el("div", { cls: "piece-meta" },
+          el("div", { cls: "piece-title", text: "Sticker " + st.n }),
+          el("div", { cls: "piece-sub", text: stickerWhere(st) }))));
+    }
+  }
+
+  function selectSticker(n) {
+    stkSel = n;
+    stkEdit = null;
+    currentPiece = null;
+    selectedPanel = null;
+    selectedBox = null;
+    stripMsg = "";
+    const st = selSticker();
+    if (st && st.kind === "wall") view = "3d";
+    renderLeft();
+    renderTabs();
+    renderCenter();
+    renderRight();
+    renderStatus();
+  }
+
+  // After any sticker call that returned the state: redraw everything that shows stickers.
+  function afterStickers(state) {
+    if (state) { S = state; stripMsg = ""; }
+    if (stkSel !== null && !selSticker()) stkSel = null;
+    stkEdit = null;
+    syncChangedFromState();
+    renderLeft();
+    renderCenter();
+    renderRight();
+    renderStatus();
+  }
+
+  // The pictures (as the game gets them) and 3D corners of the stickers, fetched again when the list changes.
+  async function syncStickerView() {
+    if (!stickerPark() || !parkPieces.length) return;
+    const list = stickers();
+    const sig = S.park + JSON.stringify(list.map((s) => Object.assign({}, s, { thumb: "" })));
+    if (sig === stkViewSig) return;
+    stkViewSig = sig;
+    const r = list.length ? await quiet(pywebview.api.sticker_view()) : { ok: [] };
+    if (sig !== stkViewSig) return;
+    if (r.error) { setStrip(r.error); return; }
+    stkView = new Map(r.ok.map((s) => [s.n, s]));
+    View3D.setStickers(r.ok);
+    paintField();
+    if (selSticker()) renderRight();                   // the picture as the game gets it
+    if (!$("stage3d").classList.contains("hidden")) focus3d();
+  }
+
+  async function addSticker() {
+    if (!stickerPark() || busy || S.saving) return;
+    const before = new Set(stickers().map((s) => s.n));
+    const r = await working(call(pywebview.api.add_sticker()));
+    if (!r) return;                                   // cancelled, or the refusal was shown
+    const nw = r.stickers.find((s) => !before.has(s.n));
+    afterStickers(r);
+    if (nw) { view = "flat"; selectSticker(nw.n); }
+  }
+
+  async function commitSticker(rec) {
+    const r = await quiet(pywebview.api.update_sticker(rec.n, num(rec.x), num(rec.y), num(rec.w), num(rec.h),
+      num(rec.turn), !!rec.paint));
+    if (r.error) { stkEdit = null; afterStickers(); setStrip(r.error); return; }
+    afterStickers(r.ok);
+  }
+
+  async function undoSticker() {
+    const r = await call(pywebview.api.undo_sticker());
+    if (r) afterStickers(r);
+  }
+
+  async function removeSticker() {
+    const st = selSticker();
+    if (!st || !(await ui.confirm(T(), "Take Sticker " + st.n + " out of the pack?", "Remove Sticker", "Keep it"))) return;
+    const r = await call(pywebview.api.remove_sticker(st.n));
+    if (r) { stkSel = null; afterStickers(r); }
+  }
+
+  function renderStickerCenter(st) {
+    const wall = st.kind === "wall", is3d = wall || view === "3d";
+    $("canvasBar").classList.remove("hidden");
+    $("canvasTitle").textContent = "Sticker " + st.n;
+    $("viewTabs").classList.remove("hidden");
+    $("view3d").textContent = "3D";
+    $("viewFlat").disabled = wall;                    // a wall sticker sits on its wall spot: 3D only
+    $("viewFlat").classList.toggle("active", !is3d);
+    $("view3d").classList.toggle("active", is3d);
+    for (const id of ["zoomFit", "zoom100", "zoomIn", "zoomOut", "zoomPct", "selectionPill"]) $(id).style.display = "none";
+    for (const id of ["stageEmpty", "texFrame", "stagePrev"]) $(id).classList.add("hidden");
+    $("stageField").classList.toggle("hidden", is3d);
+    $("stage3d").classList.toggle("hidden", !is3d);
+    $("canvasHint").classList.toggle("hidden", is3d);
+    $("hint3d").classList.toggle("hidden", !is3d);
+    $("zoomTip").style.display = "none";
+    $("canvasStage").style.overflow = "hidden";
+    if (is3d) { sync3d(); return; }
+    $("canvasHintText").textContent = "Centre field is up. Drag the sticker to move it, drag a corner to size it.";
+    drawField();
+  }
+
+  function msgField(text) {
+    $("msgField").textContent = text || "";
+    $("msgField").classList.toggle("hidden", !text);
+  }
+
+  async function drawField() {
+    const park = S.park;
+    if (!fieldMap || fieldMap.park !== park) {
+      if (fieldMapPark === park) return;
+      fieldMapPark = park;
+      msgField("Reading the field from above...");
+      const r = await working(quiet(pywebview.api.field_map()));
+      fieldMapPark = null;
+      if (!S || S.park !== park) return;
+      if (r.error) { msgField("The field map could not be made: " + r.error); return; }
+      const img = new Image();
+      img.src = r.ok.png;
+      try { await img.decode(); } catch (e) { msgField("The field map could not be shown."); return; }
+      fieldMap = { park, img, t: r.ok.transform };
+      msgField("");
+    }
+    paintField();
+  }
+
+  // Field metres (x = RF line, y = LF line, as stickers.field_quad) <-> canvas pixels, seen from above, centre field
+  // up, home plate near the bottom: pixel x = cx + r (x - y), pixel y = cy - r (x + y).
+  function fieldLayout() {
+    const c = $("fieldCanvas"), W = c.clientWidth || 1, H = c.clientHeight || 1;
+    const r = Math.min(H / 192, W / 272);            // from 8 m behind home to 128 m deep, 95 m either side
+    return { W, H, r, cx: W / 2, cy: H - 8 * Math.SQRT2 * r };
+  }
+  const m2s = (L, x, y) => [L.cx + L.r * (x - y), L.cy - L.r * (x + y)];
+  const s2m = (L, X, Y) => { const u = (X - L.cx) / L.r, v = (L.cy - Y) / L.r; return [(u + v) / 2, (v - u) / 2]; };
+
+  function fieldCorners(st) {                         // bottom-left, bottom-right, top-right, top-left (metres)
+    const a = (45 + st.turn) * Math.PI / 180, up = [Math.cos(a), Math.sin(a)], rt = [up[1], -up[0]];
+    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) =>
+      [st.x + (rt[0] * i * st.w + up[0] * j * st.h) / 2, st.y + (rt[1] * i * st.w + up[1] * j * st.h) / 2]);
+  }
+  function inSticker(st, x, y) {                      // (across, up) of a field point in the sticker's own frame
+    const a = (45 + st.turn) * Math.PI / 180, up = [Math.cos(a), Math.sin(a)], rt = [up[1], -up[0]];
+    const dx = x - st.x, dy = y - st.y;
+    return [dx * rt[0] + dy * rt[1], dx * up[0] + dy * up[1]];
+  }
+
+  function stickerImg(n) {
+    const v = stkView.get(n);
+    if (!v || !v.png) return null;
+    let img = stkImgs.get(v.png);
+    if (!img) {
+      if (stkImgs.size > 40) stkImgs.clear();
+      img = new Image();
+      img.onload = () => paintField();
+      img.src = v.png;
+      stkImgs.set(v.png, img);
+    }
+    return img.complete && img.naturalWidth ? img : null;
+  }
+
+  function paintField() {
+    const st = selSticker(), c = $("fieldCanvas");
+    if (!st || st.kind !== "field" || $("stageField").classList.contains("hidden")) return;
+    const L = fieldLayout(), dpr = window.devicePixelRatio || 1;
+    if (c.width !== Math.round(L.W * dpr) || c.height !== Math.round(L.H * dpr)) {
+      c.width = Math.round(L.W * dpr);
+      c.height = Math.round(L.H * dpr);
+    }
+    const g = c.getContext("2d");
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, c.width, c.height);
+    if (!fieldMap || fieldMap.park !== S.park) return;
+    const [k, x0, y0] = fieldMap.t, a = L.r / k;
+    g.setTransform(dpr * a, -dpr * a, -dpr * a, -dpr * a, dpr * (L.cx + L.r * (x0 - y0)), dpr * (L.cy - L.r * (x0 + y0)));
+    g.drawImage(fieldMap.img, 0, 0);
+    const [hx, hy] = m2s(L, 0, 0);                    // home plate: a small white mark
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.fillStyle = "#ffffff";
+    g.beginPath(); g.arc(hx, hy, 3, 0, 2 * Math.PI); g.fill();
+    for (const s of stickers()) {
+      if (s.kind !== "field") continue;
+      const rec = s.n === st.n && stkEdit ? stkEdit : s;
+      const q = fieldCorners(rec).map(([x, y]) => m2s(L, x, y));     // BL, BR, TR, TL on screen
+      const img = stickerImg(s.n);
+      if (img) {
+        const [bl, , tr, tl] = q;
+        g.setTransform(dpr * (tr[0] - tl[0]) / img.naturalWidth, dpr * (tr[1] - tl[1]) / img.naturalWidth,
+          dpr * (bl[0] - tl[0]) / img.naturalHeight, dpr * (bl[1] - tl[1]) / img.naturalHeight, dpr * tl[0], dpr * tl[1]);
+        g.drawImage(img, 0, 0);
+        g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      const sel = s.n === st.n;
+      g.beginPath();
+      q.forEach(([X, Y], i) => (i ? g.lineTo(X, Y) : g.moveTo(X, Y)));
+      g.closePath();
+      if (!img) { g.fillStyle = "rgba(41, 182, 246, .35)"; g.fill(); }
+      g.lineWidth = sel ? 2 : 1;
+      g.setLineDash(sel ? [] : [4, 3]);
+      g.strokeStyle = sel ? "#f5c542" : "rgba(255, 255, 255, .7)";
+      g.stroke();
+      g.setLineDash([]);
+      if (sel) {
+        g.fillStyle = "#f5c542";
+        for (const [X, Y] of q) g.fillRect(X - 4.5, Y - 4.5, 9, 9);
+        const tx = (q[2][0] + q[3][0]) / 2, ty = (q[2][1] + q[3][1]) / 2;   // the picture's top edge
+        g.beginPath(); g.arc(tx, ty, 3, 0, 2 * Math.PI); g.fill();
+      }
+    }
+  }
+
+  function wireField() {
+    const c = $("fieldCanvas");
+    const at = (e) => { const b = c.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+    const corner = (L, st, X, Y) => {               // a small sticker keeps its middle for moving
+      const near = Math.min(9, Math.max(3, Math.min(st.w, st.h) * L.r * Math.SQRT2 / 4));
+      return fieldCorners(st).map(([x, y]) => m2s(L, x, y)).findIndex(([px, py]) => Math.hypot(px - X, py - Y) <= near);
+    };
+    const inside = (st, x, y) => { const [u, v] = inSticker(st, x, y); return Math.abs(u) <= st.w / 2 && Math.abs(v) <= st.h / 2; };
+    c.addEventListener("pointerdown", (e) => {
+      let st = selSticker();
+      if (!st || st.kind !== "field" || e.button !== 0 || !fieldMap) return;
+      const L = fieldLayout(), [X, Y] = at(e), [x, y] = s2m(L, X, Y);
+      let mode = corner(L, st, X, Y) >= 0 ? "size" : inside(st, x, y) ? "move" : null;
+      if (!mode) {                                    // another field sticker under the pointer: pick it
+        const other = stickers().find((s) => s.kind === "field" && s.n !== st.n && inside(s, x, y));
+        if (!other) return;
+        selectSticker(other.n);
+        st = other;
+        mode = "move";
+      }
+      e.preventDefault();
+      c.setPointerCapture(e.pointerId);
+      stkEdit = Object.assign({}, st);
+      stkDrag = { id: e.pointerId, mode, x, y, st: Object.assign({}, st), moved: false };
+    });
+    c.addEventListener("pointermove", (e) => {
+      const L = fieldLayout(), [X, Y] = at(e), [x, y] = s2m(L, X, Y);
+      if (!stkDrag || e.pointerId !== stkDrag.id) {
+        const st = selSticker();
+        c.style.cursor = st && st.kind === "field" ? (corner(L, st, X, Y) >= 0 ? "nwse-resize" : inside(st, x, y) ? "move" : "default") : "default";
+        return;
+      }
+      const d = stkDrag, s0 = d.st;
+      d.moved = true;
+      if (d.mode === "move") {
+        stkEdit = Object.assign({}, s0, { x: s0.x + x - d.x, y: s0.y + y - d.y });
+      } else {                                        // corners size it round its middle
+        const [u, v] = inSticker(s0, x, y);
+        let w = 2 * Math.abs(u), h = 2 * Math.abs(v);
+        if (!$("stkStretch").checked) { const f = Math.max(w / s0.w, h / s0.h); w = s0.w * f; h = s0.h * f; }
+        const f = Math.min(Math.max(1, 0.5 / Math.min(w, h)), 60 / Math.max(w, h));   // 0.5 .. 60 m
+        stkEdit = Object.assign({}, s0, { w: w * f, h: h * f });
+      }
+      paintField();
+      renderStickerNumbers(stkEdit);
+    });
+    const end = (e) => {
+      if (!stkDrag || e.pointerId !== stkDrag.id) return;
+      const d = stkDrag;
+      stkDrag = null;
+      if (c.hasPointerCapture(e.pointerId)) c.releasePointerCapture(e.pointerId);
+      if (d.moved && stkEdit) commitSticker(stkEdit);
+      else { stkEdit = null; paintField(); }
+    };
+    c.addEventListener("pointerup", end);
+    c.addEventListener("pointercancel", end);
+    new ResizeObserver(() => paintField()).observe(c);
+
+    // the sticker's number boxes, slider and check boxes
+    const edited = (fn) => () => {
+      const st = selSticker();
+      if (!st || st.kind !== "field") return;
+      const rec = Object.assign({}, st);
+      fn(rec);
+      if ([rec.x, rec.y, rec.w, rec.h, rec.turn].some((v) => !isFinite(v))) { renderStickerNumbers(st); return; }
+      commitSticker(rec);
+    };
+    const val = (id) => parseFloat($(id).value);
+    const place = (rec) => { const a = val("stkAcross"), d = val("stkDeep"); rec.x = (d + a) * R2; rec.y = (d - a) * R2; };
+    for (const id of ["stkAcross", "stkDeep", "stkW", "stkH", "stkTurn"]) {
+      $(id).addEventListener("keydown", (e) => { if (e.key === "Enter") $(id).blur(); });   // Enter = done typing
+    }
+    $("stkAcross").addEventListener("change", edited(place));
+    $("stkDeep").addEventListener("change", edited(place));
+    $("stkW").addEventListener("change", edited((rec) => {
+      const w = val("stkW");
+      if (!$("stkStretch").checked) rec.h = rec.h * w / rec.w;
+      rec.w = w;
+    }));
+    $("stkH").addEventListener("change", edited((rec) => {
+      const h = val("stkH");
+      if (!$("stkStretch").checked) rec.w = rec.w * h / rec.h;
+      rec.h = h;
+    }));
+    $("stkTurn").addEventListener("change", edited((rec) => { rec.turn = ((val("stkTurn") % 360) + 360) % 360; }));
+    $("stkTurnSlider").addEventListener("input", () => {
+      const st = selSticker();
+      if (!st || st.kind !== "field") return;
+      stkEdit = Object.assign({}, st, { turn: (val("stkTurnSlider") + 360) % 360 });
+      $("stkTurn").value = val("stkTurnSlider");
+      paintField();
+    });
+    $("stkTurnSlider").addEventListener("change", edited((rec) => { rec.turn = (val("stkTurnSlider") + 360) % 360; }));
+    $("stkPaint").addEventListener("change", edited((rec) => { rec.paint = $("stkPaint").checked; }));
+    $("stkUndoBtn").addEventListener("click", undoSticker);
+    $("stkRemoveBtn").addEventListener("click", removeSticker);
+  }
+
+  function renderStickerNumbers(st) {
+    const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = String(num(v)); };
+    set("stkAcross", (st.x - st.y) * R2);
+    set("stkDeep", (st.x + st.y) * R2);
+    set("stkW", st.w);
+    set("stkH", st.h);
+    set("stkTurn", turnShown(st.turn));
+    if (document.activeElement !== $("stkTurnSlider")) $("stkTurnSlider").value = String(Math.round(turnShown(st.turn)));
+  }
+
+  function renderStickerRight(st) {
+    $("rightTitle").textContent = "This Sticker";
+    $("stkThumb").src = (stkView.get(st.n) || {}).png || st.thumb || "";
+    $("stkName").textContent = "Sticker " + st.n;
+    $("stkWhere").textContent = stickerWhere(st);
+    const field = st.kind === "field";
+    $("stkFieldBlock").classList.toggle("hidden", !field);
+    $("stkWallBlock").classList.toggle("hidden", field);
+    if (field) {
+      renderStickerNumbers(stkEdit || st);
+      $("stkPaint").checked = !!st.paint;
+    }
+    const saving = !!(S && S.saving);
+    $("stkUndoBtn").disabled = saving;
+    $("stkRemoveBtn").disabled = saving;
+  }
+
+  // ---------- 'Only this spot': Prev / Next step through every spot of the panel, place by place ----------
+  async function spotsAt(key, place, panel) {
+    const k = spotKey(key, place, panel);
+    if (spotCache.has(k)) return spotCache.get(k);
+    const r = await working(quiet(pywebview.api.wall_spots_count(key, place, panel)));
+    if (r.error) return { count: 0, quads: [], error: r.error };    // not kept: it may be a passing refusal
+    spotCache.set(k, r.ok);
+    return r.ok;
+  }
+
+  // The next spot (dir +1 / -1) after cur ({place, spot} or null), skipping places where the panel can't take one.
+  async function stepSpot(dir, key, panel, cur, n) {
+    if (cur) {
+      const c = await spotsAt(key, cur.place, panel), s = cur.spot + dir;
+      if (s >= 0 && s < c.count) return { place: cur.place, spot: s, count: c.count, quads: c.quads };
+    }
+    let place = cur ? cur.place : (dir > 0 ? -1 : n), why = "";
+    for (let i = 0; i < n; i++) {
+      place = (place + dir + n) % n;
+      const c = await spotsAt(key, place, panel);
+      if (c.count) return { place, spot: dir > 0 ? 0 : c.count - 1, count: c.count, quads: c.quads };
+      why = why || c.error || "";
+    }
+    return { error: why || "Panel " + panel + " doesn't show anywhere on this wall where a sticker can go." };
+  }
+
+  async function step3d(dir) {
+    const st = selSticker();
+    if (!place3d.n && (spotMode() || (st && st.kind === "wall"))) return;   // the 3D view doesn't know the places yet
+    if (st && st.kind === "wall") {
+      const r = await stepSpot(dir, wallKey(st), st.panel, { place: st.place, spot: st.spot || 0 }, place3d.n);
+      if (r.error) { setStrip(r.error); return; }
+      if (r.place === st.place && r.spot === (st.spot || 0)) return;
+      const m = await quiet(pywebview.api.move_wall_sticker(st.n, r.place, r.spot));
+      if (m.error) { setStrip(m.error); return; }
+      afterStickers(m.ok);
+      return;
+    }
+    if (spotMode()) {
+      const key = currentPiece.key, panel = selectedPanel.label;
+      const cur = spotPick && spotPick.key === key && spotPick.panel === panel ? spotPick : null;
+      const r = await stepSpot(dir, key, panel, cur, place3d.n);
+      if (r.error) { setStrip(r.error); return; }
+      spotPick = Object.assign({ key, panel }, r);
+      setStrip("");
+      focus3d();
+      return;
+    }
+    if (dir > 0) View3D.next(); else View3D.prev();
+  }
+
+  async function putWallSticker() {
+    if (!selectedPanel) {
+      await ui.alert(T(), "First click the wall panel your picture goes on (Flat view).");
+      return;
+    }
+    const key = currentPiece.key, panel = selectedPanel.label;
+    const sp = spotPick && spotPick.key === key && spotPick.panel === panel ? spotPick : null;
+    if (!sp) {
+      await ui.alert(T(), "Now pick the spot: in the 3D view, click Prev / Next until the gold frame is where your picture goes.");
+      view = "3d";
+      renderCenter();
+      return;
+    }
+    const before = new Set(stickers().map((s) => s.n));
+    const r = await call(pywebview.api.wall_sticker(key, sp.place, panel, null, sp.spot));
+    if (!r) return;
+    const nw = r.stickers.find((s) => !before.has(s.n));
+    afterStickers(r);
+    if (nw) ui.toast("Sticker " + nw.n + " is on panel " + panel + " (place " + (sp.place + 1) + ", spot " + (sp.spot + 1) + ").");
   }
 
   function renderPanels() {
@@ -609,6 +1148,13 @@
 
   function renderRight() {
     if (!S) return;
+    const st = selSticker();
+    $("stickerActions").classList.toggle("hidden", !st);
+    if (st) {
+      for (const id of ["emptyActions", "stadiumActions", "gearActions"]) $(id).classList.add("hidden");
+      renderStickerRight(st);
+      return;
+    }
     const hasPiece = !!currentPiece;
     const isSt = S.mode === "stadium" && hasPiece;
     const isEq = S.mode === "equipment" && hasPiece;
@@ -632,6 +1178,10 @@
       const isCol = !!currentPiece.colour;          // score bug tints: a colour, not a picture
       $("colourBlock").classList.toggle("hidden", !isCol);
       for (const id of ["putPicBtn", "fitBlock", "blankBtn", "testBlock"]) $(id).classList.toggle("hidden", isCol);
+      const walls = !isCol && !!(currentPiece.panels && currentPiece.panels.length);
+      $("onlySpotBlock").classList.toggle("hidden", !walls);
+      $("onlySpot").checked = onlySpot;
+      if (walls && onlySpot) $("fitBlock").classList.add("hidden");   // a spot sticker covers its panel
       if (isCol && $("colourInput").value.toUpperCase() !== currentPiece.colour) $("colourInput").value = currentPiece.colour;
       const wp = watchedKeys[currentPiece.key];
       $("watchPill").classList.toggle("hidden", !wp);
@@ -806,6 +1356,7 @@
     S = r;
     openTabs = [];
     currentPiece = null;
+    stkSel = null;
     selectedPanel = null;
     selectedBox = null;
     parkPieces = [];
@@ -837,6 +1388,9 @@
     if (parkId !== S.park) {
       openTabs = [];
       currentPiece = null;
+      stkSel = null;
+      spotPick = null;
+      stripMsg = "";
       selectedPanel = null;
       selectedBox = null;
       watchedKeys = {};
@@ -857,6 +1411,8 @@
   async function selectPiece(key) {
     const res = await call(pywebview.api.select_piece(key));
     if (!res) return;
+    stkSel = null;
+    stripMsg = "";
     currentPiece = res;
     selectedPanel = null;
     selectedBox = null;
@@ -929,6 +1485,7 @@
 
   async function putPicture() {
     if (!currentPiece) return;
+    if (onlySpot && currentPiece.panels && currentPiece.panels.length) { await putWallSticker(); return; }
     if (!selectedBox) {
       await ui.alert(T(), "First " + (currentPiece.panels && currentPiece.panels.length ? "click a panel or " : "") +
         "drag a box on the picture to show where your picture goes.");
@@ -1106,6 +1663,7 @@
     S = st;
     openTabs = [];
     currentPiece = null;
+    stkSel = null;
     selectedPanel = null;
     selectedBox = null;
     parkPieces = [];
@@ -1203,6 +1761,7 @@
         }
         renderPanels();
         renderCustomBox();
+        if (onlySpot) renderStatus();
       }
     };
     frame.addEventListener("pointerup", finishDrag);
@@ -1292,6 +1851,9 @@
     S = data.state;
     openTabs = [];
     currentPiece = null;
+    stkSel = null;
+    spotPick = null;
+    stripMsg = "";
     selectedPanel = null;
     selectedBox = null;
     watchedKeys = {};
@@ -1414,10 +1976,16 @@
     });
 
     $("zoomFit").addEventListener("click", () => { zoomMode = "fit"; applyZoom(); });
-    $("viewFlat").addEventListener("click", () => { view = "flat"; renderCenter(); });
-    $("view3d").addEventListener("click", () => { view = "3d"; renderCenter(); });
-    $("prev3d").addEventListener("click", () => View3D.prev());
-    $("next3d").addEventListener("click", () => View3D.next());
+    $("viewFlat").addEventListener("click", () => { view = "flat"; stripMsg = ""; renderCenter(); renderStatus(); });
+    $("view3d").addEventListener("click", () => { view = "3d"; stripMsg = ""; renderCenter(); renderStatus(); });
+    $("prev3d").addEventListener("click", () => step3d(-1));
+    $("next3d").addEventListener("click", () => step3d(1));
+    $("onlySpot").addEventListener("change", () => {
+      onlySpot = $("onlySpot").checked;
+      renderRight();
+      renderStatus();
+      focus3d();
+    });
     $("reset3d").addEventListener("click", () => View3D.reset());
     $("zoom100").addEventListener("click", () => { zoomMode = "manual"; zoom = 1; applyZoom(); });
     $("zoomIn").addEventListener("click", () => { zoomMode = "manual"; zoom = Math.min(8, zoom * 1.25); applyZoom(); });
@@ -1474,6 +2042,7 @@
     });
 
     wireCanvas();
+    wireField();
   }
 
   // Closing the window (Python asks: smb4texture_api.close_request): unsaved changes -> ask; a save -> wait.

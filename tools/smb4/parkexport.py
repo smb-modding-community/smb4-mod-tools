@@ -51,10 +51,11 @@ def folder_name(n):
 class Archives:
     """Clusters by asset name over several archives, inflated lazily."""
 
-    def __init__(self, names, assets=None):
+    def __init__(self, names, assets=None, index=None):
+        """index: archive name -> path of the .mt.index to read (e.g. smb4mm's backup of the original), or None."""
         self.names, self.blobs, self.index = list(names), {}, {}
         for a in self.names:
-            blob = bytes(mtarchive.inflate_archive(a, assets or mtarchive.ASSETS))
+            blob = bytes(mtarchive.inflate_archive(a, assets or mtarchive.ASSETS, index(a) if index else None))
             self.blobs[a] = blob
             for o, n, nm in mtarchive.clusters(blob):
                 self.index.setdefault(nm.lower(), (a, o, n))    # Stadium23's level imports '...Stadium23.dae' 

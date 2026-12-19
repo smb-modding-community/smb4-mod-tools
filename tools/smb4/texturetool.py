@@ -716,6 +716,12 @@ def _remove(path):
         pass
 
 
+def _open_rgba(path):
+    from PIL import Image
+    with Image.open(path) as im:
+        return im.convert("RGBA")
+
+
 def _build_pack(pack, items, pid, out_dir, assets):
     ops, shown, names = [], [], []
     for i, it in enumerate(items, 1):
@@ -763,15 +769,32 @@ def _build_pack(pack, items, pid, out_dir, assets):
         ops.append(op)
         shown.append(edited)
         names.append(ref.get("label") or ref["asset"])
+    park = pack.get("park")
+    saved = []
+    if pack.get("stickers"):
+        from smb4 import stickers as S
+        if not park:
+            raise ValueError("stickers need a park")
+        os.makedirs(os.path.join(out_dir, "pics"))
+        for st in pack["stickers"]:                          # the player's own picture is kept: reopening re-prepares it
+            rel = "pics/%s_%d.png" % (pid, st["n"])
+            src = st["picture"]
+            (src if hasattr(src, "save") else _open_rgba(src)).save(os.path.join(out_dir, rel))
+            saved.append(dict(st, picture=rel))
+        ops += S.sticker_ops(pid, park, [dict(r, picture=os.path.join(out_dir, r["picture"])) for r in saved],
+                             out_dir, assets, index=S.original_index(assets))
+        shown += [_open_rgba(os.path.join(out_dir, "tex", "%s_%d.png" % (pid, r["n"]))) for r in saved]
+        names.append("%d sticker%s" % (len(saved), "" if len(saved) == 1 else "s"))
     if not ops:
         raise ValueError("nothing changed yet")
-    park = pack.get("park")
     where = ""
     if park:
         where = " for %s" % park_names(assets).get(park, park)
     desc = "%s pack%s: %s." % ("Equipment" if pack.get("kind") == "equipment" else "Texture", where, ", ".join(names))
     mod = {"id": pid, "name": pack.get("name") or pid, "version": pack.get("version") or "1.0.0",
            "author": pack.get("author") or "", "made_with": MADE_WITH, "format": 1, "description": desc, "ops": ops}
+    if saved:
+        mod["stickers"] = saved
     with open(os.path.join(out_dir, "mod.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(mod, f, indent=1)
     _contact_sheet(shown).save(os.path.join(out_dir, "preview.png"))
@@ -970,13 +993,28 @@ def read_pack(path, assets=None, cache_dir=None):
         if gear_ops and len(gear_ops) != len(m["ops"]):
             raise ValueError("this pack mixes stadium and equipment pieces; the Texture Tool edits one kind at a time")
         out = {"file": path, "id": m["id"], "name": m.get("name") or m["id"], "author": m.get("author") or "",
-               "version": str(m.get("version") or ""), "park": None, "advanced": False, "items": []}
+               "version": str(m.get("version") or ""), "park": None, "advanced": False, "items": [],
+               "stickers": []}
         if gear_ops:
             out.update(kind="equipment", items=_read_gear(m["ops"], folder, assets))
             return out
-        park, adv = pack_park(m["ops"], assets, cache_dir)
+        sticker_ops = [o for o in m["ops"] if o["op"] not in ("texture", "loose", "gui_colour")]
+        tops = [o for o in m["ops"] if o not in sticker_ops]
+        sp = next((o.get("archive") or o.get("stadium") for o in sticker_ops
+                   if o["op"] in ("texture_add", "sticker_wall")), None)
+        if tops:
+            park, adv = pack_park(tops, assets, cache_dir)
+            if sp and sp != park:
+                raise ValueError("this pack has stickers on a different park than its pictures")
+        else:
+            park, adv = sp, False
         refs = {(r["container"], r["asset"]): r for r in park_textures(park, assets, cache_dir, advanced=adv)}
-        for o in m["ops"]:
+        if sticker_ops and not m.get("stickers"):
+            raise ValueError("this pack's stickers were not made by the Texture Tool: it can't open them")
+        for rec in m.get("stickers") or []:
+            with Image.open(os.path.join(folder, rec["picture"])) as im:
+                out["stickers"].append(dict(rec, picture=im.convert("RGBA")))
+        for o in tops:
             ref = refs[_want(o)]
             if o["op"] == "gui_colour":
                 from smb4.hexcolour import parse

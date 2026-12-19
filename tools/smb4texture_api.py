@@ -21,10 +21,11 @@ import threading
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from smb4 import errorlog, gear, guicolour, logotool, modmgr, packs, park3d, texturetool as T  # noqa: E402
 from smb4 import guipreview as GP  # noqa: E402
+from smb4 import stickers as S  # noqa: E402
 from smb4.modmgr import ModError  # noqa: E402
 from smb4.uiapi import Bridge  # noqa: E402
 
-VERSION = "2.8.0"
+VERSION = "2.9.0"
 TITLE = f"SMB4 Texture Tool {VERSION}"
 THUMB = 48
 GEAR_TILE = 92
@@ -44,6 +45,11 @@ def png_url(img):
     out = io.BytesIO()
     img.save(out, "PNG")
     return "data:image/png;base64," + base64.b64encode(out.getvalue()).decode()
+
+
+def _yup(q):
+    """Game-frame corners (x = RF line, y = LF line, z up) -> the 3D view's Y-up frame (x, z, -y); None stays None."""
+    return None if q is None else [[round(float(x), 4), round(float(z), 4), round(-float(y), 4)] for x, y, z in q]
 
 
 def safe_name(label):
@@ -95,6 +101,7 @@ class TextureApi(Bridge):
         self._saved_id = self._work_key = None
         self._name, self._author = "", ""
         self._watch = {}
+        self._stk, self._stk_hist = [], []       # sticker records (picture = PIL image); snapshots for undo
         self._clean = frozenset()                # (key, picture) pairs at the last save: what 'saved' means
 
     # ---------- internals ----------
@@ -136,7 +143,9 @@ class TextureApi(Bridge):
             raise ModError("Still working on the last step - wait until it says done.")
 
     def _stamp(self):
-        return frozenset((k, id(self._hist[k][-1][0])) for k in self._edited())
+        return frozenset([(k, id(self._hist[k][-1][0])) for k in self._edited()] +
+                         [(("sticker", st["n"]), (id(st["picture"]), tuple(sorted((a, b) for a, b in st.items() if a != "picture"))))
+                          for st in self._stk])
 
     def _ask_drop(self, drop, why):
         """None when nothing unsaved is lost (or drop=True), else the question for the page."""
@@ -304,7 +313,7 @@ class TextureApi(Bridge):
                 "parks": [{"id": p, "name": names.get(p, p)} for p in T.PIECE_SETS],
                 "name": self._name, "author": self._author, "current": self._cur,
                 "opened": {"id": o["id"], "version": o["version"], "file": o["file"]} if o else None,
-                "changed": self._edited(), "busy": self._busy, "saving": self._saving}
+                "stickers": self._sticker_rows(), "changed": self._edited(), "busy": self._busy, "saving": self._saving}
 
     def _game_ok(self):
         return bool(self._game) and os.path.isdir(os.path.join(self._game, "D3D12", "assets"))
@@ -409,9 +418,10 @@ class TextureApi(Bridge):
                 for it in pk["items"]:
                     k = key_of(it["ref"])
                     self._by_key[k], self._orig[k], self._hist[k] = it["ref"], it["orig"], [(it["image"], it["replace"])]
+                self._stk = [dict(r) for r in pk.get("stickers", [])]
                 self._clean = self._stamp()
             self._list_park(say)
-            self._emit("opened", {"state": self._state(), "select": key_of(pk["items"][0]["ref"])})
+            self._emit("opened", {"state": self._state(), "select": key_of(pk["items"][0]["ref"]) if pk["items"] else None})
         return self._start_job("Open a pack", run)
 
     # ---------- parks and pieces ----------
@@ -603,6 +613,194 @@ class TextureApi(Bridge):
             return self._piece(key)
         return self._call(go)
 
+    # ---------- stickers (stadium packs; smb4/stickers.py) ----------
+    def _sticker_rows(self):
+        out = []
+        for st in self._stk:
+            t = st["picture"].copy()
+            t.thumbnail((48, 48))
+            out.append({**{k: v for k, v in st.items() if k != "picture"}, "thumb": png_url(t)})
+        return out
+
+    def _stk_ready(self):
+        """The stadium and its stock-park reading helpers for the sticker calls."""
+        self._not_saving()
+        self._stadium_only("Stickers")
+        if self._mode != "stadium" or not self._park or self._park == T.SCOREBOARD:
+            raise ModError("Pick a park first (the score bug screens take no stickers).")
+        return self._assets(), os.path.join(self._home, "park3d")
+
+    def _stk_find(self, n):
+        for st in self._stk:
+            if st["n"] == n:
+                return st
+        raise ModError("That sticker is not in the pack.")
+
+    def _stk_change(self, new):
+        with self._edit:
+            self._stk_hist.append(self._stk)
+            del self._stk_hist[:-UNDO_DEPTH]
+            self._stk = new
+        return self._state()
+
+    def _stk_new(self, rec, path):
+        """The records plus rec (picture read from path or the file dialog; None when cancelled)."""
+        if len(self._stk) >= S.MAX_STICKERS:
+            raise ModError(f"At most {S.MAX_STICKERS} stickers per park in one pack.")
+        p = path
+        if not p:
+            import webview
+            r = self._window.create_file_dialog(webview.OPEN_DIALOG, file_types=(
+                "Pictures (*.png;*.jpg;*.jpeg;*.bmp)", "All files (*.*)"))
+            p = (r[0] if isinstance(r, (list, tuple)) else r) if r else None
+            if not p:
+                return None
+        from PIL import Image
+        try:
+            with Image.open(p) as im:
+                pic = im.convert("RGBA")
+        except Exception as e:  # noqa: BLE001  (a picture PIL can't read is the player's message)
+            raise ModError(f"Can't use that picture: {e}") from None
+        n = next(i for i in range(1, S.MAX_STICKERS + 2) if all(st["n"] != i for st in self._stk))
+        return [*self._stk, dict(rec, n=n, picture=pic)]
+
+    def add_sticker(self, path=None):
+        """A field sticker (picture from path or the file dialog) on shallow centre field, 6 x 6 m, paint look on.
+        None back when the dialog was cancelled."""
+        def go():
+            a, cache = self._stk_ready()
+            for d in (65, 60, 70, 55, 75, 50):               # along the line to centre field: the first spot on grass
+                x = round(d / 2 ** .5, 1)
+                rec = {"kind": "field", "paint": True, "x": x, "y": x, "w": 6.0, "h": 6.0, "turn": 0.0}
+                if not S.check_field_spot(self._park, rec, a, cache, index=S.original_index(a)):
+                    break
+            else:
+                raise ModError("No free grass spot found towards centre field. Is another mod applied that changes the field?")
+            new = self._stk_new(rec, path)
+            return None if new is None else self._stk_change(new)
+        return self._call(go)
+
+    def update_sticker(self, n, x, y, w, h, turn, paint):
+        """Move, size, turn or re-paint a field sticker; refused (error = the reason) when it would not lie on grass."""
+        def go():
+            a, cache = self._stk_ready()
+            st = self._stk_find(n)
+            if st["kind"] != "field":
+                raise ModError("Only field stickers can be moved: a wall sticker sits on its wall spot.")
+            try:
+                rec = dict(st, x=float(x), y=float(y), w=float(w), h=float(h), turn=float(turn) % 360, paint=bool(paint))
+            except (TypeError, ValueError):
+                raise ModError("The sticker's numbers have to be numbers.") from None
+            if not (0.5 <= rec["w"] <= 60 and 0.5 <= rec["h"] <= 60):
+                raise ModError("A sticker is between 0.5 and 60 metres wide and high.")
+            why = S.check_field_spot(self._park, rec, a, cache, index=S.original_index(a))
+            if why:
+                raise ModError(why)
+            return self._stk_change([rec if s is st else s for s in self._stk])
+        return self._call(go)
+
+    def remove_sticker(self, n):
+        def go():
+            self._stk_ready()
+            st = self._stk_find(n)
+            return self._stk_change([s for s in self._stk if s is not st])
+        return self._call(go)
+
+    def undo_sticker(self):
+        """Back one sticker change (add, move, remove)."""
+        def go():
+            self._not_saving()
+            with self._edit:
+                if not self._stk_hist:
+                    raise ModError("Nothing to undo on the stickers.")
+                self._stk = self._stk_hist.pop()
+            return self._state()
+        return self._call(go)
+
+    def field_map(self):
+        """The field from above for placing stickers: {"png": data-url, "transform": [pixels per metre, x0, y0]}
+        (pixel = (metre - x0) * scale in x, (metre - y0) * scale in y)."""
+        def go():
+            a, cache = self._stk_ready()
+            img, t = S.field_map(self._park, a, cache, index=S.original_index(a))
+            return {"png": png_url(img), "transform": [t.scale, t.x0, t.y0]}
+        return self._call(go)
+
+    def _wall_spots(self, key, place, panel):
+        a, _ = self._stk_ready()
+        if key not in self._by_key:
+            raise ModError("That piece is not in this park.")
+        tex = self._by_key[key]["asset"]
+        try:
+            S.panel_box(tex, panel)
+            return tex, S.wall_spots(self._park, tex, panel, int(place), a, index=S.original_index(a))
+        except S.StickerError as e:
+            raise ModError(str(e)) from None
+
+    def wall_spots_count(self, key, place, box_label):
+        """How many spots the panel shows on this place (for Prev/Next and '2 of 3'); 0 = not on this part.
+        "quads": each spot's corners for the 3D view (Y-up metres, as sticker_view)."""
+        def go():
+            spots = self._wall_spots(key, place, box_label)[1]
+            return {"count": len(spots), "quads": [_yup(sp["quad"]) for sp in spots]}
+        return self._call(go)
+
+    def _wall_key(self, st):
+        key = next((k for k, r in self._by_key.items() if r["asset"] == st["texture"]), None)
+        if not key:
+            raise ModError("That wall picture is not in this park.")
+        return key
+
+    def sticker_view(self):
+        """The stickers for the Flat and 3D views: [{"n", "png": the picture as the game gets it (fitted, whites
+        capped, paint look; 256 px), "quad": 4 corners [x, y, z] in the 3D view's frame (Y-up metres, the picture's
+        bottom-left first, counter-clockwise from the front) or None when its spot can't be read}]."""
+        def go():
+            a, cache = self._stk_ready()
+            out, z = [], None
+            for st in self._stk:
+                try:
+                    if st["kind"] == "field":
+                        z = S.field_z(self._park, a, cache, index=S.original_index(a)) if z is None else z
+                        q = S.field_quad(st, z)
+                    else:
+                        q = self._wall_spots(self._wall_key(st), st["place"], st["panel"])[1][int(st.get("spot", 0))]["quad"]
+                except (ModError, ValueError, IndexError):    # StickerError is a ValueError
+                    q = None
+                asp = S.quad_aspect(q) if st["kind"] == "wall" and q is not None else 1   # as the pack saves it
+                pic = S.prepare_picture(st["picture"], bool(st.get("paint")), size=256, aspect=asp)
+                out.append({"n": st["n"], "kind": st["kind"], "png": png_url(pic), "quad": _yup(q)})
+            return out
+        return self._call(go)
+
+    def _wall_check(self, key, place, panel, spot):
+        tex, spots = self._wall_spots(key, place, panel)
+        if not spots:
+            raise ModError("That panel does not show on this part of the wall.")
+        if not 0 <= int(spot) < len(spots):
+            raise ModError(f"This part of the wall shows the panel {len(spots)} time(s); there is no spot {int(spot) + 1}.")
+        return tex
+
+    def wall_sticker(self, key, place, box_label, path=None, spot=0):
+        """'Only this spot': your picture on wall panel box_label of wall piece `key`, on its place (3D view
+        order) and spot (RF to LF). None back when the dialog was cancelled."""
+        def go():
+            tex = self._wall_check(key, place, box_label, spot)
+            rec = {"kind": "wall", "texture": tex, "panel": box_label, "place": int(place), "spot": int(spot)}
+            new = self._stk_new(rec, path)
+            return None if new is None else self._stk_change(new)
+        return self._call(go)
+
+    def move_wall_sticker(self, n, place, spot):
+        """The Prev/Next buttons: the same wall sticker on another place or spot."""
+        def go():
+            st = self._stk_find(n)
+            if st["kind"] != "wall":
+                raise ModError("That is a field sticker.")
+            self._wall_check(self._wall_key(st), place, st["panel"], spot)
+            return self._stk_change([dict(st, place=int(place), spot=int(spot)) if s is st else s for s in self._stk])
+        return self._call(go)
+
     # ---------- photo editor round trip ----------
     def edit_outside(self, key):
         """Write the piece as a work PNG, open it in the player's photo editor and watch it: each save there
@@ -680,8 +878,8 @@ class TextureApi(Bridge):
         active profile has other mods on, the page is asked first (confirmed=True after a yes)."""
         try:
             self._not_saving()
-            if not self._edited():
-                raise ModError("Change at least one piece first.")
+            if not self._edited() and not self._stk:
+                raise ModError("Change at least one piece or add a sticker first.")
             self.set_info(name, author)
             name_ = self._name or self._default_name()
             if self._opened:
@@ -707,12 +905,15 @@ class TextureApi(Bridge):
                     img.save(p)
                     items.append({"ref": self._by_key[k], "edited": p, "replace": replace})
                 stamp = self._stamp()
+                stickers = [dict(st) for st in self._stk]
         except ModError as e:
             return {"error": str(e)}
         except Exception as e:  # noqa: BLE001
             return {"error": self._report(e)}
         pack = {"id": pid, "name": name_, "author": self._author, "version": version, "items": items}
         pack.update({"kind": "equipment"} if self._mode == "equipment" else {"kind": "stadium", "park": self._park})
+        if stickers:
+            pack["stickers"] = stickers
 
         def saved():
             self._saved_id, self._clean = pid, stamp

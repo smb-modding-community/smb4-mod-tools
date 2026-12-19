@@ -114,7 +114,9 @@ def _copy_checks(m, folder, mm, r):
                 if s >= SAME_PIXELS:
                     r.errors.append(f"op {i}: {op['png']} is {s:.0%} identical to the game's own logo in slot {op['slot']}")
                 continue
-            if op["op"] in ("texture", "loose"):
+            if op["op"] == "texture_add":   # a new picture must not be a copy of its template (a game texture)
+                op = dict(op, asset=op["template"])
+            if op["op"] in ("texture", "loose", "texture_add"):
                 orig = phyretex.to_image(_orig_texture(mm, op, cache))
                 if "png" in op:
                     s = edits.similarity(Image.open(os.path.join(folder, op["png"])), orig)

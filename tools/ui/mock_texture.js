@@ -217,8 +217,51 @@
   };
 
   let orig = {};     // key -> data URL
+  let stickers = [];
   let hist = {};     // key -> [{ url, canvas }]
   let whichBody = 0;
+
+  // ---- stickers (mock) ----
+  let stkHist = [];
+  function stkChange(list) {
+    stkHist.push(stickers);
+    if (stkHist.length > 12) stkHist.shift();
+    stickers = list;
+    return ok(publicState());
+  }
+  function freeN() {
+    for (let i = 1; i <= 16; i++) if (!stickers.some((s) => s.n === i)) return i;
+    return 17;
+  }
+  function stkCorners(st) {         // stickers.field_quad: bottom-left first, counter-clockwise from above
+    const a = (45 + st.turn) * Math.PI / 180, up = [Math.cos(a), Math.sin(a)], rt = [up[1], -up[0]];
+    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) =>
+      [st.x + (rt[0] * i * st.w + up[0] * j * st.h) / 2, st.y + (rt[1] * i * st.w + up[1] * j * st.h) / 2]);
+  }
+  // A spot on the mock outfield wall (arc r 105 m, 3 m high; 3D frame Y up), 0.03 m in front, bottom-left first.
+  function mockSpot(label, k) {
+    const a = (Math.PI / 2) * ((["A1", "A2", "B1", "B2", "C1"].indexOf(label) + 1) * 0.13 + k * 0.22), da = 0.03;
+    const p = (ang, y) => [104.97 * Math.cos(ang), y, -104.97 * Math.sin(ang)];
+    return [p(a + da, 0.3), p(a - da, 0.3), p(a - da, 2.7), p(a + da, 2.7)];
+  }
+  function mockAspect(q) {
+    const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    return d(q[0], q[1]) / d(q[0], q[3]);
+  }
+  // The sample sticker picture: plain shapes and the sticker's number, see-through around a round badge.
+  function stkPic(n, size, aspect) {      // aspect: squeezed for a wall quad that wide (as prepare_picture)
+    const hues = ["#f5c542", "#29b6f6", "#e04848", "#3fbf63"];
+    return dataUrl(size, size, (ctx, w, h) => {
+      const a = aspect || 1;
+      ctx.translate(w / 2, h / 2); ctx.scale(Math.min(1, 1 / a), Math.min(1, a)); ctx.translate(-w / 2, -h / 2);
+      ctx.fillStyle = hues[n % hues.length];
+      ctx.beginPath(); ctx.arc(w / 2, h / 2, w * 0.46, 0, 2 * Math.PI); ctx.fill();
+      ctx.fillStyle = "#0b1730";
+      ctx.beginPath(); ctx.moveTo(w / 2, h * 0.12); ctx.lineTo(w * 0.62, h * 0.3); ctx.lineTo(w * 0.38, h * 0.3); ctx.fill();
+      ctx.textAlign = "center"; ctx.font = "900 " + Math.round(h * 0.42) + "px Segoe UI, sans-serif";
+      ctx.fillText(String(n), w / 2, h * 0.7);
+    });
+  }
 
   function ensureOrig(key) {
     if (orig[key]) return orig[key];
@@ -252,7 +295,7 @@
   }
 
   function publicState() {
-    return Object.assign({}, state, { changed: changedKeys() });
+    return Object.assign({}, state, { changed: changedKeys(), stickers });
   }
 
   function piecePayload(key) {
@@ -570,6 +613,65 @@
       hist[key].pop();
       return ok(piecePayload(key));
     },
+
+    // stickers: a plain list with undo; the field checks are faked (grass = 32..100 m from home, see field_map)
+    add_sticker: () => {
+      if (stickers.length >= 16) return err("At most 16 stickers per park in one pack.");
+      return stkChange(stickers.concat([{ n: freeN(), kind: "field", paint: true, x: 46, y: 46, w: 6, h: 6, turn: 0,
+        thumb: stkPic(freeN(), 48) }]));
+    },
+    update_sticker: (n, x, y, w, h, turn, paint) => {
+      const s = stickers.find((q) => q.n === n);
+      if (!s) return err("That sticker is not in the pack.");
+      if (s.kind !== "field") return err("Only field stickers can be moved: a wall sticker sits on its wall spot.");
+      if (!(w >= 0.5 && w <= 60 && h >= 0.5 && h <= 60)) return err("A sticker is between 0.5 and 60 metres wide and high.");
+      const rec = Object.assign({}, s, { x, y, w, h, turn: ((turn % 360) + 360) % 360, paint: !!paint });
+      if (stkCorners(rec).some(([cx, cy]) => Math.hypot(cx, cy) > 100 || Math.hypot(cx, cy) < 32 || cx < 0 || cy < 0)) {
+        return err("The sticker has to lie on grass: part of it is off the grass or outside the field.");
+      }
+      return stkChange(stickers.map((q) => (q === s ? rec : q)));
+    },
+    remove_sticker: (n) => {
+      if (!stickers.some((q) => q.n === n)) return err("That sticker is not in the pack.");
+      return stkChange(stickers.filter((q) => q.n !== n));
+    },
+    undo_sticker: () => {
+      if (!stkHist.length) return err("Nothing to undo on the stickers.");
+      stickers = stkHist.pop();
+      return ok(publicState());
+    },
+    field_map: () => {
+      // the fake field: grass 32..100 m from home in fair territory, everything else brown (as stickers.field_map)
+      const c = makeCanvas(300, 300, (ctx) => {
+        const k = 2, o = 30 * k;                        // 2 px per metre, origin -30 m
+        ctx.fillStyle = "#966e46"; ctx.fillRect(0, 0, 300, 300);
+        ctx.fillStyle = "#3e7634";
+        ctx.beginPath(); ctx.moveTo(o, o); ctx.arc(o, o, 100 * k, 0, Math.PI / 2); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = "#966e46";
+        ctx.beginPath(); ctx.moveTo(o, o); ctx.arc(o, o, 32 * k, 0, Math.PI / 2); ctx.closePath(); ctx.fill();
+      });
+      return ok({ png: c.toDataURL("image/png"), transform: [2, -30, -30] });
+    },
+    wall_sticker: (key, place, label, path, spot) => {
+      if (stickers.length >= 16) return err("At most 16 stickers per park in one pack.");
+      if (!(spot >= 0 && spot < 3)) return err("This part of the wall shows the panel 3 time(s); there is no spot " + (spot + 1) + ".");
+      return stkChange(stickers.concat([{ n: freeN(), kind: "wall", texture: key.split("|")[1], panel: label, place,
+        spot: spot || 0, thumb: stkPic(freeN(), 48) }]));
+    },
+    wall_spots_count: (key, place, label) => {
+      if (label === "C2") return err("Stadium05: panel C2 on place 1 is on a bent wall (a flat sticker would cut into it)");
+      return ok({ count: 3, quads: [0, 1, 2].map((k) => mockSpot(label, k)) });
+    },
+    move_wall_sticker: (n, place, spot) => {
+      const s = stickers.find((q) => q.n === n);
+      if (!s) return err("That sticker is not in the pack.");
+      if (s.kind !== "wall") return err("That is a field sticker.");
+      return stkChange(stickers.map((q) => (q === s ? Object.assign({}, s, { place, spot }) : q)));
+    },
+    sticker_view: () => ok(stickers.map((s) => ({
+      n: s.n, kind: s.kind, png: stkPic(s.n, 256, s.kind === "wall" ? mockAspect(mockSpot(s.panel, s.spot)) : 1),
+      quad: s.kind === "wall" ? mockSpot(s.panel, s.spot) : stkCorners(s).map(([x, y]) => [x, 0.09, -y]),
+    }))),
 
     reset_piece: (key) => {
       if (!hist[key] || !hist[key].length) return err("This piece is already the game's original.");

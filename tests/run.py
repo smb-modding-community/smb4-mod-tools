@@ -2380,6 +2380,268 @@ def modmgr_new_rebuild_ops_validate():
         shutil.rmtree(tmp, ignore_errors=True)
 
 @test
+def sticker_texture_add_and_level_albedo():
+    # Stickers (lab-sticker-test): texture_add = a copy of a park texture cluster under a new path with our pixels;
+    # mesh_add albedo swaps a decal's '_ALBA' slot when it has no '_ALB' one; and a level whose 2nd material buffer
+    # lies BEFORE the 1st (Stadium05B, WallHigh_02) no longer paints the template's own concrete (stale list index).
+    import json, tempfile, shutil, mtarchive, phyretex
+    from PIL import Image
+    from smb4 import clustergraph as G, logoagx, modmgr as M
+    from smb4.parkexport import Materials
+    need_game()
+    tpl = 'assets/maps/stadiums/Transparent/Transparent_HomeBase02_ALBA.png'
+    blob = mtarchive.inflate_archive('Stadium05')
+    (o, n), = [(o, n) for o, n, nm in mtarchive.clusters(blob) if nm == tpl]
+    t = phyretex.parse(blob[o:o + n])
+    new = 'assets/maps/stadiums/_Mods/Test_Sticker_ALBA.png'
+    x = logoagx.texture_cluster(blob[o:o + n], new, phyretex.from_image(t, Image.new('RGBA', (1024, 1024), (255, 0, 255, 128))))
+    p = phyretex.parse(x)
+    assert [nm for _, _, nm in mtarchive.clusters(x)] == [new]
+    assert (p['format'], p['width'], p['height'], p['mips']) == ('BC7_SRGB', 1024, 1024, 11)
+    px = phyretex.to_image(p).convert('RGBA').getpixel((500, 500))
+    assert all(abs(u - v) <= 3 for u, v in zip(px, (255, 0, 255, 128))), px          # BC7 is lossy
+
+    def albedos(b, mesh):
+        m = Materials(b)
+        return [m.albedos(i) for i, a, _ in m.instances() if a and a.endswith('#' + mesh + '-mesh')]
+    for lv, template, alb in (('B', 'WallHigh_02', 'assets/maps/stadiums/_Mods/T_ALB.png'), ('A', 'HomeBaseDecal', new)):
+        lb = mtarchive.inflate_archive('Stadium05' + lv)
+        P = f'assets/LevelEditor/baseball/Levels/Stadium05{lv}.plv'
+        (o, n), = [(o, n) for o, n, nm in mtarchive.clusters(lb) if nm == P]
+        nb, rep = G.add_level_instance(lb[o:o + n], template, 'T_Sticker', albedo=alb)
+        assert albedos(nb, template) == albedos(lb[o:o + n], template)          # template's own paint unchanged
+        (got,) = albedos(nb, 'T_Sticker')
+        assert got == [alb] * len(got) and len(rep['albedo_slots']) == len(got)
+    tmp = tempfile.mkdtemp()
+    try:
+        def check(op):
+            json.dump(dict(id='t', name='t', version='1', ops=[op]), open(os.path.join(tmp, 'mod.json'), 'w'))
+            try:
+                M.load_mod(tmp); return None
+            except M.ModError as e:
+                return str(e)
+        open(os.path.join(tmp, 'a.png'), 'wb').write(b'')
+        op = dict(op='texture_add', archive='Stadium05', asset=new, template=tpl, png='a.png')
+        assert check(op) is None
+        assert "'asset'" in check(dict(op, asset='x.png')) and "'asset'" in check(dict(op, asset='assets/a b.png'))
+        assert 'not in mod' in check(dict(op, png='b.png')) and "missing 'png'" in check({k: v for k, v in op.items() if k != 'png'})
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def sticker_light_from_surface():
+    # Stickers 0.2.0 (lab-sticker-test): "light_from" = a new mesh lit like the surface under it. FieldGrass's lightmap
+    # UVs (ST 2) are planar (u = 0.007966 x + 0.1512, v = 0.00799 y + 0.1523 in Stadium05), so a quad sampled from it
+    # reads exactly the grass's texels (HomeBaseDecal shares lightmap 0 but its 4 vertices hold home plate's spot);
+    # the new instances take FieldGrass's lightmap / Enlighten ids (DAE + level) and its GI maps; "plain" swaps the
+    # template's NRM/RGH/AO detail maps for stubs (WallHigh_02's panel normals drew lines across sticker C).
+    import mtarchive
+    from smb4 import clustergraph as G, clusterwrite as W, clusterinsert as I, stadiumvis as SV
+    import numpy as np
+    need_game()
+    blob = mtarchive.inflate_archive('Stadium05')
+    DAE = 'assets/scenes/baseball/Stadium05/export/Stadium05.DAE'
+    (o, n), = [(o, n) for o, n, nm in mtarchive.clusters(blob) if nm == DAE]
+    dae = bytes(blob[o:o + n])
+    b, rep = G.add_mesh(dae, 'HomeBaseDecal', 'T_Sticker', light_from='FieldGrass')
+    assert rep['light'] == (0, 0)                                    # lightmap 0, Enlighten system 0 (decal: 38)
+    c = (42.43, 42.43, 0.09)
+    geo = SV.Geometry(np.array([[c[0] - 4, c[1] - 4, .09], [c[0] + 4, c[1] - 4, .09], [c[0] + 4, c[1] + 4, .09],
+                                [c[0] - 4, c[1] + 4, .09]]), np.array([[0, 1, 2], [0, 2, 3]]))
+    b2, r2 = SV.replace_mesh(b, 'T_Sticker', geo, grow_bounds=True, max_edge=1, light_from='FieldGrass')
+    V = SV.Visual(b2)
+    m = V.find_mesh('T_Sticker'); inst = V.instances_of(m)[0]
+    st, _ = V.read(V.segments(m)[0])
+    R, t = V.matrix(inst)
+    P = st[('Vertex', 0)] @ R.T + t
+    want = np.c_[0.007966 * P[:, 0] + 0.151159, 0.00799 * P[:, 1] + 0.152286]
+    assert np.abs(st[('ST', 2)][:, :2] - want).max() < 1e-3, np.abs(st[('ST', 2)][:, :2] - want).max()
+    assert np.allclose(st[('ST', 2)][:, 2], -0.4724, atol=1e-3)     # the decal's own 3rd component is kept
+    assert (V.lightmap_id(inst), r2['light_from']['lightmap_id']) == (0, 0)
+    V0 = SV.Visual(dae)
+    for nm in ('FieldGrass', 'HomeBaseDecal'):                       # the sources stay as they were
+        a, z = V0.read(V0.segments(V0.find_mesh(nm))[0]), V.read(V.segments(V.find_mesh(nm))[0])
+        assert all(np.array_equal(a[0][k], z[0][k]) for k in a[0]) and np.array_equal(a[1], z[1])
+    lb = mtarchive.inflate_archive('Stadium05C')
+    P_ = 'assets/LevelEditor/baseball/Levels/Stadium05C.plv'
+    (o, n), = [(o, n) for o, n, nm in mtarchive.clusters(lb) if nm == P_]
+    nb, rep = G.add_level_instance(lb[o:o + n], 'HomeBaseDecal', 'T_Sticker', light_from='FieldGrass', plain=True)
+    assert rep['light'] == (0, 0)
+    assert sorted(rep['swapped']) == sorted([('Transparent_HomeBase01_NRM.png', 'Identity_NRM.png'),
+                                             ('Stadium05.egx#E3Sys038_GIMap001', 'Stadium05.egx#E3Sys000_GIMap001'),
+                                             ('Stadium05.egx#E3Sys038_GIMap000', 'Stadium05.egx#E3Sys000_GIMap000')])
+    d = W.decode(nb)
+    ids = G._id_strings(d, G._cls(d, 'PAssetReferenceImport'))
+    mi = G._cls(d, 'PMeshInstance'); sz = I.object_size(d, mi)
+    k, _ = G._level_instance(d, ids, 'T_Sticker')
+    assert struct.unpack_from('<ii', d.lists[mi].objects, k * sz + 37) == (0, 0)
+    _, rep = G.add_level_instance(lb[o:o + n], 'WallHigh_02', 'T_Panel', albedo='metaltech/media/maps/stubs/White_ALB.png',
+                                  plain=True)
+    assert {a for a, _ in rep['swapped']} == {'Custom_FieldWall01_NRM.png', 'Custom_FieldWall01_RGH.png',
+                                              'Custom_FieldWall01_AO.png', 'Concrete_Solid02_NRM.png',
+                                              'Concrete_Solid02_RGH.png'} and rep['light'] is None
+    import json, tempfile, shutil
+    from smb4 import modmgr as M
+    tmp = tempfile.mkdtemp()
+    try:
+        def check(op):
+            json.dump(dict(id='t', name='t', version='1', ops=[op]), open(os.path.join(tmp, 'mod.json'), 'w'))
+            try:
+                M.load_mod(tmp); return None
+            except M.ModError as e:
+                return str(e)
+        add = dict(op='mesh_add', archive='Stadium05C', asset=P_, template='HomeBaseDecal', mesh='T', light_from='FieldGrass', plain=True)
+        assert check(add) is None and check(dict(add, archive='Stadium05', asset=DAE, plain=False)) is None
+        assert "'plain'" in check(dict(add, archive='Stadium05', asset=DAE)) and "'light_from'" in check(dict(add, light_from='a b'))
+        open(os.path.join(tmp, 'q.obj'), 'w').write('v 0 0 0\n')
+        mop = dict(op='mesh', archive='Stadium05', asset=DAE, mesh='T', obj='q.obj', light_from='FieldGrass')
+        assert check(mop) is None and "'light_from'" in check(dict(mop, light_from=3))
+        assert "'light_from'" in check(dict(mop, op='mesh_bounds', archive='Stadium05C', asset=P_))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def sticker_matte_and_opaque_shader():
+    # Stickers 0.3.0 (ST3): the decal shader PBR_Lightmapped_AL_SM has no gloss number (tweakables AlphaThreshold +440,
+    # EmissiveBoost +444, MaterialColour +448, tonemap +464..492), only a RoughnessMap slot (the Neutral_RGH stub), so
+    # matte = mesh_add "maps" {"_RGH.png": a white texture}. "shader" swaps the new material's effect (PMaterial AND
+    # its parameter buffer point at it) to another PBR_Lightmapped effect of the same layout, e.g. _AT (alpha-tested,
+    # opaque, writes depth), so the grass shells (blended, no depth write) draw over a sticker below them.
+    import mtarchive
+    from smb4 import clustergraph as G, clusterwrite as W, clusterinsert as I
+    need_game()
+    lb = mtarchive.inflate_archive('Stadium05B')
+    P_ = 'assets/LevelEditor/baseball/Levels/Stadium05B.plv'
+    (o, n), = [(o, n) for o, n, nm in mtarchive.clusters(lb) if nm == P_]
+    RGH, AT = 'assets/maps/stadiums/_Mods/T_Matte_RGH.png', 'assets/shaders2/PBR_Lightmapped_AT.fx'
+    nb, rep = G.add_level_instance(lb[o:o + n], 'HomeBaseDecal', 'T_S', light_from='FieldGrass', plain=True,
+                                   maps={'_RGH.png': RGH}, shader=AT)
+    assert ('Neutral_RGH.png', 'T_Matte_RGH.png') in rep['swapped']
+    assert ('PBR_Lightmapped_AL_SM.fx', 'PBR_Lightmapped_AT.fx') in rep['swapped']
+    d = W.decode(nb)
+    ids = G._id_strings(d, G._cls(d, 'PAssetReferenceImport'))
+    mi, pm, ps = (G._cls(d, c) for c in ('PMeshInstance', 'PMaterial', 'PMaterialSet'))
+    src = lambda c, x: G._namespace_member_index(d, c, x)
+
+    def material(name):
+        k, _ = G._level_instance(d, ids, name)
+        ms = [f['target'] for f in d.fixups['pointer'][mi] if f['object'] == k and f['user'] is None
+              and f['source'] == src('PMeshInstance', 'm_materialSet')][0]
+        mat = [f['target'] for f in d.fixups['pointer'][ps] if f['object'] == ms and f['user'] is None and f['list'] == pm][0]
+        fx = [ids[struct.unpack('>H', I.user_data(d, f['user']))[0]][2] for f in d.fixups['pointer'][pm]
+              if f['object'] == mat and f['user'] is not None and f['source'] == src('PMaterial', 'm_effectVariant')]
+        bl = [f['list'] for f in d.fixups['pointer'][pm] if f['object'] == mat
+              and f['source'] == src('PMaterial', 'm_parameterBuffer')][0]
+        return fx, [v for _, v in G._texture_slots(d, ids, bl)], bytes(d.lists[bl].objects)
+    fx, slots, buf = material('T_S')
+    assert fx == [AT] and AT in slots and RGH in slots and len(buf) == 500
+    assert struct.unpack_from('<f', buf, 440)[0] == 0.5                     # AlphaThreshold kept
+    fx0, slots0, _ = material('HomeBaseDecal')                              # the template's own material untouched
+    assert fx0 == ['assets/shaders2/PBR_Lightmapped_AL_SM.fx'] and 'metaltech/media/maps/stubs/Neutral_RGH.png' in slots0
+    for bad in (dict(maps={'_ALBA.png': RGH}), dict(shader='assets/shaders2/PBR_Lightmapped_ME.fx')):
+        try:
+            G.add_level_instance(lb[o:o + n], 'HomeBaseDecal', 'T_X', **bad)
+            raise AssertionError(bad)
+        except KeyError:
+            pass
+    import json, tempfile, shutil
+    from smb4 import modmgr as M
+    tmp = tempfile.mkdtemp()
+    try:
+        def check(op):
+            json.dump(dict(id='t', name='t', version='1', ops=[op]), open(os.path.join(tmp, 'mod.json'), 'w'))
+            try:
+                M.load_mod(tmp); return None
+            except M.ModError as e:
+                return str(e)
+        add = dict(op='mesh_add', archive='Stadium05B', asset=P_, template='HomeBaseDecal', mesh='T',
+                   maps={'_RGH.png': RGH}, shader=AT)
+        assert check(add) is None
+        assert "'maps'" in check(dict(add, maps={'_ALB.png': RGH})) and "'shader'" in check(dict(add, shader='x.fx'))
+        assert "'maps'" in check(dict(add, archive='Stadium05', asset='assets/scenes/baseball/Stadium05/export/Stadium05.DAE'))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def sticker_level_tint():
+    # Stickers 0.4.0 (ST4): 1B-foul stickers sit in baked shade in day AND evening, and there the decal shader brightens
+    # day -> evening while the grass darkens (the game's own chalk does the same), so the fix is per level: mesh_add
+    # "tint" writes the new material's MaterialColour (+448, 500-byte PBR_Lightmapped buffer) in that level only.
+    import mtarchive
+    from smb4 import clustergraph as G, clusterwrite as W
+    need_game()
+    lb = mtarchive.inflate_archive('Stadium05C')
+    P_ = 'assets/LevelEditor/baseball/Levels/Stadium05C.plv'
+    (o, n), = [(o, n) for o, n, nm in mtarchive.clusters(lb) if nm == P_]
+    nb, rep = G.add_level_instance(lb[o:o + n], 'HomeBaseDecal', 'T_S', light_from='FieldGrass', plain=True,
+                                   tint=(0.37, 0.43, 1.0))
+    d0, d = W.decode(bytes(lb[o:o + n])), W.decode(nb)
+    (nl,) = rep['new_parameter_buffers']
+    buf = bytes(d.lists[nl].objects)
+    assert len(buf) == 500 and np_close(struct.unpack_from('<4f', buf, 448), (0.37, 0.43, 1.0, 1.0))
+    old = {bytes(l.objects) for l in d0.lists if l.class_name == 'PParameterBuffer'}
+    assert all(bytes(l.objects) in old for i, l in enumerate(d.lists) if l.class_name == 'PParameterBuffer'
+               and i != nl)                                     # every other material (the template's too) unchanged
+    for bad in ((1, 1), (-1, 1, 1), (5, 1, 1)):
+        try:
+            G.add_level_instance(lb[o:o + n], 'HomeBaseDecal', 'T_X', tint=bad)
+            raise AssertionError(bad)
+        except KeyError:
+            pass
+    import json, tempfile, shutil
+    from smb4 import modmgr as M
+    tmp = tempfile.mkdtemp()
+    try:
+        def check(op):
+            json.dump(dict(id='t', name='t', version='1', ops=[op]), open(os.path.join(tmp, 'mod.json'), 'w'))
+            try:
+                M.load_mod(tmp); return None
+            except M.ModError as e:
+                return str(e)
+        add = dict(op='mesh_add', archive='Stadium05C', asset=P_, template='HomeBaseDecal', mesh='T', tint=[0.4, 0.4, 0.4])
+        assert check(add) is None
+        assert "'tint'" in check(dict(add, tint=[1, 1])) and "'tint'" in check(dict(add, tint=[1, True, 1]))
+        assert "'tint'" in check(dict(add, archive='Stadium05', asset='assets/scenes/baseball/Stadium05/export/Stadium05.DAE'))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test
+def sticker_peril_point_turf():
+    # lab-sticker-peril 0.1.0: Peril Point (Stadium21, artificial turf) has Motor Yard's field set-up, so the sticker
+    # recipe carries over: FieldGrass = 4 flat shells z 0.015..0.06 (higher only on the mound), planar lightmap UVs
+    # (ST 2), lightmap 136 / Enlighten 299 (HomeBaseDecal 113); turf vs dirt = alpha of FieldDirt's AlbedoMult on the
+    # planar field UVs u = (x + 30) / 150 (row = v): the P1 (behind home) and P2/P3 (shallow CF) spots are turf.
+    import mtarchive, phyretex
+    from smb4 import clustergraph as G, stadiumvis as SV
+    import numpy as np
+    need_game()
+    blob = mtarchive.inflate_archive('Stadium21')
+    get = lambda s: [bytes(blob[o:o + n]) for o, n, nm in mtarchive.clusters(blob) if nm.endswith(s)][0]
+    dae = get('Stadium21/export/Stadium21.DAE')
+    assert G.add_mesh(dae, 'HomeBaseDecal', 'T_S', light_from='FieldGrass')[1]['light'] == (136, 299)
+    assert G.add_mesh(dae, 'HomeBaseDecal', 'T_S', light_from='HomeBaseDecal')[1]['light'] == (136, 113)
+    V = SV.Visual(dae)
+    m = V.find_mesh('FieldGrass'); R, t = V.matrix(V.instances_of(m)[0]); st, _ = V.read(V.segments(m)[0])
+    P = st[('Vertex', 0)] @ R.T + t
+    flat = P[:, 2] < 0.07
+    assert sorted(set(np.round(P[flat, 2], 3))) == [0.015, 0.03, 0.045, 0.06]
+    assert np.hypot(P[~flat, 0] - 13, P[~flat, 1] - 13).max() < 3.5            # the rest is the mound (13, 13)
+    X = np.c_[P[:, :2], np.ones(len(P))]
+    for c in range(2):
+        co = np.linalg.lstsq(X, st[('ST', 2)][:, c], rcond=None)[0]
+        assert np.abs(X @ co - st[('ST', 2)][:, c]).max() < 1e-3
+    a = np.asarray(phyretex.to_image(phyretex.parse(get('_Wilmington/FieldDirt/AlbedoMult_ALBA.png'))).getchannel('A'))
+    dirt = lambda x, y: a[int((y + 30) / 150 * a.shape[0]), int((x + 30) / 150 * a.shape[1])] / 255
+    assert dirt(2, 2) > 0.9 and dirt(13, 13) > 0.9                         # home plate circle, mound
+    assert max(dirt(x, y) for x, y in ((-8.84, -8.84), (43.84, 43.84), (51.62, 36.06))) < 0.1
+
+
+def np_close(a, b, tol=1e-6):
+    return len(a) == len(b) and all(abs(x - y) < tol for x, y in zip(a, b))
+
+
+@test
 def cut_skinned_prefab_car():
     # Empty-park package (2026-12-04): Motor Yard's cars are skinned prefabs (SkinnableVertex + SkinIndices type 19);
     # mesh_cut of the whole mesh leaves one degenerate triangle and keeps every vertex block.
@@ -4944,6 +5206,117 @@ def texapi_park3d_fake():
         shutil.rmtree(tmp, ignore_errors=True)
 
 @test
+def texapi_stickers_fake():
+    # Texture Tool sticker calls with the field checks faked (no game): add -> update -> refused update keeps the
+    # old values -> undo -> remove; wall sticker needs a real panel and spot; 16 limit; changes counted as unsaved.
+    import shutil, tempfile
+    from smb4 import stickers as S   # noqa: F401  (adds the user site for PIL)
+    from PIL import Image
+    import smb4texture_api as A
+    tmp = tempfile.mkdtemp(prefix='texapist_')
+    old = S.check_field_spot, S.field_map, S.wall_spots, S.original_index, S.panel_box, S.field_z
+    try:
+        api = A.TextureApi(home=os.path.join(tmp, 'home'), game=None)
+        api._assets = lambda: tmp
+        png = os.path.join(tmp, 'logo.png')
+        Image.new('RGBA', (40, 20), (255, 0, 0, 255)).save(png)
+        assert 'error' in api.add_sticker(png)                  # no park yet
+        api._mode, api._park = 'stadium', 'Stadium05'
+        S.original_index = lambda a: {}
+        S.check_field_spot = lambda park, st, a, c, index=None: "off the grass" if st['x'] > 100 else None
+        S.field_map = lambda park, a, c, size=1024, index=None: (Image.new('RGB', (8, 8)), S.Transform(2.0, -30.0, -30.0))
+        assert api.has_changes()['ok'] is False
+        r = api.add_sticker(png)['ok']['stickers']
+        assert len(r) == 1 and r[0]['n'] == 1 and r[0]['kind'] == 'field' and r[0]['w'] == 6 and r[0]['paint'], r
+        assert abs(r[0]['x'] - r[0]['y']) < 1e-6 and r[0]['x'] > 20                   # out towards centre field
+        assert api.has_changes()['ok'] is True
+        r = api.update_sticker(1, 50, 60, 4, 3, 30, False)['ok']['stickers'][0]
+        assert (r['x'], r['y'], r['w'], r['h'], r['turn'], r['paint']) == (50, 60, 4, 3, 30, False), r
+        bad = api.update_sticker(1, 200, 60, 4, 3, 30, False)
+        assert bad == {'error': 'off the grass'}, bad
+        assert api.state()['ok']['stickers'][0]['x'] == 50                           # refusal changed nothing
+        assert 'error' in api.update_sticker(1, 50, 60, 0, 3, 0, False) and 'error' in api.update_sticker(9, 1, 1, 1, 1, 0, False)
+        assert api.undo_sticker()['ok']['stickers'][0]['x'] != 50                     # back to the added state
+        fm = api.field_map()['ok']
+        assert fm['png'].startswith('data:image/png') and fm['transform'] == [2.0, -30.0, -30.0], fm
+        # wall stickers: panel + place + spot, spot checked against the park's spots
+        api._by_key = {'Stadium05|Wall_ALB.png': {'asset': 'assets/maps/stadiums/Wall_ALB.png', 'container': 'Stadium05'}}
+        import numpy as np
+        wq = np.array([[10, 90, 0.5], [12, 88, 0.5], [12, 88, 2.5], [10, 90, 2.5]], float)
+        S.wall_spots = lambda park, tex, panel, place, a, index=None: [{"quad": wq + i} for i in range(3)]
+        S.panel_box = lambda tex, panel: ((0, 0, 1, 1), (2, 2))
+        w = api.wall_sticker('Stadium05|Wall_ALB.png', 0, 'Panel 3', png, 2)['ok']['stickers'][-1]
+        assert w['n'] == 2 and w['kind'] == 'wall' and (w['place'], w['spot'], w['panel']) == (0, 2, 'Panel 3'), w
+        assert 'error' in api.wall_sticker('Stadium05|Wall_ALB.png', 0, 'Panel 3', png, 3)   # only 3 spots: 0..2
+        c = api.wall_spots_count('Stadium05|Wall_ALB.png', 0, 'Panel 3')['ok']
+        assert c['count'] == 3 and c['quads'][1][0] == [11, 1.5, -91], c           # 3D view frame: (x, z, -y)
+        S.field_z = lambda park, a, c, index=None: 0.5
+        v = api.sticker_view()['ok']                                                  # pictures + quads for the views
+        assert [s['n'] for s in v] == [1, 2] and all(s['png'].startswith('data:image/png') for s in v), v
+        fq = S.field_quad(api.state()['ok']['stickers'][0], 0.5)
+        assert v[0]['quad'] == [[round(x, 4), round(z, 4), round(-y, 4)] for x, y, z in fq.tolist()], v[0]
+        assert v[1]['quad'][0] == [12, 2.5, -92], v[1]                                # spot 3 of the wall
+        assert 'error' in api.wall_spots_count('nope', 0, 'Panel 3')
+        assert api.move_wall_sticker(2, 0, 1)['ok']['stickers'][-1]['spot'] == 1
+        assert api.remove_sticker(1)['ok']['stickers'][0]['n'] == 2 and 'error' in api.remove_sticker(1)
+        api.add_sticker(png)
+        assert [s['n'] for s in api.state()['ok']['stickers']] == [2, 1]              # the freed number is reused
+        S.check_field_spot = lambda *a, **k: "off the grass"
+        assert 'error' in api.add_sticker(png) and len(api.state()['ok']['stickers']) == 2   # no grass: nothing added
+        S.check_field_spot = lambda park, st, a, c, index=None: None
+        for _ in range(14):
+            api.add_sticker(png)
+        e = api.add_sticker(png)
+        assert 'error' in e and '16' in e['error'], e
+    finally:
+        S.check_field_spot, S.field_map, S.wall_spots, S.original_index, S.panel_box, S.field_z = old
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def texapi_stickers_save_open():
+    # API level: add_sticker -> save_pack (no pieces, only stickers) -> open_pack in a fresh api -> the same sticker
+    # records and pictures; scratch home and pack folder, the install is only read.
+    import shutil, tempfile
+    from smb4 import texturetool as T   # noqa: F401  (adds the user site for PIL)
+    from PIL import Image
+    import smb4texture_api as A
+    need_game()
+    tmp = tempfile.mkdtemp(prefix='texapist2_')
+    old_env = os.environ.get('SMB4_TEXTURE_PACKS')
+    os.environ['SMB4_TEXTURE_PACKS'] = os.path.join(tmp, 'packs')
+    try:
+        game = os.path.dirname(os.path.dirname(smb4paths.ASSETS))
+        png = os.path.join(tmp, 'logo.png'); Image.new('RGBA', (60, 30), (200, 30, 30, 255)).save(png)
+        api = A.TextureApi(home=os.path.join(tmp, 'home'), game=game)
+        ev = []
+        api._emit = lambda k, d=None: ev.append((k, d))
+        assert 'ok' in api.load_park('Stadium05')
+        _texapi_wait(api, ev)
+        assert 'error' in api.save_pack('S', 'me')                       # nothing yet
+        assert api.add_sticker(png)['ok']['stickers'] and api.has_changes()['ok'] is True
+        r = api.update_sticker(1, 50, 20, 5, 4, 30, False)
+        assert 'ok' in r, r
+        assert api.save_pack('S', 'me') == {'ok': True}
+        _texapi_wait(api, ev)
+        sv = [d for k, d in ev if k == 'saved'][-1]
+        assert os.path.isfile(sv['zip']) and api.has_changes()['ok'] is False
+        api2 = A.TextureApi(home=os.path.join(tmp, 'home'), game=game)
+        ev2 = []
+        api2._emit = lambda k, d=None: ev2.append((k, d))
+        assert 'ok' in api2.open_pack(sv['zip'])
+        _texapi_wait(api2, ev2)
+        a, b = api.state()['ok']['stickers'], api2.state()['ok']['stickers']
+        assert a == b and b[0]['x'] == 50 and not b[0]['paint'], (a, b)
+        assert api2.has_changes()['ok'] is False
+        assert api2._stk[0]['picture'].tobytes() == api._stk[0]['picture'].tobytes()
+    finally:
+        if old_env is None:
+            os.environ.pop('SMB4_TEXTURE_PACKS', None)
+        else:
+            os.environ['SMB4_TEXTURE_PACKS'] = old_env
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
 def ui_pages_210_static():
     # 2.1 windows (Tasks 4-6): the Texture and Logo pages only call real API methods, load their mock only behind
     # ?mock, and handle the window's close question; the shared ui_page_static rules cover the files' contents.
@@ -4971,6 +5344,536 @@ def ui_pages_210_static():
     notice = [p for p in (os.path.join(ROOT, 'tools', 'public', 'NOTICE.md'), os.path.join(ROOT, 'NOTICE.md'))
               if os.path.exists(p)][0]                       # private tree / public repo root
     assert 'three.js' in open(notice, encoding='utf-8').read()
+
+def _stk_pil():
+    import site; sys.path.append(site.getusersitepackages())
+    from PIL import Image
+    import numpy as np
+    from smb4 import stickers
+    return Image, np, stickers
+
+@test
+def sticker_picture_fit():
+    Image, np, st = _stk_pil()
+    out = st.prepare_picture(Image.new('RGBA', (300, 100), (255, 0, 0, 255)), False)
+    a = np.asarray(out)
+    assert out.mode == 'RGBA' and out.size == (1024, 1024)
+    m = a[..., 3] > 0
+    ys, xs = np.where(m)
+    assert abs((xs.max() - xs.min() + 1) - 1024) <= 2 and abs((ys.max() - ys.min() + 1) - 341) <= 2
+    assert abs((ys.min() + ys.max()) / 2 - 511.5) <= 2
+    assert all(a[y, x, 3] == 0 for y, x in ((0, 0), (0, 1023), (1023, 0), (1023, 1023)))
+
+@test
+def sticker_picture_wall_aspect():
+    # A wall sticker's square picture is stretched over its panel's quad (W x H m): prepare_picture(aspect=W/H)
+    # squeezes the picture so it keeps its own shape on the wall. aspect 1 (field stickers) = the old output, bytes.
+    Image, np, st = _stk_pil()
+    src = Image.new('RGBA', (200, 100), (255, 0, 0, 255))
+    for asp, (w, h) in ((1.25, (1024, 640)), (4.0, (512, 1024))):          # 3 x 2.4 m panel; a long 8 x 2 m one
+        a = np.asarray(st.prepare_picture(src, False, aspect=asp))
+        ys, xs = np.where(a[..., 3] > 0)
+        bw, bh = xs.max() - xs.min() + 1, ys.max() - ys.min() + 1
+        assert abs(bw - w) <= 2 and abs(bh - h) <= 2, (asp, bw, bh)
+        assert abs((bw / 1024 * asp) / (bh / 1024) - 2.0) < 0.02                 # 2:1 again once on the wall
+        assert abs((xs.min() + xs.max()) / 2 - 511.5) <= 2 and abs((ys.min() + ys.max()) / 2 - 511.5) <= 2
+    for pt in (False, True):
+        assert st.prepare_picture(src, pt, aspect=1).tobytes() == st.prepare_picture(src, pt).tobytes()
+    q = np.array([[0, 0, 0], [3, 0, 0], [3, 0, 2.4], [0, 0, 2.4]], float)
+    assert abs(st.quad_aspect(q) - 1.25) < 1e-9
+
+@test
+def sticker_whites_capped():
+    Image, np, st = _stk_pil()
+    a = np.asarray(st.prepare_picture(Image.new('RGBA', (64, 64), (255, 255, 255, 255)), False))
+    assert a[..., :3][a[..., 3] > 0].max() <= round(255 * st.WHITE_CAP)
+    c = np.asarray(st.prepare_picture(Image.new('RGBA', (64, 64), (255, 100, 0, 255)), False))[512, 512, :3].astype(float)
+    assert abs(c[1] / c[0] - 100 / 255) < 0.02 and c[2] == 0 and c[0] <= round(255 * st.WHITE_CAP)
+
+@test
+def sticker_paint_look():
+    Image, np, st = _stk_pil()
+    src = Image.new('RGBA', (400, 400), (0, 0, 0, 0))
+    src.paste((200, 30, 30, 255), (50, 50, 350, 350))
+    o1 = st.prepare_picture(src, True)
+    assert o1.tobytes() == st.prepare_picture(src, True).tobytes()
+    al = np.asarray(o1)[..., 3]
+    assert abs(float(al[512, 512]) - 255 * st.PAINT_ALPHA) <= 10
+    edge = [int(np.argmax(al[y] > 128)) for y in range(300, 700)]
+    assert len(set(edge)) > 3        # ragged outline, not a straight edge
+
+@test
+def sticker_quad_turn_and_aspect():
+    Image, np, st = _stk_pil()
+    r = 2 ** -0.5
+    q = st.field_quad(dict(x=10, y=-6, w=6, h=3, turn=0))
+    # turn 0: top towards CF (+1,+1)/sqrt2, right = (+1,-1)/sqrt2; bottom-left first, counter-clockwise
+    exp = [(10 - 3 * r - 1.5 * r, -6 + 3 * r - 1.5 * r), (10 + 3 * r - 1.5 * r, -6 - 3 * r - 1.5 * r),
+           (10 + 3 * r + 1.5 * r, -6 - 3 * r + 1.5 * r), (10 - 3 * r + 1.5 * r, -6 + 3 * r + 1.5 * r)]
+    assert np.allclose(q[:, :2], exp) and np.allclose(q[:, 2], 0.09)
+    q = st.field_quad(dict(x=0, y=0, w=6, h=3, turn=90), z=0.2)      # picture rotated a quarter turn counter-clockwise
+    up = (q[3] - q[0])[:2] / 3                                         # bottom-left -> top-left = the picture's up
+    assert np.allclose(up, (-r, r)) and np.allclose((q[1] - q[0])[:2], (r * 6, r * 6)) and np.allclose(q[:, 2], 0.2)
+    assert abs(np.linalg.norm(q[1] - q[0]) - 6) < 1e-9 and abs(np.linalg.norm(q[3] - q[0]) - 3) < 1e-9   # aspect kept
+    cross = (q[1] - q[0])[0] * (q[3] - q[0])[1] - (q[1] - q[0])[1] * (q[3] - q[0])[0]
+    assert cross > 0                                                   # counter-clockwise from above: not mirrored
+
+@test
+def sticker_field_spot_checks():
+    need_game()
+    import tempfile, shutil
+    Image, np, st = _stk_pil()
+    cache = tempfile.mkdtemp()
+    try:
+        spot = lambda **k: dict(dict(turn=0, w=6, h=3), **k)
+        a = dict(x=12, y=-6.5, w=6, h=3, turn=45)                       # ST1 spot A: x 9..15, y -8..-5 (turn 45 = along +x)
+        assert st.check_field_spot(5, a, smb4paths.ASSETS, cache) is None
+        r = st.check_field_spot(5, spot(x=0, y=0, w=3, h=3), smb4paths.ASSETS, cache)
+        assert r and 'home plate' in r, r
+        r = st.check_field_spot(5, spot(x=40, y=-40, w=4, h=4), smb4paths.ASSETS, cache)
+        assert r and 'grass' in r, r                                    # outside the park: off the grass
+        r = st.check_field_spot(5, spot(x=27.43, y=27.43, w=2, h=2), smb4paths.ASSETS, cache)
+        assert r and 'base' in r, r                                      # second base
+        assert st.check_field_spot(21, dict(x=-8.84, y=-8.84, w=6, h=3, turn=0), smb4paths.ASSETS, cache) is None
+        assert abs(st.field_z(5, smb4paths.ASSETS, cache) - 0.09) < 1e-6 and abs(st.field_z(21, smb4paths.ASSETS, cache) - 0.09) < 1e-6
+        im, t = st.field_map(5, smb4paths.ASSETS, cache)
+        px, py = st.to_px(t, 12, -6.5)
+        assert im.size == (1024, 1024) and im.getpixel((int(px), int(py))) == st._GRASS
+        assert im.getpixel((int(st.to_px(t, 0, 0)[0]), int(st.to_px(t, 0, 0)[1]))) == st._DIRT
+        assert np.allclose(st.to_m(t, px, py), (12, -6.5))
+    finally:
+        shutil.rmtree(cache, ignore_errors=True)
+
+@test
+def sticker_tint_rule():
+    _, _, st = _stk_pil()
+    assert st.tint_for(0.03, 0.0005, 'evening') == 0.35                # ST4: 1B foul grass, shade in day and evening
+    assert st.tint_for(0.85, 1.1, 'evening') == 1.0                    # ST5: sun -> sun needs none
+    assert all(st.tint_for(x, y, 'day') == 1.0 for x, y in ((0.03, 0.03), (0.85, 0.3)))
+    assert st.tint_for(0.03, 0.8, 'night') == 1.0
+
+@test
+def sticker_looks_only_rule():
+    # The user's narrow rule (2026-12-18): a pack is looks-only when its park ops only make its OWN stickers
+    # (<packid>_Sticker<n> meshes added by the pack, never on *_Physics.DAE) plus texture_add / sticker_wall.
+    import json
+    from smb4 import modmgr as M
+    D, L = 'assets/scenes/baseball/Stadium05/export/Stadium05.DAE', 'assets/LevelEditor/baseball/Levels/Stadium05A.plv'
+    me = 'my_pack_Sticker1'
+    pack = dict(id='my-pack', ops=[
+        dict(op='texture', archive='Stadium05', asset='assets/maps/x_ALB.png', png='tex/x.png'),
+        dict(op='texture_add', archive='Stadium05', asset='assets/maps/stadiums/_Mods/my-pack_1_ALBA.png',
+             template='assets/maps/stadiums/Transparent/Transparent_HomeBase02_ALBA.png', png='tex/a.png'),
+        dict(op='mesh_add', archive='Stadium05', asset=D, template='HomeBaseDecal', mesh=me, light_from='FieldGrass'),
+        dict(op='mesh', archive='Stadium05', asset=D, mesh=me, segment=0, obj='geo/a.obj'),
+        dict(op='mesh_hide', archive='Stadium05', asset=D, mesh=me, segment=[1]),
+        dict(op='mesh_add', archive='Stadium05A', asset=L, template='HomeBaseDecal', mesh=me, albedo='x.png', plain=True),
+        dict(op='mesh_bounds', archive='Stadium05A', asset=L, mesh=me, obj='geo/a.obj'),
+        dict(op='sticker_wall', stadium='Stadium05', mesh='my_pack_Sticker2', texture='Detroit_FieldWall01_ALB.png',
+             panel='B1', place=0, picture='tex/b.png')])
+    assert M.looks_only(pack) and M.is_texture_pack(pack)
+    hide = dict(pack, ops=pack['ops'] + [dict(op='mesh_hide', archive='Stadium05', asset=D, mesh='HomeBaseDecal')])
+    assert not M.looks_only(hide) and not M.is_texture_pack(hide)
+    phys = dict(pack, ops=pack['ops'] + [dict(op='mesh_add', archive='Stadium05', template='P_WallAd',
+                                              asset='assets/scenes/baseball/Stadium05/export/Stadium05_Physics.DAE',
+                                              mesh='my_pack_Sticker3')])
+    assert not M.looks_only(phys)
+    other = dict(pack, ops=pack['ops'] + [dict(op='mesh', archive='Stadium05', asset=D, mesh='your_pack_Sticker1',
+                                               obj='geo/a.obj')])           # not a sticker this pack adds
+    assert not M.looks_only(other)
+    fw = json.load(open(lab_pkg('mods/packages/lab-fenway-walls/mod.json')))
+    assert not M.looks_only(fw) and not M.is_texture_pack(fw)
+
+
+@test
+def sticker_pack_limit():
+    # A pack holds at most 16 stickers on its park: the 17th is refused with the limit in the message.
+    import tempfile, shutil
+    Image, np, st = _stk_pil()
+    from smb4 import texturetool as T
+    tmp = tempfile.mkdtemp(prefix='smb4_stk_')
+    try:
+        pic = Image.new('RGBA', (8, 8), (200, 0, 0, 255))
+        recs = [dict(n=i, kind='field', picture=pic, paint=False, x=12, y=-6.5, w=1, h=1, turn=0) for i in range(1, 18)]
+        try:
+            T.save_pack(dict(id='lim', name='lim', park='Stadium05', stickers=recs), os.path.join(tmp, 'lim'),
+                        assets=smb4paths.ASSETS or tmp, home=os.path.join(tmp, 'home'))
+            raise AssertionError('17 accepted')
+        except ValueError as e:
+            assert '16' in str(e), e
+        assert not os.path.exists(os.path.join(tmp, 'lim'))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def sticker_pack_reopen_round_trip():
+    # save (1 field + 1 wall sticker) -> read_pack gives the same records and the player's own pictures -> save again
+    # -> the same ops (version + 1 as for any reopened pack); the pictures round-trip unprepared (no double paint).
+    need_game()
+    import json, tempfile, shutil
+    Image, np, st = _stk_pil()
+    from smb4 import texturetool as T
+    from smb4.modmgr import looks_only, is_texture_pack, load_mod
+    tmp = tempfile.mkdtemp(prefix='smb4_stk_')
+    try:
+        A, home = smb4paths.ASSETS, os.path.join(tmp, 'home')
+        p1 = Image.new('RGBA', (300, 100), (200, 30, 30, 255))
+        p2 = Image.new('RGBA', (64, 64), (255, 255, 255, 255))
+        tex = 'assets/maps/stadiums/_Detroit/Detroit_FieldWall01_ALB.png'
+        recs = [dict(n=1, kind='field', picture=p1, paint=True, x=12, y=-6.5, w=6, h=3, turn=45),
+                dict(n=2, kind='wall', picture=p2, texture=tex, panel='B1', place=0, spot=1)]
+        d1, z1 = os.path.join(tmp, 'a'), os.path.join(tmp, 'a.zip')
+        m1 = T.save_pack(dict(id='stkrt', name='Stk', park='Stadium05', stickers=recs), d1, assets=A, home=home, zip_path=z1)
+        assert looks_only(load_mod(d1)) and is_texture_pack(load_mod(d1))
+        assert [o['op'] for o in m1['ops']].count('sticker_wall') == 1 and os.path.exists(os.path.join(d1, 'preview.png'))
+        assert [r['picture'] for r in m1['stickers']] == ['pics/stkrt_1.png', 'pics/stkrt_2.png']
+        rp = T.read_pack(z1, assets=A)
+        assert rp['park'] == 'Stadium05' and rp['items'] == [] and len(rp['stickers']) == 2
+        for a, b in zip(recs, rp['stickers']):
+            assert {k: v for k, v in a.items() if k != 'picture'} == {k: v for k, v in b.items() if k != 'picture'}
+            assert a['picture'].tobytes() == b['picture'].tobytes()
+        d2 = os.path.join(tmp, 'b')
+        m2 = T.save_pack(dict(rp, version=T.next_version(rp['version'])), d2, assets=A, home=home, zip_path=os.path.join(tmp, 'b.zip'))
+        assert m2['ops'] == m1['ops'] and m2['stickers'] == m1['stickers'] and m2['version'] == '1.0.1', m2['version']
+        for f in ('tex/stkrt_1.png', 'tex/stkrt_2.png'):
+            assert open(os.path.join(d1, f), 'rb').read() == open(os.path.join(d2, f), 'rb').read()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _stk_built(files, added, archive, suffix):
+    """A cluster of an archive as smb4mm composed it (our new index + chunks, the rest from the install)."""
+    import zlib, mtarchive
+    from smb4.modmgr import parse_index
+    names = parse_index(files[archive + '.mt.index'])
+    raws = [added[n] if n in added else open(os.path.join(smb4paths.ASSETS, n), 'rb').read() for n in names]
+    dz = zlib.decompressobj(-15)
+    blob = b''.join(dz.decompress(x) for x in raws) + dz.flush()
+    return [bytes(blob[o:o + n]) for o, n, nm in mtarchive.clusters(blob) if nm.endswith(suffix)]
+
+
+def _stk_pack(root, pid, park, recs, extra=()):
+    import json
+    from smb4 import stickers
+    d = os.path.join(root, pid)
+    ops = stickers.sticker_ops(pid, park, recs, d, smb4paths.ASSETS) + list(extra)
+    json.dump(dict(id=pid, name=pid, version='1.0.0', ops=ops), open(os.path.join(d, 'mod.json'), 'w'), indent=1)
+    return d, ops
+
+
+def _stk_manager(tmp, log):
+    from smb4.modmgr import Manager
+    return Manager(home=os.path.join(tmp, 'home'), assets=smb4paths.ASSETS, check_running=False, on_log=log.append,
+                   saves=False)
+
+
+def _stk_mesh(V, name):
+    """World positions and every ST stream of a mesh's first segment, and its instance's lightmap id."""
+    m = V.find_mesh(name)
+    st, idx = V.read(V.segments(m)[0])
+    R, t = V.matrix(V.instances_of(m)[0])
+    return st[('Vertex', 0)][:, :3] @ R.T + t, st, V.lightmap_id(V.instances_of(m)[0])
+
+
+@test
+def sticker_ops_match_lab():
+    # sticker_ops reproduces the proven recipe of lab-sticker-peril 0.1.0 (in game 2026-12-18 ST5): Peril Point P1
+    # (6 x 3 m behind home) and P2 (9 x 9 m in shallow CF) built side by side with the lab package in a scratch home
+    # give the same quads, baked UVs and lighting ids, and level materials with the same slots (our own names); the
+    # templates stay untouched. Level kinds from PLight 0: 21A day, 21B night, 21C evening; no tint for P1/P2.
+    need_game()
+    import json, tempfile, shutil
+    from smb4 import stadiumvis as SV, parkexport as PE, stickers
+    import numpy as np
+    lab_dir = os.path.dirname(lab_pkg('mods/packages/lab-sticker-peril/mod.json'))
+    tmp = tempfile.mkdtemp(prefix='smb4_stk_')
+    try:
+        recs = [dict(n=1, kind='field', picture=os.path.join(lab_dir, 'tex', 'sticker_p1.png'), paint=False,
+                     x=-12.5 * 0.5 ** 0.5, y=-12.5 * 0.5 ** 0.5, w=6, h=3, turn=0),       # lab: CF(-12.5)
+                dict(n=2, kind='field', picture=os.path.join(lab_dir, 'tex', 'sticker_p2.png'), paint=False,
+                     x=62 * 0.5 ** 0.5, y=62 * 0.5 ** 0.5, w=9, h=9, turn=0)]               # lab: CF(62)
+        d, ops = _stk_pack(tmp, 'stk-test', 21, recs)
+        lab = json.load(open(os.path.join(lab_dir, 'mod.json')))['ops']
+        def norm(o, a, b):                      # lab names -> ours, file names dropped
+            o = json.loads(json.dumps(o).replace(a, b))
+            return {k: v for k, v in o.items() if k not in ('png', 'obj')}
+        for tag, n in (('P1', 1), ('P2', 2)):
+            mine = [norm(o, 'stk_test_Sticker%d' % n, 'X') for o in ops if o.get('mesh') == 'stk_test_Sticker%d' % n]
+            theirs = [norm(o, 'LabSticker_' + tag, 'X') for o in lab if o.get('mesh') == 'LabSticker_' + tag]
+            for o in mine + theirs:
+                o.pop('albedo', None); (o.get('maps') or {}).pop('_RGH.png', None)
+            assert mine == theirs, (mine, theirs)
+        assert ops[0]['template'] == 'assets/maps/stadiums/Glass/Glass_WindowsSurface_RGH.png'
+        assert [o['template'] for o in ops if o['op'] == 'texture_add'][1:] == \
+            ['assets/maps/stadiums/Transparent/Transparent_HomeBase01_ALBA.png'] * 2
+        log = []
+        mm = _stk_manager(tmp, log)
+        mm.add(lab_dir); mm.add(d)
+        mm.enable('lab-sticker-peril'); mm.enable('stk-test')
+        files, added = mm.apply(out_dir=os.path.join(tmp, 'out'))
+        DAE = 'Stadium21/export/Stadium21.DAE'
+        (dae,) = _stk_built(files, added, 'Stadium21', DAE)
+        V = SV.Visual(dae)
+        for tag, n in (('P1', 1), ('P2', 2)):
+            pa, sa, la = _stk_mesh(V, 'LabSticker_' + tag)
+            pb, sb, lb = _stk_mesh(V, 'stk_test_Sticker%d' % n)
+            assert la == lb and pa.shape == pb.shape and np.abs(pa - pb).max() < 1e-4, tag
+            assert sorted(sa) == sorted(sb) and all(np.abs(sa[k] - sb[k]).max() < 1e-4 for k in sa), tag
+        import mtarchive
+        orig = mtarchive.inflate_archive('Stadium21', smb4paths.ASSETS)
+        (dae0,) = [bytes(orig[o:o + k]) for o, k, nm in mtarchive.clusters(orig) if nm.endswith(DAE)]
+        V0 = SV.Visual(dae0)
+        for nm in ('HomeBaseDecal', 'FieldGrass'):
+            a, z = V0.read(V0.segments(V0.find_mesh(nm))[0]), V.read(V.segments(V.find_mesh(nm))[0])
+            assert all(np.array_equal(a[0][k], z[0][k]) for k in a[0]) and np.array_equal(a[1], z[1]), nm
+        for lv in 'ABC':
+            (plv,) = _stk_built(files, added, 'Stadium21' + lv, f'Stadium21{lv}.plv')
+            M = PE.Materials(plv)
+            alb = {a.split('#')[1]: M.albedos(i) for i, a, _ in M.instances() if a and '#' in a}
+            ren = lambda x: [s.replace('LabSticker_P1', 'stk-test_1').replace('LabSticker_Matte', 'stk-test_Matte')
+                             for s in x]
+            assert ren(alb['LabSticker_P1-mesh']) == alb['stk_test_Sticker1-mesh'], lv
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test
+def sticker_two_packs_apply():
+    # Two sticker packs with two stickers each on one park apply together: 4 new meshes, 4 new pictures (+ each
+    # pack's matte map), no name clash (meshes <packid>_Sticker<n>, pictures _Mods/<packid>_<n>_ALBA.png).
+    need_game()
+    import tempfile, shutil
+    Image, np, _ = _stk_pil()
+    from smb4 import stadiumvis as SV
+    tmp = tempfile.mkdtemp(prefix='smb4_stk_')
+    try:
+        pic = os.path.join(tmp, 'pic.png')
+        Image.new('RGBA', (200, 100), (200, 30, 30, 255)).save(pic)
+        spot = lambda n, x, y: dict(n=n, kind='field', picture=pic, paint=True, x=x, y=y, w=4, h=2, turn=0)
+        log = []
+        mm = _stk_manager(tmp, log)
+        for pid, a, b in (('pack-a', spot(1, 40, 40), spot(2, 50, 35)), ('pack-b', spot(1, 35, 50), spot(2, 60, 60))):
+            d, _ = _stk_pack(tmp, pid, 21, [a, b])
+            mm.add(d); mm.enable(pid)
+        files, added = mm.apply(out_dir=os.path.join(tmp, 'out'))
+        (dae,) = _stk_built(files, added, 'Stadium21', 'Stadium21/export/Stadium21.DAE')
+        V = SV.Visual(dae)
+        for m in ('pack_a_Sticker1', 'pack_a_Sticker2', 'pack_b_Sticker1', 'pack_b_Sticker2'):
+            V.find_mesh(m)
+        for t in ('pack-a_1', 'pack-a_2', 'pack-b_1', 'pack-b_2', 'pack-a_Matte_RGH', 'pack-b_Matte_RGH'):
+            assert len(_stk_built(files, added, 'Stadium21', f'_Mods/{t}' + ('.png' if 'Matte' in t else '_ALBA.png'))) == 1, t
+        assert not any('conflict' in s or 'left out' in s for s in log), [s for s in log if 'conflict' in s or 'left' in s]
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test
+def sticker_missing_template_refused():
+    # Stickers are made for the parks as the game ships them: when another enabled mod changes a piece a sticker
+    # copies or is lit from (here a mod hiding HomeBaseDecal), apply leaves that sticker out with a message naming
+    # the park and the piece; the pack's other ops still apply.
+    need_game()
+    import json, tempfile, shutil, phyretex
+    Image, np, _ = _stk_pil()
+    from smb4 import stadiumvis as SV
+    tmp = tempfile.mkdtemp(prefix='smb4_stk_')
+    try:
+        pic = os.path.join(tmp, 'pic.png')
+        Image.new('RGBA', (100, 100), (30, 30, 200, 255)).save(pic)
+        cut = os.path.join(tmp, 'cutter')
+        os.makedirs(cut)
+        DAE = 'assets/scenes/baseball/Stadium21/export/Stadium21.DAE'
+        json.dump(dict(id='cutter', name='cutter', version='1', ops=[dict(op='mesh_hide', archive='Stadium21',
+                                                                          asset=DAE, mesh='HomeBaseDecal')]),
+                  open(os.path.join(cut, 'mod.json'), 'w'))
+        RGH = 'assets/maps/stadiums/Glass/Glass_WindowsSurface_RGH.png'
+        os.makedirs(os.path.join(tmp, 'pk', 'tex'))
+        Image.new('L', (256, 256), 0).save(os.path.join(tmp, 'pk', 'tex', 'black.png'))
+        d, _ = _stk_pack(tmp, 'pk', 21, [dict(n=1, kind='field', picture=pic, paint=False, x=43.84, y=43.84, w=4, h=4)],
+                         extra=[dict(op='texture', archive='Stadium21', asset=RGH, png='tex/black.png')])
+        log = []
+        mm = _stk_manager(tmp, log)
+        mm.add(cut); mm.add(d)
+        mm.enable('cutter'); mm.enable('pk')
+        files, added = mm.apply(out_dir=os.path.join(tmp, 'out'))
+        msg = [s for s in log if 'left out' in s]
+        assert len(msg) == 1 and 'pk_Sticker1' in msg[0] and 'Stadium21' in msg[0] and 'HomeBaseDecal' in msg[0], log
+        (dae,) = _stk_built(files, added, 'Stadium21', DAE[7:])
+        try:
+            SV.Visual(dae).find_mesh('pk_Sticker1')
+            raise AssertionError('sticker built')
+        except KeyError:
+            pass
+        assert not _stk_built(files, added, 'Stadium21', '_Mods/pk_1_ALBA.png')
+        (rgh,) = _stk_built(files, added, 'Stadium21', RGH)
+        assert np.asarray(phyretex.to_image(phyretex.parse(rgh)).convert('L')).max() < 8      # the texture op applied
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test
+def sticker_wall_op_builds():
+    # sticker_wall ("Only this spot"): smb4mm builds the quad from the player's own park at apply time. Motor Yard's
+    # outfield wall (WallHigh_02, Detroit_FieldWall01) is ONE place showing each panel several times: panel B1 shows
+    # 3 times on the CF section; the middle one (spot 2) sits on the CF line, where ST1 measured the padded face at
+    # 123.105 m: the quad is 3 cm in front of it (ST1 sticker C plane), faces home, picture right = the viewer's
+    # right, and lies on the flat face (z 0.2..3.2). Unknown panel -> ModError naming it.
+    need_game()
+    import json, math, tempfile, shutil
+    Image, np, _ = _stk_pil()
+    from smb4 import stickers as S, stadiumvis as SV, modmgr as M
+    import numpy as np
+    tex = 'assets/maps/stadiums/_Detroit/Detroit_FieldWall01_ALB.png'
+    spots = S.wall_spots(5, tex, 'B1', 0, smb4paths.ASSETS)
+    assert S._wall_walk(5, tex, smb4paths.ASSETS, None) is S._wall_walk(5, tex, smb4paths.ASSETS, None)   # memo (Prev/Next)
+    cf = [s for s in spots if 38 < s['angle'] < 50]
+    assert [round(s['angle']) for s in cf] == [38, 44, 49], [round(s['angle'], 1) for s in spots]
+    sp = cf[1]
+    q = sp['quad']
+    n = np.cross(q[1] - q[0], q[3] - q[0]); n /= np.linalg.norm(n)
+    r2 = math.sqrt(0.5)
+    d = np.array([r2, r2, 0])
+    t = q[0] @ n / (d @ n)                                       # where the quad's plane crosses the CF line
+    assert abs(t - 123.075) < 0.02, t
+    assert n @ -d > 0.99                                         # faces home
+    right = (q[1] - q[0]) / np.linalg.norm(q[1] - q[0])
+    assert right @ np.array([r2, -r2, 0]) > 0.99                 # the viewer's right (towards the RF line)
+    assert 0.2 <= q[:, 2].min() and q[:, 2].max() <= 3.2 and abs(np.linalg.norm(q[1] - q[0]) - 3.03) < 0.05
+    assert (sp['mesh'], sp['segment']) == ('WallHigh_02', 0)
+    tmp = tempfile.mkdtemp(prefix='smb4_stk_')
+    try:
+        pk = os.path.join(tmp, 'wallpk')
+        os.makedirs(os.path.join(pk, 'tex'))
+        Image.new('RGBA', (1024, 1024), (250, 200, 0, 255)).save(os.path.join(pk, 'tex', 'w.png'))
+        op = dict(op='sticker_wall', stadium='Stadium05', mesh='wallpk_Sticker1', texture=tex, panel='B1', place=0,
+                  spot=[s is sp for s in spots].index(True), picture='tex/w.png')
+        def write(o):
+            json.dump(dict(id='wallpk', name='w', version='1', ops=[o]), open(os.path.join(pk, 'mod.json'), 'w'))
+        write(dict(op, panel='Z9'))
+        try:
+            M.load_mod(pk); raise AssertionError('Z9 accepted')
+        except M.ModError as e:
+            assert 'Z9' in str(e), e
+        write(op)
+        assert M.looks_only(M.load_mod(pk)) and M.is_texture_pack(M.load_mod(pk))
+        log = []
+        mm = _stk_manager(tmp, log)
+        mm.add(pk); mm.enable('wallpk')
+        files, added = mm.apply(out_dir=os.path.join(tmp, 'out'))
+        (dae,) = _stk_built(files, added, 'Stadium05', 'Stadium05/export/Stadium05.DAE')
+        p, _, _ = _stk_mesh(SV.Visual(dae), 'wallpk_Sticker1')
+        assert all(np.linalg.norm(p - c, axis=1).min() < 0.05 for c in q), (p, q)
+        for lv in 'ABC':
+            assert _stk_built(files, added, 'Stadium05' + lv, f'Stadium05{lv}.plv')
+        write(dict(op, spot=99))
+        mm.add(pk)
+        mm.apply(out_dir=os.path.join(tmp, 'out2'))
+        assert any('left out' in s and 'spot' in s for s in log), log
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def sticker_wall_shows_panel_behind():
+    # T8 in game: the wall shader ignores alpha, so a wall sticker's see-through parts came out BLACK. wall_ops now
+    # lays the picture over the stock panel (read from the player's install at apply time, never stored in the
+    # pack): see-through corners = the panel's own pixels, the picture's opaque centre kept, fully opaque.
+    need_game()
+    import tempfile, shutil
+    Image, np, _ = _stk_pil()
+    from smb4 import stickers as S
+    tex = 'assets/maps/stadiums/_Detroit/Detroit_FieldWall01_ALB.png'
+    tmp = tempfile.mkdtemp(prefix='smb4_stk_')
+    try:
+        pic = Image.new('RGBA', (1024, 1024), (0, 0, 0, 0))
+        pic.paste((200, 20, 20, 255), (412, 412, 612, 612))
+        os.makedirs(os.path.join(tmp, 'tex'))
+        pic.save(os.path.join(tmp, 'tex', 'p.png'))
+        op = dict(op='sticker_wall', stadium='Stadium05', mesh='pk_Sticker4', texture=tex, panel='B2', place=0,
+                  picture='tex/p.png')
+        ops = S.wall_ops(op, tmp, smb4paths.ASSETS, os.path.join(tmp, 'w'))
+        (ta,) = [o for o in ops if o['op'] == 'texture_add']
+        out = np.asarray(Image.open(os.path.join(tmp, ta['png'])).convert('RGBA'), np.int32)
+        assert out.shape == (1024, 1024, 4) and out[..., 3].min() == 255
+        assert (abs(out[512, 512, :3] - [200, 20, 20]) <= 1).all()
+        back = np.asarray(S._panel_backdrop('Stadium05', tex, 'B2', smb4paths.ASSETS, None), np.int32)
+        assert np.abs(out[:300, :300, :3] - back[:300, :300, :3]).max() <= 1
+        assert back[..., :3].mean() > 20                                # the green wall, not black
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def sticker_reads_originals_while_modded():
+    # Stickers are placed on the park as the game ships it, also while a stadium mod is applied: smb4mm keeps the
+    # original chunks in the game folder (new chunks get new names; only the .mt.index is replaced, its backup is in
+    # the state), so stickers.original_index (Texture Tool) and Manager._stickers (apply) read the stock park.
+    # Here: a scratch assets folder (chunks hard-linked from the install, read-only use; indexes copied), a mod that
+    # lifts FieldGrass to z 1 m and cuts Motor Yard's outfield wall, applied there; the readers still see z 0.06 and
+    # the wall's B1 spots, the live install the modded park.
+    need_game()
+    import json, shutil, tempfile
+    from smb4.modmgr import Manager, parse_index
+    from smb4 import stickers as S
+    import numpy as np
+    from PIL import Image
+    A = smb4paths.ASSETS
+    tmp = tempfile.mkdtemp(prefix='smb4_stk_orig_')
+    old = os.environ.get('SMB4MM_HOME')
+    try:
+        fake, home = os.path.join(tmp, 'assets'), os.path.join(tmp, 'home')
+        os.makedirs(fake)
+        for a in ('Stadium05', 'Stadium05A', 'Stadium05B', 'Stadium05C', 'StadiumShared', 'StaticAssetsStadiumShared'):
+            shutil.copyfile(os.path.join(A, a + '.mt.index'), os.path.join(fake, a + '.mt.index'))
+            for n in parse_index(open(os.path.join(A, a + '.mt.index'), 'rb').read()):
+                if os.path.exists(os.path.join(fake, n)):
+                    continue                                       # an index may name a chunk twice
+                try:
+                    os.link(os.path.join(A, n), os.path.join(fake, n))
+                except OSError:
+                    shutil.copyfile(os.path.join(A, n), os.path.join(fake, n))
+        os.environ['SMB4MM_HOME'] = home
+        m = os.path.join(tmp, 'lift')
+        os.makedirs(m)
+        open(os.path.join(m, 'g.obj'), 'w').write('v -30 1 30\nv 120 1 30\nv 120 1 -120\nv -30 1 -120\n'
+                                                  'vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf 1/1 2/2 3/3 4/4\n')
+        D = 'assets/scenes/baseball/Stadium05/export/Stadium05.DAE'
+        json.dump(dict(id='lift', name='lift', version='1', ops=[
+            dict(op='mesh', archive='Stadium05', asset=D, mesh='FieldGrass', obj='g.obj', grow_bounds=True),
+            dict(op='mesh_cut', archive='Stadium05', asset=D, mesh='WallHigh_02', region={'z': [-100, 100]})]),
+            open(os.path.join(m, 'mod.json'), 'w'))
+        mm = Manager(home=home, assets=fake, check_running=False, on_log=lambda s: None, saves=False)
+        mm.add(m); mm.enable('lift'); mm.apply()
+        assert open(os.path.join(fake, 'Stadium05.mt.index'), 'rb').read() != open(os.path.join(A, 'Stadium05.mt.index'), 'rb').read()
+        ix = S.original_index(fake)
+        assert ix('Stadium05').startswith(home) and ix('StadiumShared') == os.path.join(fake, 'StadiumShared.mt.index')
+        assert abs(S.park_setup(5, fake)['top'] - 1.0) < 1e-3                          # live: the modded park
+        assert abs(S.park_setup(5, fake, ix)['top'] - 0.06) < 1e-3                     # original
+        cache = os.path.join(tmp, 'cache')
+        assert abs(S.field_z(5, fake, cache, ix) - 0.09) < 1e-6
+        assert abs(S.field_z(5, fake, cache) - 1.03) < 1e-3                            # (cache keyed per source)
+        tex = 'assets/maps/stadiums/_Detroit/Detroit_FieldWall01_ALB.png'
+        stock = S.wall_spots(5, tex, 'B1', 0, A)
+        got = S.wall_spots(5, tex, 'B1', 0, fake, index=ix)
+        assert len(got) == len(stock) and all(np.allclose(a['quad'], b['quad']) for a, b in zip(got, stock))
+        try:
+            live = S.wall_spots(5, tex, 'B1', 0, fake)
+        except S.StickerError:
+            live = []
+        assert len(live) < len(stock), len(live)
+        pk = os.path.join(tmp, 'pk')
+        os.makedirs(os.path.join(pk, 'tex'))
+        Image.new('RGBA', (64, 64), (255, 0, 0, 255)).save(os.path.join(pk, 'tex', 'w.png'))   # wall_ops reads it (T8 backdrop)
+        op = dict(op='sticker_wall', stadium='Stadium05', mesh='pk_Sticker1', texture=tex, panel='B1', place=0,
+                  spot=1, picture='tex/w.png')
+        out = mm._stickers({('archive', 'Stadium05', 'sticker_wall:pk_Sticker1'): ('pk', op, pk)}, os.path.join(tmp, 'w'))
+        (o,) = [o for _, o, _ in out.values() if o['op'] == 'mesh']
+        v = [[float(x) for x in ln.split()[1:]] for ln in open(o['obj']) if ln.startswith('v ')]   # OBJ Y up
+        assert np.allclose(v, [[x, z, -y] for x, y, z in stock[1]['quad']], atol=1e-3)            # the stock spot
+    finally:
+        if old is None:
+            os.environ.pop('SMB4MM_HOME', None)
+        else:
+            os.environ['SMB4MM_HOME'] = old
+        shutil.rmtree(tmp, ignore_errors=True)
 
 if __name__ == '__main__':
     pat = sys.argv[1] if len(sys.argv) > 1 else ''

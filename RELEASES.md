@@ -3,6 +3,16 @@
 From 2.2.0 on, each release is one program: `SMB4ModManager.exe` (Mod Manager, Texture Tool and Logo Tool in one)
 plus `SHA256SUMS.txt`. (2.1.0 was `SMB4ModTools-<version>.zip` with three programs.)
 
+## 2.9.0 (2026-12-19): stickers
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **Texture Tool, Stickers:** a **Stickers** group at the top of the piece list. **Add a Sticker...** puts your own
+  PNG on the field: drag it on a map of the field, resize from the corners, turn it, set exact numbers, paint look
+  on or off. At most 16 per park per pack; it must lie on grass and not cover home plate, a base or the pitching
+  rubber. Under **Put a Picture Here...**, **Only this spot** puts a picture on one wall panel in one place
+  (**Prev** / **Next** pick the spot). Stickers show in 3D and are saved in the pack, so you can reopen and edit
+  them. Looks-only (fine online). Seen in game at Motor Yard (field stickers day/evening/night, a wall sticker).
+
 ## 2.8.0 (2026-12-17): player cards, previews
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 

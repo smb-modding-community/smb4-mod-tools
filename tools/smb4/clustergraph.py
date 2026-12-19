@@ -16,6 +16,7 @@ other list leaves them alone; adding a dynamic list needs its own class-id entry
     b2, rep = add_mesh(dae_bytes, 'WallHigh_02', 'Fenway_PoleL')        # new PMesh + instance + GPU data copy
     b2, rep = add_level_instance(plv_bytes, 'WallHigh_02', 'Fenway_PoleL', own_material=True)
 """
+import re
 import struct
 
 from . import clusterinsert as I
@@ -187,13 +188,28 @@ def _id_strings(d, li):
     return out
 
 
-def add_mesh(data, template, new_name):
+LIGHT_FIELDS = (21, 24)      # PMeshInstance packed: m_atlasUVOffsets Vector4 @21, m_enlightenLightmapId i32 @37,
+#                              m_enlightenSystemId i32 @41 = the 24 bytes that tie an instance to its baked lighting
+
+
+def _copy_light(d, mi, src, dst):
+    """Copy the instance-side baked-lighting ids (atlas offsets, lightmap id, Enlighten system id) src -> dst."""
+    o, n = LIGHT_FIELDS
+    sz = I.object_size(d, mi)
+    objs = d.lists[mi].objects
+    objs[dst * sz + o:dst * sz + o + n] = objs[src * sz + o:src * sz + o + n]
+    return struct.unpack_from('<ii', objs, dst * sz + 37)
+
+
+def add_mesh(data, template, new_name, light_from=None):
     """StadiumNN.DAE bytes -> (bytes with a NEW mesh `new_name`, report). The new mesh is a full copy of the
     single-instance mesh `template`: PMesh, its PMeshSegments, PDataBlocks + PVertexStreams, PMeshInstance,
     PWorldMatrix, PMeshInstanceBounds, segment contexts + stream bindings and the two PAssetReferences
     ('#<name>-mesh', '#<name>_PIVOT'); its vertex/index data is appended to the GPU buffers (own copy), so
     stadiumvis.replace_mesh can then give it any geometry. Materials are shared with the template (a mesh points at
-    PMaterials of the park cluster; own paint is a level matter, see add_level_instance)."""
+    PMaterials of the park cluster; own paint is a level matter, see add_level_instance).
+    light_from: another single-instance park mesh whose lightmap / Enlighten ids the new instance takes (a sticker
+    lying on it; pair with the mesh op's light_from)."""
     d = W.decode(data)
     L = {n: _cls(d, n) for n in ('PMesh', 'PMeshSegment', 'PDataBlock', 'PVertexStream', 'PMeshInstance',
                                   'PWorldMatrix', 'PMeshInstanceBounds', 'PMeshInstanceSegmentContext',
@@ -260,13 +276,72 @@ def add_mesh(data, template, new_name):
     ib += bytes(-len(ib) % 4)
     d.header[18], d.header[19] = len(ib), len(vb)
     d.gpu = bytes(ib) + bytes(vb) + rest
+    light = None
+    if light_from is not None:
+        lref = [r for r in refs if r[1] == L['PMesh'] and ids[r[0]][2].endswith('#' + light_from + '-mesh')]
+        lins = [f['object'] for f in d.fixups['pointer'][L['PMeshInstance']] if f['user'] is None and len(lref) == 1
+                and f['source'] == src('PMeshInstance', 'm_mesh') and f['target'] == lref[0][2]]
+        if len(lins) != 1:
+            raise KeyError(f'light_from {light_from!r}: {len(lins)} instances (single instance only)')
+        light = _copy_light(d, L['PMeshInstance'], lins[0], m[(L['PMeshInstance'], inst)])
     rep = dict(template=template, name=new_name, objects=len(m), segments=len(segs), blocks=len(blocks),
                ib_added=len(ib) - ib_size, vb_added=len(vb) - vb_size, new_mesh=m[(L['PMesh'], mesh)],
-               new_instance=m[(L['PMeshInstance'], inst)])
+               new_instance=m[(L['PMeshInstance'], inst)], light=light)
     return W.write(d), rep
 
 
-def add_level_instance(data, template, new_name, own_material=False, albedo=None):
+STUBS = {'_NRM.png': 'metaltech/media/maps/stubs/Identity_NRM.png', '_RGH.png': 'metaltech/media/maps/stubs/Neutral_RGH.png',
+         '_AO.png': 'metaltech/media/maps/stubs/Identity_AO.png'}
+MAP_SLOTS = ('_MTL.png', '_RGH.png', '_NRM.png', '_AO.png', '_EM.png')
+# the PBR_Lightmapped family (not _ME: bigger buffer) shares one 500-byte parameter layout (AlphaThreshold +440,
+# EmissiveBoost +444, MaterialColour +448, texture slots), checked on AL_SM / AT / AC
+MATERIAL_COLOUR = 448          # PBR_Lightmapped parameter buffer: MaterialColour RGBA float32 (tweakable)
+LIGHTMAPPED_FX = re.compile(r'assets/shaders2/PBR_Lightmapped(_A[CLT])?(_DS|_SM)?\.fx(#[0-9A-F]{32})?')
+
+
+def _import(d, path):
+    """Index of the level's PAssetReferenceImport of `path`; a new one (copy of an import with the same extension,
+    renamed) when the level has none. The asset must exist in a loaded archive."""
+    ai = _cls(d, 'PAssetReferenceImport')
+    ids = _id_strings(d, ai)
+    hit = [o for o, (s_, fl_, v) in ids.items() if v == path]
+    if hit:
+        return hit[0]
+    ext = '.fx' if '.fx' in path else path[path.rfind('.'):]
+    tpl = [o for o, (s_, fl_, v) in ids.items() if v.split('#')[0].endswith(ext) and v.startswith('assets/')][0]
+    new = clone(d, [(ai, tpl)])[(ai, tpl)]
+    s_, fl_, _ = ids[tpl]
+    W.set_string(d, ai, new, s_, path, member_flag=fl_)
+    return new
+
+
+def _level_instance(d, ids, name):
+    """The one level PMeshInstance whose m_mesh import ends in '#<name>-mesh' -> (instance, import index)."""
+    mi = _cls(d, 'PMeshInstance')
+    hit = [o for o, (s, fl, v) in ids.items() if v.endswith('#' + name + '-mesh')]
+    if len(hit) != 1:
+        raise KeyError(f'import of {name!r}: {len(hit)} matches')
+    s_mesh = _namespace_member_index(d, 'PMeshInstance', 'm_mesh')
+    insts = [f['object'] for f in d.fixups['pointer'][mi] if f['source'] == s_mesh and f['user'] is not None
+             and I.user_data(d, f['user']) == struct.pack('>H', hit[0])]
+    if len(insts) != 1:
+        raise ValueError(f'{name!r}: {len(insts)} level instances')
+    return insts[0], hit[0]
+
+
+def _texture_slots(d, ids, li):
+    """[(fixup, import name)] of the texture slots (user fixups = big-endian u16 import index) of list li."""
+    out = []
+    for f in d.fixups['pointer'][li]:
+        if f['user'] is not None:
+            ud = I.user_data(d, f['user'])
+            if len(ud) == 2:
+                out.append((f, ids.get(struct.unpack('>H', ud)[0], ('', '', ''))[2]))
+    return out
+
+
+def add_level_instance(data, template, new_name, own_material=False, albedo=None, light_from=None, plain=False,
+                       maps=None, shader=None, tint=None):
     """Level StadiumNNx.plv bytes -> (bytes with a NEW PMeshInstance drawing park mesh `new_name`, report).
     Copies the template instance's PMeshInstance, PWorldMatrix, PMeshInstanceBounds, segment contexts + stream
     bindings; adds a PAssetReferenceImport '...StadiumNN.DAE#<new_name>-mesh' (appended, so every existing import
@@ -274,9 +349,26 @@ def add_level_instance(data, template, new_name, own_material=False, albedo=None
     points at. own_material: the instance also gets its own PMaterialSet, PMaterials and PParameterBuffers (new
     dynamic lists with their header-class entries), so its paint can be changed without touching the template's.
     albedo (implies own_material): texture asset path for every new material's albedo slot (the texture slot whose
-    import ends in '_ALB.png'), e.g. 'metaltech/media/maps/stubs/White_ALB.png' or any 'assets/maps/stadiums/...'
-    texture; an import is added when the level has none for it (the texture must exist in a loaded archive)."""
-    own_material = own_material or albedo is not None
+    import ends in '_ALB.png'; for a material without one, e.g. a transparent decal, the '_ALBA.png' slot),
+    e.g. 'metaltech/media/maps/stubs/White_ALB.png' or any 'assets/maps/stadiums/...'
+    texture; an import is added when the level has none for it (the texture must exist in a loaded archive).
+    light_from: another park mesh placed once in this level: the new instance takes its lightmap / Enlighten ids
+    and (own material) its Enlighten GI maps ('..._GIMap000' / '..._GIMap001' slots), so a sticker lying on it reads
+    the same baked light (pair with the mesh op's light_from). plain (own material): the template's detail maps
+    (slots ending _NRM/_RGH/_AO.png) become the flat stubs, so only the albedo picture shows (no wall-panel seams).
+    maps (own material): {slot suffix in MAP_SLOTS: texture asset}, e.g. {'_RGH.png': a white roughness texture} =
+    matte (after plain). shader (own material): another PBR_Lightmapped effect for the new material (same parameter
+    layout), e.g. 'assets/shaders2/PBR_Lightmapped_AT.fx' = alpha-tested and opaque (writes depth) instead of the
+    decal's alpha blend. tint (own material): (r, g, b) written into the new material's MaterialColour (+448 of the
+    500-byte PBR_Lightmapped buffer; the game's chalk uses 0.9725 grey), a per-level multiplier on the picture, e.g. a
+    sticker that would otherwise brighten in the evening next to darkening grass (ST4)."""
+    own_material = own_material or albedo is not None or plain or bool(maps) or shader is not None or tint is not None
+    if tint is not None and not (len(tint) == 3 and all(0 <= float(c) <= 4 for c in tint)):
+        raise KeyError('tint: three numbers 0..4 (r, g, b)')
+    if maps and not set(maps) <= set(MAP_SLOTS):
+        raise KeyError(f'maps: slots must be among {MAP_SLOTS}')
+    if shader is not None and not LIGHTMAPPED_FX.fullmatch(shader):
+        raise KeyError(f'shader {shader!r}: only the PBR_Lightmapped family (not _ME) shares the layout')
     d = W.decode(data)
     L = {n: _cls(d, n) for n in ('PMeshInstance', 'PWorldMatrix', 'PMeshInstanceBounds', 'PMaterialSet',
                                   'PMaterial', 'PMeshInstanceSegmentContext', 'PMeshInstanceSegmentStreamBinding',
@@ -329,30 +421,78 @@ def add_level_instance(data, template, new_name, own_material=False, albedo=None
             f = one(pm, m[(L['PMaterial'], k)], s_pb)[0]
             nl = insert_list(d, f['list'])                 # the material's own PParameterBuffer, right after it
             f['list'] = nl
-            new_buffers.append(nl)
+            # an insert before an earlier new buffer shifts it (seen in Stadium05B/C: the 2nd buffer lies first)
+            new_buffers = [b + (b >= nl) for b in new_buffers] + [nl]
     albedo_slots = []
     if albedo is not None:
-        ai = _cls(d, 'PAssetReferenceImport')
-        ids2 = _id_strings(d, ai)
-        hit = [o for o, (s_, fl_, v) in ids2.items() if v == albedo]
-        if hit:
-            tex = hit[0]
-        else:                                          # new import: copy of an existing texture import, renamed
-            tpl = [o for o, (s_, fl_, v) in ids2.items() if v.endswith('_ALB.png')][0]
-            tex = clone(d, [(ai, tpl)])[(ai, tpl)]
-            s_, fl_, _ = ids2[tpl]
-            W.set_string(d, ai, tex, s_, albedo, member_flag=fl_)
+        tex = _import(d, albedo)
+        ids2 = _id_strings(d, _cls(d, 'PAssetReferenceImport'))
         for nl in new_buffers:
+            slots = {}                                 # '_ALB.png' / '_ALBA.png' -> texture slots of this buffer
             for f in d.fixups['pointer'][nl]:
                 if f['user'] is None:
                     continue
                 ud = I.user_data(d, f['user'])
-                if len(ud) == 2 and ids2.get(struct.unpack('>H', ud)[0], ('', '', ''))[2].endswith('_ALB.png'):
-                    f['user'] = I.add_user_fixup(d, d.user[f['user']][0], struct.pack('>H', tex))
-                    albedo_slots.append((nl, f['source']))
+                v = ids2.get(struct.unpack('>H', ud)[0], ('', '', ''))[2] if len(ud) == 2 else ''
+                for end in ('_ALB.png', '_ALBA.png'):
+                    if v.endswith(end):
+                        slots.setdefault(end, []).append(f)
+            # the plain albedo when there is one (unchanged for opaque templates), else the alpha albedo (decals)
+            for f in slots.get('_ALB.png') or slots.get('_ALBA.png') or []:
+                f['user'] = I.add_user_fixup(d, d.user[f['user']][0], struct.pack('>H', tex))
+                albedo_slots.append((nl, f['source']))
+    light, swapped = None, []
+    if light_from is not None or plain or maps or shader is not None:
+        extra = {end: _import(d, tex_) for end, tex_ in (maps or {}).items()}
+        fx = _import(d, shader) if shader is not None else None
+        ai = _cls(d, 'PAssetReferenceImport')
+        ids3 = _id_strings(d, ai)
+        by_name = {v: o for o, (s_, fl_, v) in ids3.items()}
+        want = {}                                      # slot import-name suffix -> new import index
+        if plain:
+            for end, stub in STUBS.items():
+                if stub not in by_name:
+                    raise KeyError(f'this level has no import of {stub}')
+                want[end] = by_name[stub]
+        want.update(extra)
+        if light_from is not None:
+            li_, _ = _level_instance(d, ids3, light_from)
+            light = _copy_light(d, mi, li_, ni)
+            lset = one(mi, li_, src('PMeshInstance', 'm_materialSet'))[0]['target']
+            pm = _cls(d, 'PMaterial')
+            lmat = [f['target'] for f in d.fixups['pointer'][_cls(d, 'PMaterialSet')] if f['object'] == lset
+                    and f['user'] is None and f['list'] == pm][0]
+            lpb = one(pm, lmat, _namespace_member_index(d, 'PMaterial', 'm_parameterBuffer'))[0]['list']
+            for f, v in _texture_slots(d, ids3, lpb):
+                for end in ('_GIMap000', '_GIMap001'):
+                    if v.endswith(end):
+                        want[end] = by_name[v]
+        if fx is not None:                             # the effect sits in the buffer (a slot) AND the PMaterial
+            want['.fx'] = fx
+            pm = _cls(d, 'PMaterial')
+            s_ev = _namespace_member_index(d, 'PMaterial', 'm_effectVariant')
+            for k in mats:
+                for f in d.fixups['pointer'][pm]:
+                    if f['object'] == m[(L['PMaterial'], k)] and f['source'] == s_ev and f['user'] is not None:
+                        f['user'] = I.add_user_fixup(d, d.user[f['user']][0], struct.pack('>H', fx))
+        for nl in new_buffers:
+            for f, v in _texture_slots(d, ids3, nl):
+                if fx is not None and '.fx' in v and not LIGHTMAPPED_FX.fullmatch(v):
+                    raise KeyError(f'shader: the template material uses {v}, not the PBR_Lightmapped layout')
+                for end, imp_ in want.items():
+                    if (v.split('#')[0].endswith(end) if end == '.fx' else v.endswith(end)) and ids3[imp_][2] != v:
+                        f['user'] = I.add_user_fixup(d, d.user[f['user']][0], struct.pack('>H', imp_))
+                        swapped.append((v.split('/')[-1], ids3[imp_][2].split('/')[-1]))
+    if tint is not None:
+        ids4 = _id_strings(d, _cls(d, 'PAssetReferenceImport'))
+        for nl in new_buffers:
+            fxs = [v for _, v in _texture_slots(d, ids4, nl) if '.fx' in v]
+            if len(d.lists[nl].objects) != 500 or not all(LIGHTMAPPED_FX.fullmatch(v) for v in fxs):
+                raise KeyError(f'tint: material {fxs} is not the 500-byte PBR_Lightmapped layout')
+            struct.pack_into('<3f', d.lists[nl].objects, MATERIAL_COLOUR, *map(float, tint))
     rep = dict(template=template, name=new_name, objects=len(m), new_instance=ni, new_import=new_imp,
                user_fixup=uid, own_material=own_material, new_parameter_buffers=new_buffers,
-               albedo_slots=albedo_slots)
+               albedo_slots=albedo_slots, light=light, swapped=swapped)
     return W.write(d), rep
 
 

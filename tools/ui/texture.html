@@ -267,6 +267,17 @@
   .packrow.sel { background: rgba(41, 182, 246, .2); box-shadow: inset 3px 0 0 var(--cyan); }
   .packrow img, .packrow .noimg { width: 44px; height: 44px; border-radius: 6px; background: #13234a; object-fit: cover; flex: none; border: 1px solid var(--line); }
   .packrow .noimg { display: grid; place-items: center; color: var(--dim); font-size: 11px; }
+  /* Stickers: field map (Flat view of a field sticker) + the sticker's controls */
+  #status.warn { border-color: rgba(224, 165, 38, .8); background: linear-gradient(90deg, #6b4a0c, #8a5f12); }
+  #fieldCanvas { width: 100%; height: 100%; display: block; touch-action: none; background: #09132b; }
+  .add-sticker { margin: 0 0 6px; height: 30px; font-size: 12.5px; }
+  .stk-head { display: flex; gap: 10px; align-items: center; }
+  .stk-head .piece-thumb { width: 56px; height: 56px; }
+  .num-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; }
+  .num-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: var(--muted); }
+  .num-grid input, .turn-row input[type=number] { width: 100%; }
+  .turn-row { display: grid; grid-template-columns: 1fr 64px; gap: 8px; align-items: center; }
+  .small-note { font-size: 11.5px; line-height: 1.4; }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -317,7 +328,7 @@
 
 <div id="status">
   <span id="statusIcon"></span>
-  <span>LOOKS-ONLY MOD:</span>
+  <span id="statusLabel">LOOKS-ONLY MOD:</span>
   <span class="sub" id="statusText">Texture packs only change looks — fine for online play.</span>
   <span class="right-note" id="changedSummary"></span>
 </div>
@@ -413,6 +424,10 @@
       <div class="stage3d hidden" id="stage3d">
         <div class="msg3d hidden" id="msg3d"></div>
       </div>
+      <div class="stage3d hidden" id="stageField">
+        <canvas id="fieldCanvas" aria-label="The field from above, centre field up: drag the sticker to move it, drag a corner to size it"></canvas>
+        <div class="msg3d hidden" id="msgField"></div>
+      </div>
       <div class="stage3d stage-prev hidden" id="stagePrev">
         <img id="prevImg" alt="Preview">
         <div class="prev-note" id="prevNote"></div>
@@ -421,7 +436,7 @@
 
     <div class="canvas-hint hidden" id="canvasHint">
       <span id="canvasHintText"></span>
-      <span class="muted">Ctrl + scroll to zoom</span>
+      <span class="muted" id="zoomTip">Ctrl + scroll to zoom</span>
     </div>
     <div class="canvas-hint hidden" id="hint3d">
       <span id="places3d"></span>
@@ -455,6 +470,10 @@
         <div class="divider"></div>
       </div>
       <button class="btn primary block" id="putPicBtn">Put a Picture Here...</button>
+      <div class="hidden" id="onlySpotBlock" style="display:flex; flex-direction:column; gap:4px;">
+        <label class="check"><input type="checkbox" id="onlySpot"> Only this spot</label>
+        <div class="muted small-note" id="onlySpotNote">Your picture goes on one panel in one place only: click the panel, then pick the spot with Prev / Next in the 3D view.</div>
+      </div>
 
       <div style="display:flex; flex-direction:column; gap:5px;" id="fitBlock">
         <div class="label">How Picture Fits</div>
@@ -485,6 +504,38 @@
         Saves a separate pack with a labelled grid on this piece. Turn it on, look in the game which squares show, then turn it off.
       </div>
       </div>
+    </div>
+
+    <!-- Sticker Actions (a sticker picked in the Stickers group) -->
+    <div class="aside-body hidden" id="stickerActions">
+      <div class="stk-head">
+        <div class="piece-thumb"><img id="stkThumb" alt=""></div>
+        <div style="min-width:0;">
+          <div style="font-weight:700; font-size:14px;" id="stkName"></div>
+          <div class="muted small-note" id="stkWhere"></div>
+        </div>
+      </div>
+      <div id="stkFieldBlock" style="display:flex; flex-direction:column; gap:8px;">
+        <div class="label">Place and Size</div>
+        <div class="num-grid">
+          <label>Across (m)<input type="number" id="stkAcross" step="0.5" title="Metres right (+) or left (-) of the line from home plate to centre field"></label>
+          <label>Deep (m)<input type="number" id="stkDeep" step="0.5" title="Metres from home plate towards centre field"></label>
+          <label>Width (m)<input type="number" id="stkW" step="0.5" min="0.5" max="60"></label>
+          <label>Height (m)<input type="number" id="stkH" step="0.5" min="0.5" max="60"></label>
+        </div>
+        <div class="label">Turn</div>
+        <div class="turn-row">
+          <input type="range" id="stkTurnSlider" min="-180" max="180" step="1" aria-label="Turn">
+          <input type="number" id="stkTurn" step="1" aria-label="Turn in degrees">
+        </div>
+        <label class="check"><input type="checkbox" id="stkStretch"> Stretch (width and height change on their own)</label>
+        <label class="check"><input type="checkbox" id="stkPaint"> Paint look</label>
+        <div class="muted small-note">Paint look: soft, slightly ragged edges, as if painted on the grass.</div>
+      </div>
+      <div class="muted small-note" id="stkWallBlock">Use ◀ Prev / Next ▶ under the 3D view to move it to another spot with the same panel.</div>
+      <div class="divider"></div>
+      <button class="btn block" id="stkUndoBtn">Undo Last</button>
+      <button class="btn block danger" id="stkRemoveBtn">Remove Sticker</button>
     </div>
 
     <!-- Equipment Actions & Legend -->

@@ -25,7 +25,13 @@ Ops (paths are relative to D3D12/assets, forward slashes):
   {"op": "mesh_add", "archive": "Stadium05", "asset": "assets/.../Stadium05.DAE", "template": "WallHigh_02",
    "mesh": "Fenway_PoleL"}   # a NEW park mesh (copy of the template's mesh, instance and GPU data; give it its own
       # geometry with a mesh op on the new name); in a level .plv the same op adds the level's instance of it
-      # (optional "albedo": a texture asset path for its own material); in StadiumNN_Physics.DAE a new collision
+      # (optional "albedo": a texture asset path for its own material; "plain": true = its NRM/RGH/AO detail maps
+      # become flat stubs; "light_from": "FieldGrass" = the instance (park .DAE and level) takes that mesh's
+      # lightmap / Enlighten ids and GI maps, with the mesh op's "light_from" sampling its baked UVs: a sticker
+      # lit like the surface under it; "maps": {"_RGH.png": "<texture>"} = its own detail map, e.g. a white
+      # roughness map = matte; "shader": "assets/shaders2/PBR_Lightmapped_AT.fx" = another PBR_Lightmapped effect,
+      # e.g. alpha-tested + opaque so blended grass draws over it; "tint": [r, g, b] = its MaterialColour, a
+      # per-level multiplier on the picture); in StadiumNN_Physics.DAE a new collision
       # shape (copy of the template shape; reshape it with physics_shape). Runs before every other op of the
       # archive (smb4/clustergraph.py).
   {"op": "camera", "stadium": "Stadium05", "camera": "Camera_Static08", "offset": [0, -20, 0]}
@@ -255,7 +261,8 @@ OPS = {"texture": ("archive", "asset"), "loose": ("path",), "wwise": ("bank", "m
        "physics_shape": ("stadium", "shape"), "mesh_cut": ("archive", "asset", "mesh", "region"),
        "crowd": ("stadium",), "mesh_add": ("archive", "asset", "template", "mesh"),
        "camera": ("stadium", "camera"), "mesh_place": ("archive", "asset", "mesh"),
-       "gui_colour": ("archive", "asset", "node", "colour")}
+       "gui_colour": ("archive", "asset", "node", "colour"), "texture_add": ("archive", "asset", "template", "png"),
+       "sticker_wall": ("stadium", "mesh", "texture", "panel", "place", "picture")}
 # Ops that only change how the game looks or sounds (no gameplay data): mods made of these only are fine online.
 LOOKS_ONLY = frozenset({"texture", "loose", "logo", "logo_slot", "logo_component", "strings", "wwise", "stream",
                         "gui_colour"})
@@ -280,14 +287,35 @@ class Cancelled(ModError):
 TEXTURE_PACK_OPS = frozenset({"texture", "loose", "gui_colour"})   # what the Texture Tool writes (pictures, tints)
 
 
+STICKER_RX = re.compile(r"[A-Za-z0-9_]+_Sticker\d+")       # Texture Tool sticker meshes: <packid>_Sticker<n>
+
+
+def _sticker_op(op, own):
+    """A sticker op of a mod whose own sticker meshes are `own`: new pictures (texture_add), wall stickers, and
+    mesh_add / mesh / mesh_bounds / mesh_hide of the mod's own sticker meshes on a park visual .DAE or level .plv."""
+    if op.get("op") in ("texture_add", "sticker_wall"):
+        return True
+    return (op.get("op") in ("mesh_add", "mesh", "mesh_bounds", "mesh_hide") and op.get("mesh") in own
+            and "_Physics" not in str(op.get("asset", "")))
+
+
+def _own_stickers(mod):
+    return {op["mesh"] for op in mod["ops"] if op.get("op") == "mesh_add" and isinstance(op.get("mesh"), str)
+            and STICKER_RX.fullmatch(op["mesh"]) and "_Physics" not in str(op.get("asset", ""))}
+
+
 def is_texture_pack(mod):
-    """True when the loaded mod only swaps or edits pictures (texture / loose ops), like Texture Tool packs."""
-    return bool(mod["ops"]) and all(op.get("op") in TEXTURE_PACK_OPS for op in mod["ops"])
+    """True when the loaded mod only swaps or edits pictures (texture / loose / gui_colour ops) and adds stickers,
+    like Texture Tool packs."""
+    own = _own_stickers(mod)
+    return bool(mod["ops"]) and all(op.get("op") in TEXTURE_PACK_OPS or _sticker_op(op, own) for op in mod["ops"])
 
 
 def looks_only(mod):
-    """True when every op of the loaded mod is in LOOKS_ONLY."""
-    return all(op.get("op") in LOOKS_ONLY for op in mod["ops"])
+    """True when every op of the loaded mod is in LOOKS_ONLY or makes the mod's own stickers (the user's narrow rule,
+    2026-12-18: hiding or reshaping the park's own pieces stays not looks-only)."""
+    own = _own_stickers(mod)
+    return all(op.get("op") in LOOKS_ONLY or _sticker_op(op, own) for op in mod["ops"])
 
 
 # What the mod manager window shows (2.0): a category per mod and the filter chip it falls under. mod.json may set
@@ -465,6 +493,52 @@ def load_mod(folder):
             if "albedo" in op and not (a.endswith(".plv") and isinstance(op["albedo"], str) and
                                        op["albedo"].lower().endswith(".png")):
                 raise ModError(f"op {i} (mesh_add): 'albedo' (level .plv only) must be a texture asset path (.png)")
+            if not isinstance(op.get("plain", False), bool) or (op.get("plain") and not a.endswith(".plv")):
+                raise ModError(f"op {i} (mesh_add): 'plain' (level .plv only) must be true or false")
+            mp = op.get("maps", {})
+            if "maps" in op and not (a.endswith(".plv") and isinstance(mp, dict) and mp and all(
+                    k in ("_MTL.png", "_RGH.png", "_NRM.png", "_AO.png", "_EM.png") and isinstance(v, str)
+                    and v.lower().endswith(".png") for k, v in mp.items())):
+                raise ModError(f"op {i} (mesh_add): 'maps' (level .plv only) must map slots _MTL/_RGH/_NRM/_AO/_EM.png "
+                               f"to texture asset paths (.png)")
+            if "shader" in op and not (a.endswith(".plv") and isinstance(op["shader"], str) and re.fullmatch(
+                    r"assets/shaders2/PBR_Lightmapped(_A[CLT])?(_DS|_SM)?\.fx", op["shader"])):
+                raise ModError(f"op {i} (mesh_add): 'shader' (level .plv only) must be a PBR_Lightmapped effect, e.g. "
+                               f"assets/shaders2/PBR_Lightmapped_AT.fx")
+            tn = op.get("tint")
+            if "tint" in op and not (a.endswith(".plv") and isinstance(tn, list) and len(tn) == 3 and all(
+                    isinstance(c, (int, float)) and not isinstance(c, bool) and 0 <= c <= 4 for c in tn)):
+                raise ModError(f"op {i} (mesh_add): 'tint' (level .plv only) must be [r, g, b], numbers 0..4")
+            if "light_from" in op and (a.endswith(("_Physics.DAE", "_Physics_Duplicate.DAE")) or not (
+                    isinstance(op["light_from"], str) and re.fullmatch(r"[A-Za-z0-9_]+", op["light_from"]))):
+                raise ModError(f"op {i} (mesh_add): 'light_from' (park .DAE / level .plv) must be a mesh name")
+        if op["op"] == "texture_add":
+            a = op["asset"]
+            if not (isinstance(a, str) and a.startswith("assets/") and a.endswith(".png") and "#" not in a
+                    and all(ch.isalnum() or ch in "/_-." for ch in a)):
+                raise ModError(f"op {i} (texture_add): 'asset' must be a new texture path 'assets/....png' "
+                               f"(letters, digits, / _ - .)")
+            if not (isinstance(op["template"], str) and op["template"].endswith(".png")):
+                raise ModError(f"op {i} (texture_add): 'template' must be a texture of the archive (its .png path)")
+        if op["op"] == "sticker_wall":
+            import re
+            from . import stickers
+            if not re.fullmatch(r"Stadium\d\d", str(op["stadium"])):
+                raise ModError(f"op {i} (sticker_wall): 'stadium' must be Stadium00 .. Stadium23")
+            if not (isinstance(op["mesh"], str) and STICKER_RX.fullmatch(op["mesh"])):
+                raise ModError(f"op {i} (sticker_wall): 'mesh' must be a new sticker's name, <pack>_Sticker<n>")
+            for k in ("place", "spot"):
+                v = op.get(k, 0)
+                if not (isinstance(v, int) and not isinstance(v, bool) and v >= 0):
+                    raise ModError(f"op {i} (sticker_wall): '{k}' must be a number from 0")
+            if not (isinstance(op["texture"], str) and isinstance(op["panel"], str)):
+                raise ModError(f"op {i} (sticker_wall): 'texture' (the wall picture) and 'panel' must be text")
+            try:
+                stickers.panel_box(op["texture"], op["panel"])
+            except stickers.StickerError as e:
+                raise ModError(f"op {i} (sticker_wall): {e}") from None
+            if not os.path.isfile(os.path.join(folder, safe_rel(op["picture"]))):
+                raise ModError(f"op {i}: file not in mod: {op['picture']}")
         if op["op"] == "mesh_place":
             import re
             num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool)
@@ -545,6 +619,9 @@ def load_mod(folder):
                 raise ModError(f"op {i} ({op['op']}): 'bake' must be \"chart\" or \"vertex\"")
             if op.get("gi_uv", "sample") not in ("sample", "flat") or (op["op"] != "mesh" and "gi_uv" in op):
                 raise ModError(f"op {i} ({op['op']}): 'gi_uv' (mesh op only) must be \"sample\" or \"flat\"")
+            if "light_from" in op and (op["op"] != "mesh" or not (isinstance(op["light_from"], str) and
+                                                                    op["light_from"].strip())):
+                raise ModError(f"op {i} ({op['op']}): 'light_from' (mesh op only) must be a mesh name")
             if "lightmap_uv" in op and (op["op"] != "mesh" or not str(op["lightmap_uv"]).lower().endswith(".obj")):
                 raise ModError(f"op {i} ({op['op']}): 'lightmap_uv' (mesh op only) must be an OBJ of the same mesh "
                                f"whose vt are its lightmap UVs")
@@ -678,6 +755,10 @@ def op_key(op):
         return ("archive", op["stadium"], "crowd:" + json.dumps(op, sort_keys=True))
     if op["op"] == "mesh_add":
         return ("archive", op["archive"], op["asset"] + "#add:" + op["mesh"])
+    if op["op"] == "texture_add":  # one new texture per path: a later mod's picture wins
+        return ("archive", op["archive"], "texture_add:" + op["asset"])
+    if op["op"] == "sticker_wall":  # becomes ordinary ops at compose time (Manager._stickers)
+        return ("archive", op["stadium"], "sticker_wall:" + op["mesh"])
     if op["op"] == "mesh_place":  # one placement per mesh: a later mod's placement of the same mesh wins
         return ("archive", op["archive"], op["asset"] + "#place:" + op["mesh"])
     if op["op"] == "gui_colour":  # one colour per mesh path: a later mod's colour wins
@@ -1058,6 +1139,60 @@ class Manager:
 
     def compose(self, targets):
         """-> (files {rel: bytes}, added {rel: bytes}). Nothing is written to the game here."""
+        import tempfile
+        with tempfile.TemporaryDirectory(prefix="smb4mm_stickers_") as work:
+            return self._compose(self._stickers(targets, work))
+
+    def _stickers(self, targets, work):
+        """Stickers (Texture Tool packs): sticker_wall ops become ordinary ops built from the player's original park
+        (smb4/stickers.py wall_ops; their quad OBJs go to `work`), and a sticker whose template, light source or wall
+        another op changes (hides, cuts, reshapes, moves) is left out with a message: stickers are made for the parks
+        as the game ships them. The rest of every mod still applies."""
+        from . import stickers
+        out = {}
+        for k, (mid, op, d) in targets.items():
+            if op["op"] != "sticker_wall":
+                out[k] = (mid, op, d)
+                continue
+            self._cancel_point()
+            idx = lambda a: (self.original_path(a + ".mt.index")
+                             if os.path.exists(self.game(a + ".mt.index")) else None)
+            try:
+                ops = stickers.wall_ops(op, d, self.assets, os.path.join(work, mid), index=idx)
+            except (stickers.StickerError, KeyError, ValueError) as e:
+                self.say(f"{mid}: sticker {op['mesh']} left out: {e}")
+                continue
+            for o in ops:
+                out[op_key(o)] = (mid, o, d)
+        need = {}                     # (mid, sticker mesh) -> {(archive, asset, piece)}: what the sticker copies/reads
+        for k, (mid, op, d) in out.items():
+            if op["op"] == "mesh_add" and STICKER_RX.fullmatch(op["mesh"]) and op["asset"].endswith(".DAE"):
+                need.setdefault((mid, op["mesh"]), set()).update(
+                    (op["archive"], op["asset"], p) for p in (op["template"], op.get("light_from")) if p)
+        changes = {}                  # (archive, asset, mesh) -> mod changing that park piece
+        for k, (mid, op, d) in out.items():
+            if op["op"] in ("mesh", "mesh_hide", "mesh_cut", "mesh_place", "lightmap") and \
+                    (mid, op["mesh"]) not in need:
+                changes.setdefault((op["archive"], op["asset"], op["mesh"]), mid)
+            elif op["op"] == "cluster":
+                changes.setdefault((op["archive"], op["asset"], None), mid)
+        drop = {}
+        for (mid, mesh), pieces in need.items():
+            for a, asset, piece in sorted(pieces):
+                who = changes.get((a, asset, piece)) or changes.get((a, asset, None))
+                if who:
+                    self.say(f"{mid}: sticker {mesh} at {stadium_of(a)} left out: {piece} is changed by {who} "
+                             f"(stickers need that park piece as the game ships it)")
+                    drop[(mid, mesh)] = True
+                    break
+        if not drop:
+            return out
+        gone = {(mid, op["albedo"]) for k, (mid, op, d) in out.items() if op["op"] == "mesh_add"
+                and (mid, op["mesh"]) in drop and op.get("albedo")}
+        return {k: v for k, v in out.items() if (v[0], v[1].get("mesh")) not in drop
+                and not (v[1]["op"] == "texture_add" and (v[0], v[1]["asset"]) in gone)}
+
+    def _compose(self, targets):
         files, added = {}, {}
         groups = {}
         for k, (mid, op, d) in targets.items():
@@ -1326,14 +1461,38 @@ class Manager:
             if op["asset"].endswith(("_Physics.DAE", "_Physics_Duplicate.DAE")):   # list both: smb4 edits both
                 new, rep = CG.add_physics_shape(cur, op["template"], op["mesh"])
             elif op["asset"].endswith(".plv"):
-                new, rep = CG.add_level_instance(cur, op["template"], op["mesh"], albedo=op.get("albedo"))
+                new, rep = CG.add_level_instance(cur, op["template"], op["mesh"], albedo=op.get("albedo"),
+                                                 light_from=op.get("light_from"), plain=op.get("plain", False),
+                                                 maps=op.get("maps"), shader=op.get("shader"),
+                                                 tint=op.get("tint"))
             else:
-                new, rep = CG.add_mesh(cur, op["template"], op["mesh"])
+                new, rep = CG.add_mesh(cur, op["template"], op["mesh"], light_from=op.get("light_from"))
         except (KeyError, ValueError, NotImplementedError) as e:
             raise ModError(f"{mid}: mesh_add {op['mesh']}: {e}") from None
         self.say(f"{mid}: {op['archive']} added {op['mesh']} (copy of {op['template']}, {rep['objects']} objects), "
-                 f"cluster {len(cur):,} -> {len(new):,} bytes")
+                 f"cluster {len(cur):,} -> {len(new):,} bytes"
+                 + (f"; lighting of {op['light_from']} (lightmap {rep['light'][0]}, Enlighten {rep['light'][1]})"
+                    if rep.get("light") else "") + (f"; slots {rep['swapped']}" if rep.get("swapped") else ""))
         return {o: (n, new)}
+
+    def _texture_add(self, op, mid, d, archive, blob, where):
+        """texture_add: a NEW texture cluster (appended to the archive): a copy of the template texture renamed to
+        op['asset'], with the mod's PNG (the template's size) encoded in its format and mip count."""
+        from . import logoagx
+        if op["asset"] in where:
+            raise ModError(f"{mid}: texture_add: {op['asset']} already exists in {archive}")
+        hit = where.get(op["template"], [])
+        if len(hit) != 1:
+            raise ModError(f"{mid}: texture_add template {op['template']} found {len(hit)} times in {archive}")
+        o, n = hit[0]
+        tpl = bytes(blob[o:o + n])
+        px = self._pixels(phyretex.parse(tpl), os.path.join(d, op["png"]), mid)
+        try:
+            new = logoagx.texture_cluster(tpl, op["asset"], px)
+        except ValueError as e:
+            raise ModError(f"{mid}: texture_add {op['asset']}: {e}") from None
+        self.say(f"{mid}: {archive} new texture {op['asset']} ({len(new):,} bytes, like {op['template']})")
+        return new
 
     def _camera_edit(self, op, mid, archive, blob, where, edits):
         """camera: move one cinematic camera of StadiumNNExtras.agx (smb4/parkcams.py; same size)."""
@@ -1424,7 +1583,7 @@ class Manager:
                                            grow_bounds=op.get("grow_bounds", False), max_edge=op.get("max_edge"),
                                            bake=op.get("bake", "chart"), segment=op.get("segment"),
                                            bake_from=bytes(blob[o:o + n]) if o in edits else None,
-                                           gi_uv=op.get("gi_uv", "sample"))
+                                           gi_uv=op.get("gi_uv", "sample"), light_from=op.get("light_from"))
         except (KeyError, ValueError, OSError) as e:
             raise ModError(f"{mid}: {op['op']} {op['mesh']}: {e}") from None
         if op["op"] == "mesh_bounds":
@@ -1526,7 +1685,7 @@ class Manager:
         for o, ln, nm in mtarchive.clusters(bytes(blob)):
             where.setdefault(nm, []).append((o, ln))
         edits, logo_ops, logo_dirs, comp_ops, mesh_ops, phys_ops, crowd_ops = {}, [], [], [], [], [], []
-        add_ops, cam_ops, col_ops = [], [], []
+        add_ops, cam_ops, col_ops, tex_adds = [], [], [], []
         for k, mid, op, d in items:
             self._cancel_point()
             if op["op"] == "logo":
@@ -1552,6 +1711,9 @@ class Manager:
                 continue
             if op["op"] == "gui_colour":
                 col_ops.append((mid, op, d))
+                continue
+            if op["op"] == "texture_add":
+                tex_adds.append((mid, op, d))
                 continue
             if op["op"] in ("mesh", "mesh_bounds", "lightmap", "mesh_hide", "mesh_cut", "mesh_place"):
                 mesh_ops.append((mid, op, d))
@@ -1598,6 +1760,8 @@ class Manager:
             except (KeyError, ValueError) as ex:
                 raise ModError(f"{archive}: logo op: {ex}") from None
             edits.update(e)
+        for mid, op, d in tex_adds:
+            append.append(self._texture_add(op, mid, d, archive, blob, where))
         try:
             r = mtedit.rebuild(archive, names, raws, edits, append)   # verifies the whole new chunk list
         except ValueError as ex:

@@ -2,9 +2,12 @@
 // Shows every place a picture is used (coloured, plain light) inside a faint grey park outline. Surroundings and
 // pieces are separate groups so later switches (no park / dimmed real park, game light) can swap one alone.
 // API: View3D.mount(el), setOutline(pos, tri), setPiece(places, url), setImage(url), clearPiece(), next(), prev(),
-// reset(), onPlace(fn(i, n)). pos/uv/tri are Float32Array / Uint32Array (Y-up metres, home plate at 0).
+// reset(), onPlace(fn(i, n)), setStickers([{quad, png}]), focus(quad, fromAbove). pos/uv/tri are Float32Array /
+// Uint32Array (Y-up metres, home plate at 0); a quad is 4 corners [x, y, z], the picture's bottom-left first.
 (function () {
   let renderer, scene, camera, box, outline, pieces, material, places = [], cur = -1, url = null, placeCb = null;
+  let stickers, marker, stickerList = [];
+  const stickerTex = new Map();                    // picture data URL -> texture (kept while the URL is in use)
   const target = new THREE.Vector3();
   const orbit = { theta: 0, phi: 1.1, dist: 120 };
   let frameReq = 0;
@@ -69,15 +72,45 @@
   }
 
   function clearGroup(grp) {
-    for (const m of grp.children.slice()) { m.geometry.dispose(); grp.remove(m); }
+    for (const m of grp.children.slice()) {
+      m.geometry.dispose();
+      if (m.material !== material && m.material.dispose) m.material.dispose();
+      grp.remove(m);
+    }
+  }
+
+  function quadGeometry(q) {
+    return geometry(new Float32Array(q.flat()), new Uint32Array([0, 1, 2, 0, 2, 3]),
+      new Float32Array([0, 1, 1, 1, 1, 0, 0, 0]));         // bottom-left, bottom-right, top-right, top-left; v down
+  }
+
+  function loadTexture(src, done) {
+    new THREE.TextureLoader().load(src, (tex) => {
+      tex.flipY = false;                               // UVs already point into the upright picture
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      done(tex);
+    });
+  }
+
+  function drawStickers() {
+    clearGroup(stickers);
+    for (const s of stickerList) {
+      if (!s.quad) continue;
+      const mat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, transparent: true, alphaTest: 0.05,
+        depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+        map: stickerTex.get(s.png) || null, color: stickerTex.get(s.png) ? 0xffffff : 0x29b6f6 });
+      stickers.add(new THREE.Mesh(quadGeometry(s.quad), mat));
+    }
+    render();
   }
 
   // Look at a sphere from the field side: the camera stands between home plate (origin) and the place.
-  function frame(sphere) {
+  function frame(sphere, phi) {
     target.copy(sphere.center);
     const out = new THREE.Vector2(sphere.center.x, sphere.center.z);
     orbit.theta = out.length() > 1 ? Math.atan2(-out.x, -out.y) : 0.6;
-    orbit.phi = 1.15;
+    orbit.phi = phi || 1.15;
     orbit.dist = Math.max(sphere.radius * 1.7, 16);       // small boards: keep some park around them
     render();
   }
@@ -100,11 +133,14 @@
       camera = new THREE.PerspectiveCamera(45, 1, 0.3, 6000);
       outline = new THREE.Group();                     // surroundings: the grey park
       pieces = new THREE.Group();                      // the picked picture's places
-      scene.add(outline, pieces);
+      stickers = new THREE.Group();                    // the pack's stickers (setStickers)
+      marker = new THREE.Group();                      // gold frame round the spot in focus
+      scene.add(outline, pieces, stickers, marker);
       material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, alphaTest: 0.5, color: 0xffffff });
       wireControls(renderer.domElement);
       new ResizeObserver(resize).observe(el);
       resize();
+      V.setStickers(stickerList);                      // stickers handed over before the view was made
     },
     setOutline(pos, tri) {
       clearGroup(outline);
@@ -123,6 +159,7 @@
         return m;
       });
       cur = -1;
+      if (!imageUrl && material.map) { material.map.dispose(); material.map = null; material.needsUpdate = true; url = null; }
       V.setImage(imageUrl);
       V.reset();
     },
@@ -148,6 +185,37 @@
         if (old) old.dispose();
         render();
       });
+    },
+    // The pack's stickers as flat pictures; a sticker without a quad (its spot can't be read) is left out.
+    setStickers(list) {
+      stickerList = list || [];
+      const want = new Set(stickerList.map((s) => s.png));
+      for (const [src, tex] of stickerTex) if (!want.has(src)) { tex.dispose(); stickerTex.delete(src); }
+      if (!renderer) return;
+      for (const src of want) {
+        if (!src || stickerTex.has(src)) continue;
+        stickerTex.set(src, null);
+        loadTexture(src, (tex) => {
+          if (!stickerTex.has(src)) { tex.dispose(); return; }
+          stickerTex.set(src, tex);
+          drawStickers();
+        });
+      }
+      drawStickers();
+    },
+    // A gold frame round one quad (a sticker or a wall spot) and the camera on it; null takes the frame away.
+    focus(quad, fromAbove) {
+      clearGroup(marker);
+      if (!quad) { render(); return; }
+      const pts = quad.concat([quad[0]]).map((p) => new THREE.Vector3(p[0], p[1], p[2]));
+      const g = new THREE.BufferGeometry().setFromPoints(pts);
+      g.computeBoundingSphere();
+      const line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xf5c542, depthTest: false }));
+      line.renderOrder = 2;
+      marker.add(line);
+      const around = g.boundingSphere.clone();
+      around.radius *= 2.5;                            // keep some park round it
+      frame(around, fromAbove ? 0.55 : 1.25);
     },
     next() { V.go(cur + 1); },
     prev() { V.go(cur - 1); },

@@ -697,6 +697,7 @@ def build_streams(V, seg, P, N, T, UV, tile=4.0, bake="chart", ao=None, LM=None,
     block], report dict, P, T) - with bake='chart' vertices on chart borders are duplicated, so P/T can grow.
     source: (Visual, segment) the baked sets are sampled from (default: V, seg itself), e.g. the game's original
     segment when an earlier edit already hid or replaced this one (same streams, same lightmap).
+    Or a prepared ({(semantic, set): array}, indices) in seg's local space (light_source: another mesh's surface).
     gi_uv: 'sample' (default) = the other baked sets (Enlighten GI, ST 5 in Stadium05) are sampled like above;
     'flat' = every vertex gets ONE constant UV in those sets: the centroid of one source triangle, the highest of its
     big up-facing ones (normal . up > 0.7, area >= 1/4 of the largest such; `up` = local up, default +z), else its
@@ -704,10 +705,13 @@ def build_streams(V, seg, P, N, T, UV, tile=4.0, bake="chart", ao=None, LM=None,
     faces would span many GI texels of a template (sawtooth colour streaks) then reads one even GI value."""
     if gi_uv not in ("sample", "flat"):
         raise ValueError(f"gi_uv must be 'sample' or 'flat', not {gi_uv!r}")
-    SV, sseg = source if source is not None else (V, seg)
-    if [(b["semantic"], b["set"], b["type"]) for b in sseg["blocks"]] != [(b["semantic"], b["set"], b["type"]) for b in seg["blocks"]]:
-        raise ValueError(f"segment {seg['k']}: bake source has other vertex streams")
-    orig, oidx = SV.read(sseg)
+    if source is not None and isinstance(source[0], dict):     # prepared ({(semantic, set): array}, indices)
+        orig, oidx = source
+    else:
+        SV, sseg = source if source is not None else (V, seg)
+        if [(b["semantic"], b["set"], b["type"]) for b in sseg["blocks"]] != [(b["semantic"], b["set"], b["type"]) for b in seg["blocks"]]:
+            raise ValueError(f"segment {seg['k']}: bake source has other vertex streams")
+        orig, oidx = SV.read(sseg)
     OP, OT = orig[("Vertex", 0)], oidx.reshape(-1, 3)
     uvset = material_uv_set(seg)
     if UV is None:
@@ -862,7 +866,7 @@ def grow_level_bounds(data, name, geo):
 
 
 def replace_mesh(data, name, geo, same_size=False, allow_outside_bounds=False, grow_bounds=False, tile=4.0,
-                 max_edge=None, bake="chart", segment=None, bake_from=None, gi_uv="sample"):
+                 max_edge=None, bake="chart", segment=None, bake_from=None, gi_uv="sample", light_from=None):
     """New cluster bytes with mesh `name`'s geometry replaced by `geo` (Geometry in world space).
     same_size: keep every count (pad with degenerate vertices/triangles; the new mesh must fit); the cluster keeps
     its exact size. Otherwise the vertex/index blocks grow or shrink and every later GPU offset shifts.
@@ -876,6 +880,9 @@ def replace_mesh(data, name, geo, same_size=False, allow_outside_bounds=False, g
     bake_from: cluster bytes to borrow the baked lighting from (the game's original cluster when `data` already
     holds earlier edits: a hidden segment is one 1 mm triangle, nothing to sample).
     gi_uv: 'flat' = one constant UV in the non-lightmap baked sets (Enlighten GI) for the whole mesh (build_streams).
+    light_from: name of ANOTHER park mesh whose surface the baked sets (lightmap ST 2, Enlighten ST 5) are sampled
+    from at the same world positions, instead of the template's (light_source). Pair it with mesh_add's light_from
+    (same lightmap / Enlighten ids on the instances), e.g. a sticker on the grass: light_from='FieldGrass'.
     Returns (bytes, report)."""
     V = Visual(data)
     mesh = V.find_mesh(name)
@@ -923,10 +930,15 @@ def replace_mesh(data, name, geo, same_size=False, allow_outside_bounds=False, g
             SV = B                                                         # original: it keeps its own (copied) data
             smesh = SV.find_mesh(name)
             sseg, sinst = SV.segments(smesh)[segment or 0], SV.instances_of(smesh)[0]
+    src, up = (SV, sseg), SV.matrix(sinst)[0].T @ np.array([0.0, 0.0, 1.0])
+    if light_from is not None:
+        LV = SV if light_from in SV.mesh_names() or light_from + "-mesh" in SV.mesh_names() else V
+        sinst, src = light_source(LV, light_from, SV.read(sseg)[0], seg, R, t)
+        SV, up = LV, Ri @ np.array([0.0, 0.0, 1.0])
     ao = SV.baked_ao(sinst) if bake == "chart" else None
-    sR, _ = SV.matrix(sinst)
-    blocks, rep, P, T = build_streams(V, seg, P, N, T, UV, tile, bake, ao, LM, source=(SV, sseg), gi_uv=gi_uv,
-                                      up=sR.T @ np.array([0.0, 0.0, 1.0]))
+    blocks, rep, P, T = build_streams(V, seg, P, N, T, UV, tile, bake, ao, LM, source=src, gi_uv=gi_uv, up=up)
+    if light_from is not None:
+        rep["light_from"] = dict(mesh=light_from, instance=sinst, lightmap_id=SV.lightmap_id(sinst))
     if len(P) > 65535:
         raise ValueError(f"{len(P)} vertices after tessellation (max_edge {max_edge:g} m) / chart splits: u16 "
                          f"indices allow 65,535; raise max_edge or simplify the shape")
@@ -952,6 +964,38 @@ def replace_mesh(data, name, geo, same_size=False, allow_outside_bounds=False, g
                used=(len(P), len(T) * 3), local_bounds=(lo.round(3).tolist(), hi.round(3).tolist()), inside=inside,
                size=(len(V.b), len(out)))
     return out, rep
+
+
+def light_source(LV, name, tmpl, seg, R, t):
+    """The baked-lighting source for a mesh drawn ON another mesh's surface: every segment of park mesh `name` (in
+    Visual LV, single instance) brought into the edited mesh's local space (world = R @ local + t), as a prepared
+    build_streams source. Only u, v of each baked ST set are borrowed; their other components (e.g. HomeBaseDecal's
+    constant ST 2 z) stay the template's (tmpl = the template segment's streams), as the template's shader expects.
+    -> (light instance, (streams, indices))."""
+    lm = LV.find_mesh(name)
+    insts = LV.instances_of(lm)
+    if len(insts) != 1:
+        raise ValueError(f"light_from {name!r} is placed {len(insts)} times (single instance only)")
+    lR, lt = LV.matrix(insts[0])
+    M = np.linalg.inv(R) @ lR
+    sets = [bl["set"] for bl in seg["blocks"] if bl["semantic"] == "ST" and bl["set"] != material_uv_set(seg)]
+    P, ST, T, base = [], {s: [] for s in sets}, [], 0
+    for sg in LV.segments(lm):
+        s, idx = LV.read(sg)
+        for k in sets:
+            if ("ST", k) not in s:
+                raise ValueError(f"light_from {name!r}: segment {sg['k']} has no ST {k} set")
+            a = tmpl[("ST", k)].mean(0)[None, :].repeat(len(s[("ST", k)]), 0)
+            a[:, :2] = s[("ST", k)][:, :2]
+            ST[k].append(a)
+        P.append(s[("Vertex", 0)] @ M.T + np.linalg.inv(R) @ (lt - t))
+        T.append(idx.reshape(-1, 3) + base)
+        base += len(s[("Vertex", 0)])
+    T = np.concatenate(T)
+    out = {k: v for k, v in tmpl.items() if k[0] in ("Tangent", "Binormal")}    # only their w flags are read
+    out[("Vertex", 0)] = np.concatenate(P)
+    out.update({("ST", k): np.concatenate(v) for k, v in ST.items()})
+    return insts[0], (out, (T if np.linalg.det(M) > 0 else T[:, ::-1]).reshape(-1))
 
 
 def segment_count(data, name):

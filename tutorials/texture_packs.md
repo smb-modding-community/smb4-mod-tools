@@ -50,6 +50,34 @@ Peril Point (artificial turf).
 The last entry of the Park list, **Score bug & jumbotron**, holds the score bug's count dots and the jumbotron
 screens of every park: see [Score bug and scoreboard pictures](score_bugs_and_scoreboards.md).
 
+### Stickers: one picture in one spot
+
+A **sticker** is your own picture (a PNG; see-through parts stay see-through) placed in **one** spot instead of
+everywhere a piece shows. A park can have up to **16 stickers** in one pack. Stickers are ✅ seen in the game
+(Motor Yard: field stickers in day, evening and night, a wall sticker); other parks are 🔬 checked offline only. Around a wall sticker's see-through parts you see the park's own stock panel, even if a pack repaints that wall.
+
+
+- **Field sticker (a logo on the grass).** At the top of the piece list, in the **Stickers** group, click
+  **Add a Sticker...** and pick your picture. The tool shows the field from above (centre field is up).
+  - **Drag** the sticker to move it; drag a **corner** to resize it (the picture keeps its shape unless you tick
+    **Stretch**). The **Turn** slider turns it. Or type numbers in **Across**, **Deep**, **Width**, **Height** and
+    **Turn** (metres and degrees).
+  - **Paint look** on: soft, slightly ragged edges, as if painted on the grass. Off: crisp edges.
+  - **Undo Last** and **Remove Sticker** are under the numbers.
+  - A sticker must lie **on grass** and must not cover **home plate, a base or the pitching rubber**. If it does,
+    the tool says no and leaves it where it was.
+- **Wall sticker (a picture on one wall panel).** Pick a wall piece, tick **Only this spot**, and click the
+  panel. Then use **Prev** / **Next** under the 3D view to step through the places and spots of that panel; the
+  tool shows "Place p of n · spot k of m". When the spot you want is picked, click **Put a Picture Here...** and
+  choose your picture. (Clicking it before a spot is picked only shows a prompt and switches to 3D.) The picture
+  keeps its shape on the panel.
+- Stickers show in the **3D** view too.
+- Save as in step 5. The pack keeps its stickers: reopen it with **Edit...** or **Open a pack...** and change them.
+- The tool always builds a pack from the **stock park**, even if another mod is installed. If a mod you use has
+  changed that park (removed the spot a sticker needs), applying says so plainly and the rest of the pack still
+  works.
+- A sticker pack only adds its own pictures, so it counts as **looks-only** (green bar, fine online).
+
 ## 2. An equipment pack
 
 ![The Texture Tool making an equipment pack: the chest protector's red, green and blue colour zones (sample pictures, not the game's)](img/texture_tool_equipment.png)

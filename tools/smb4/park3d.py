@@ -41,10 +41,17 @@ def cache_key(n, assets):
 
 
 def walk(n, assets, say=None):
-    """Yield (albedo path or None, effect?, world positions (N,3) Y-up, uv (N,2), triangles (M,3)) per segment.
+    for _name, *seg in segments(n, assets, say):
+        yield tuple(seg[:5])
+
+
+def segments(n, assets, say=None, only=None, index=None):
+    """Yield (mesh name, albedo path or None, effect?, world positions (N,3) Y-up, uv (N,2), triangles (M,3), cluster
+    path, segment number) per segment (only: a set of mesh names to read, others are skipped; index: as in
+    parkexport.Archives, e.g. to read smb4mm's originals).
     shortcut: repeats export_park's instance walk instead of sharing it, to leave the exporter untouched."""
     park = f"Stadium{n:02d}"
-    A = P.Archives([a for a in archives(n) if P.mtarchive.chunk_files(a, assets)], assets)
+    A = P.Archives([a for a in archives(n) if P.mtarchive.chunk_files(a, assets)], assets, index)
     lvl = P.Materials(A.get(f"assets/LevelEditor/baseball/Levels/{park}A.plv"))
     cache = {}
     insts = [(i, a) for i, a, _ in lvl.instances() if a and "#" in a]
@@ -53,6 +60,8 @@ def walk(n, assets, say=None):
             say(done, len(insts))
         path, mesh = asset.split("#", 1)
         mesh = mesh[:-5] if mesh.endswith("-mesh") else mesh
+        if only is not None and mesh not in only:
+            continue
         if path not in cache:
             b = A.get(path)
             cache[path] = (P.Visual(b), P.Materials(b)) if b is not None else (None, None)
@@ -73,7 +82,7 @@ def walk(n, assets, say=None):
                 albs = albs or M.albedos(own[0])
         fx_mesh = bool(P.EFFECT_MESH.search(mesh))
         for Rl, tl in local:
-            for sg in V.segments(mk):
+            for k, sg in enumerate(V.segments(mk)):
                 try:
                     s, idx = V.read(sg)
                 except (ValueError, KeyError):
@@ -90,7 +99,7 @@ def walk(n, assets, say=None):
                 mi = sg["material"]
                 tex = albs[mi] if mi < len(albs) else None
                 fx = fx_mesh or bool(tex and P.EFFECT_TEX.search(tex))
-                yield tex, fx, np.c_[p[:, 0], p[:, 2], -p[:, 1]], uv, T
+                yield mesh, tex, fx, np.c_[p[:, 0], p[:, 2], -p[:, 1]], uv, T, path, k
 
 
 def simplify(pos, tri, grid=GRID):
@@ -167,6 +176,11 @@ def places(data, asset):
     if hit is None:
         return []
     pos, uv, tri = hit
+    return [(pos[used], uv[used], t) for used, t in groups(pos, tri)]
+
+
+def groups(pos, tri):
+    """places()' split: [(vertex indices used, triangles renumbered to them)], biggest first."""
     q = np.round(pos / 0.01).astype(np.int64)
     _, vid = np.unique(q, axis=0, return_inverse=True)
     vid = vid.reshape(-1)
@@ -186,6 +200,6 @@ def places(data, asset):
     for g in np.unique(group):
         t = tri[group == g]
         used, t2 = np.unique(t, return_inverse=True)
-        out.append((pos[used], uv[used], t2.reshape(-1, 3).astype(np.uint32)))
-    out.sort(key=lambda o: -len(o[2]))
+        out.append((used, t2.reshape(-1, 3).astype(np.uint32)))
+    out.sort(key=lambda o: -len(o[1]))
     return out

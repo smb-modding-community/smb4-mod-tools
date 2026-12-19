@@ -296,12 +296,119 @@ so instance lists and fixup tables stay identical. Single-segment, single-instan
 ```
 - Park `.DAE`: a copy of the template's mesh with its own instance and GPU data, under the new name; reshape it with
   a `mesh` op (and `mesh_hide` for the template's other segments). Level `.plv` (each of A/B/C): the level's
-  instance of the new mesh; `"albedo"` gives it its own material whose albedo is that texture asset; add
-  `mesh_bounds` for its culling box. Physics: a new plain collision shape (list both `_Physics.DAE` and
+  instance of the new mesh; `"albedo"` gives it its own material whose albedo is that texture asset (the `_ALB.png`
+  slot; a material without one, e.g. a transparent decal like `HomeBaseDecal`, gets its `_ALBA.png` slot swapped
+  🔬 2026-12-18); add `mesh_bounds` for its culling box.
+- Fixed 2026-12-18 🔬: with a template of two or more materials whose second parameter buffer lies before the first
+  (Motor Yard's `WallHigh_02` in `Stadium05B/C.plv`, evening/night), `"albedo"` also re-painted the TEMPLATE's
+  second material (concrete cap) and left the copy's; packages built before then carry that in levels B/C. Physics: a new plain collision shape (list both `_Physics.DAE` and
   `_Physics_Duplicate.DAE`); a role (home run, foul pole, grass) needs the role's own name and shape.
 - Runs before every other op of the archive. Library `smb4/clustergraph.py`.
   Tests `clustergraph_new_mesh_instance_shape`,
   `modmgr_new_rebuild_ops_validate`.
+
+### `texture_add`: a brand-new texture in an archive ✅ (2026-12-18, in game ST1: Motor Yard day/evening/night)
+```json
+{"op": "texture_add", "archive": "Stadium05", "asset": "assets/maps/stadiums/_Mods/MySticker_ALBA.png",
+ "template": "assets/maps/stadiums/Transparent/Transparent_HomeBase02_ALBA.png", "png": "tex/sticker.png"}
+```
+- Appends a NEW texture cluster to the archive: a copy of `template` (a texture of that archive) renamed to `asset`,
+  with the mod's PNG encoded in the template's format and mip count. The PNG must be the template's size (stretch
+  it: the mesh's UVs set the shape). `asset` must not exist yet. Give it to a new mesh with `mesh_add` `"albedo"`.
+- Use: stickers (one picture in one spot, no tiling) = `texture_add` + `mesh_add` (park + each level, with
+  `"albedo"`) + `mesh` (a flat quad with `vt` 0..1; vt v = 0 is the picture's top row) + `mesh_bounds`.
+  smb4mm `check` compares the PNG with the template (no copies).
+- Whether the game draws a texture cluster appended to a PARK archive is not proven yet (FrontEndShared ✅).
+- Library `smb4/logoagx.py` `texture_cluster`, test `sticker_texture_add_and_level_albedo`.
+- **Lit like the surface under it** 🔬 (2026-12-18, ST2; not yet in game): `"light_from": "<mesh>"` on `mesh_add`
+  (park `.DAE` and each level) and on the `mesh` op, e.g. `"light_from": "FieldGrass"` for a grass sticker. `mesh_add`
+  copies that mesh's instance lightmap id, Enlighten system id and atlas offsets onto the new instance and, in a
+  level, its Enlighten GI maps (`..._GIMap000/001` slots of the new material); the `mesh` op samples the baked UV
+  sets (ST 2 lightmap, ST 5 GI) from that mesh's surface at the same world positions (u, v only; the template's
+  other components stay). `mesh_add` `"plain": true` (levels) swaps the template's `_NRM/_RGH/_AO.png` detail maps
+  for the flat stubs, so only the picture shows. Why: the decal template `HomeBaseDecal` shares FieldGrass's
+  lightmap 0 (2048²) but its 4 vertices hold home plate's texels, so 0.1.0's stickers kept home-plate light;
+  FieldGrass's ST 2 is planar (u = 0.007966 x + 0.1512, v = 0.00799 y + 0.1523, residual < 4e-4), so sampled
+  stickers read exactly the grass's texels (05C BakedDirect at sticker B 0.0003 = the grass; 0.1.0 had 0.022).
+  `WallHigh_02`'s panel normal map (strong row structure in its green channel) is the ❓ likely cause of 0.1.0's
+  faint horizontal lines on wall sticker C (its lightmap UVs already matched the wall). Test
+  `sticker_light_from_surface`.
+- **Matte / painted on the grass** 🔬 (2026-12-18, ST3; not yet in game): level `mesh_add` `"maps": {"_RGH.png":
+  "<texture>"}` gives the new material its own detail map (slots `_MTL/_RGH/_NRM/_AO/_EM.png`; after `plain`), and
+  `"shader": "assets/shaders2/PBR_Lightmapped_AT.fx"` its own effect (the PMaterial and its parameter buffer both
+  point at it; only the PBR_Lightmapped family, not `_ME`: one 500-byte layout). Imports the level lacks are added.
+  Why: the decal shader `PBR_Lightmapped_AL_SM` has NO gloss/specular number: its tweakables are AlphaThreshold (+440,
+  0.5), EmissiveBoost (+444), MaterialColour (+448 RGBA) and the tonemap curve (+464..492), the same in every
+  PBR_Lightmapped material of Motor Yard (chalk included: ChalkAboveGrass/ChalkSplotches use the same shader, only
+  a 0.97 grey tint differs); roughness comes only from the RoughnessMap slot (`Neutral_RGH` stub for the decals).
+  RGH textures store roughness (glass 37-56, concrete ~240 of 255), so a white map = fully rough (matte). Draw
+  states (effect passes): `_AL_SM` and `PBR_FieldGrass` blend (src-alpha / inv-src-alpha) and test but do NOT write depth; `_AT` (alpha test)
+  and `_AC` (alpha to coverage) are opaque and write depth; parameter layout and vertex streams of `_AT` = `_AL_SM`.
+  So a blended sticker's height between the grass shells (0.015/0.03/0.045/0.06) alone should not change what
+  covers what (whole-object order); an `_AT` sticker below a shell is drawn first and the shells above it blend over
+  it (grass on the paint). Motor Yard's own `ChalkSplotches` sit at z 0.02, `ChalkAboveGrass` at 0.08.
+  Test `sticker_matte_and_opaque_shader`.
+- **Per-level tint** 🔬 (2026-12-18, ST4; not yet in game): level `mesh_add` `"tint": [r, g, b]` (0..4) writes the
+  new material's MaterialColour (+448 of the 500-byte PBR_Lightmapped buffer; the game's chalk uses 0.9725 grey) in
+  that level only, so a sticker can be darkened in one time of day. Why: at Motor Yard the 1B-side foul grass
+  (stickers 1/2/3 of 0.3.0) is in the 1B stands' baked shadow in day AND evening (BakedDirect 05A ~0.03, 05C ~0.0005;
+  shallow CF 0.56 / 0.0003), and in that shade the decal shader brightens day -> evening while PBR_FieldGrass (and
+  the dirt) darken: the game's own coach's-box chalk 156/165/168 -> 178/176/172 next to grass 71/73/35 -> 52/53/37
+  (stickers alike; normals straight up, material values = the chalk's, same tonemap values in every level).
+  Calibrated evening tint for that spot ≈ (0.37, 0.43, 1.0) (grass ratio / sticker ratio in linear light from the
+  shots); a sticker in day sun and evening shade (B) needs none, so a tint is per spot. Test `sticker_level_tint`.
+- **Field-material sticker** 🔬 (ST4; not yet in game): `mesh_add` template `FieldDirt` + `"albedo"` puts the picture
+  in `PBR_FieldDirt`'s AlbedoMult slot (`_Detroit/FieldDirt/AlbedoMult_ALBA.png`, the field-wide colour multiplier;
+  other slots: TLut/TInput `.hdr` BC6 pairs for two dirt layers = the dirt grain, `Dirt_MSK2`, GI maps).
+  `PBR_FieldDirt` is opaque (no blend, writes depth), so the mesh must be the outline; the dirt grain multiplies the
+  picture. `PBR_FieldGrass` has no picture slot (grass detail maps, `GrassBlend_MSK4`, shell parameters), so it
+  cannot draw one.
+- **Texture Tool stickers** 🔬 (2026-12-18, ST Task 3; not yet in game): `smb4/stickers.py` `sticker_ops(pack_id, park,
+  records, out_dir, assets)` writes a pack's sticker ops in the order proven by `lab-sticker-peril` (built side by
+  side with it, the quads, baked UVs, lighting ids and level slots come out the same: test `sticker_ops_match_lab`):
+  per park one `texture_add` of an all-white matte map (`_Mods/<packid>_Matte_RGH.png`, copy of
+  `Glass_WindowsSurface_RGH` or another BC4 roughness map of the park), then per field sticker `texture_add`
+  (`_Mods/<packid>_<n>_ALBA.png`, copy of the park's own HomeBaseDecal picture: `Transparent_HomeBase01_ALBA` at
+  Peril Point, `..02..` at Motor Yard), `mesh_add` + `mesh` (`<packid>_Sticker<n>`, `-` becomes `_`; template
+  `HomeBaseDecal`, `light_from` `FieldGrass`, quad 3 cm above the top grass shell, `max_edge` 1, `bake` chart),
+  `mesh_hide` of the template's other segments (none so far) and per level `mesh_add` (`albedo`, `plain`, matte
+  `maps`, `light_from`, a grey `tint` when `tint_for` asks) + `mesh_bounds`. At most 16 stickers per park per pack.
+  Level kinds from each level's PLight 0: no light or a light straight overhead = night, the highest sun = day,
+  the rest evening (05A/21A day, 05B/21B night, 05C/21C evening; other parks unchecked). `tint_for(day, level,
+  kind)`: evening 0.35 where the FieldGrass BakedDirect at the spot is below 0.1 in the day level (ST4's shade ->
+  shade case), else 1.0 (to be calibrated in game). Baked light read from the level's BakedDirect at the grass's
+  planar lightmap UVs (atlas offsets taken as identity). Test `sticker_tint_rule`, `sticker_two_packs_apply`.
+  Every sticker reader takes `index` (`stickers.original_index(assets)`: smb4mm's backup of each `.mt.index` while
+  a mod it applied is installed; smb4mm keeps the original chunks in the game folder, only the index is replaced),
+  so field and wall stickers are placed on the stock park even with a stadium mod applied; the matte fallback skips
+  `_Mods/` pictures. Test `sticker_reads_originals_while_modded`.
+- **Stickers left out** 🔬 (2026-12-18): stickers are made for the parks as the game ships them. At apply, a sticker
+  whose template or `light_from` piece (park `.DAE`) another op changes (`mesh`, `mesh_hide`, `mesh_cut`,
+  `mesh_place`, `lightmap`, or a `cluster` op on that file) is left out with a log line naming the park and the
+  piece ("pk: sticker pk_Sticker1 at Stadium21 left out: HomeBaseDecal is changed by cutter ..."); its picture goes
+  too, every other op still applies. Test `sticker_missing_template_refused`.
+
+### `sticker_wall`: a picture on one spot of an outfield-wall panel 🔬 (2026-12-18; not yet in game)
+```json
+{"op": "sticker_wall", "stadium": "Stadium05", "mesh": "my_pack_Sticker3",
+ "texture": "assets/maps/stadiums/_Detroit/Detroit_FieldWall01_ALB.png", "panel": "B1", "place": 0, "spot": 1,
+ "picture": "tex/my-pack_3.png"}
+```
+- The Texture Tool's "Only this spot": the pack stores a reference, never wall positions. At apply smb4mm reads the
+  park from the player's ORIGINAL archives (its backups while a mod is installed), takes place `place` of the wall
+  picture (Texture Tool 3D view order, `park3d.places`), clips its triangles to the panel's box (`texmaps/<picture>
+  .json`, upright pixels; UVs tile; upright row = 1 - v) and splits the result into spots: one per connected
+  front-facing (own winding towards home plate), flat (< 5 cm) area at least 0.25 m each way, ordered from the RF
+  line to the LF line; `spot` (default 0) picks one. A place can show a panel many times: Motor Yard's whole outfield
+  wall (WallHigh_02) is ONE place, and panel B1 shows 3 times on the CF section (38°, 44°, 49° from the RF line).
+- The spot becomes the ops of ST1 sticker C: `texture_add` (`_Mods/<mesh>_ALBA.png`, copy of the park's
+  HomeBaseDecal picture), `mesh_add` of the wall piece behind it (park `.DAE` only), `mesh` (quad 3 cm in front,
+  bottom-left first, picture right = the viewer's right, in the piece's segment of that panel), `mesh_hide` of the
+  piece's other segments, per level `mesh_add` (`albedo`, `plain`) + `mesh_bounds`. Motor Yard B1 at the CF line:
+  its plane crosses the CF line at 123.075 m = ST1's measured padded face 123.105 m - 3 cm, z 0.27..3.16.
+- `load_mod` refuses an unknown panel (message names it). A missing place / spot, a bent wall or a wall piece
+  outside the park model leaves that sticker out with a log line (as above). Looks-only. Library
+  `smb4/stickers.py` (`wall_spots`, `wall_ops`), test `sticker_wall_op_builds`.
 
 ### `mesh_place`: bring back / move a park mesh 🔬 (2026-12-06; not yet in game) (needs smb4mm 1.6.0+)
 ```json
@@ -401,6 +508,11 @@ that mix in a low-passed game hit (corr 0.30-0.84; pure synth <= 0.05); its othe
   is not looks-only or doesn't load) and the bar trusts it, so editing the library after applying can't turn it green;
   `restore()` clears it; states without it fall back to reading the applied mods. Looks-only ops: `texture`, `loose`, `logo`, `logo_slot`,
   `logo_component`, `strings`, `wwise`, `stream`. Decision by the user 2026-12-11: looks-only mods are fine online.
+  🔬 Stickers (user's narrow rule, 2026-12-18; `looks_only(mod)` reads the whole mod): also looks-only are
+  `texture_add`, `sticker_wall`, and `mesh_add` / `mesh` / `mesh_bounds` / `mesh_hide` of a `<x>_Sticker<n>` mesh the
+  same mod adds with `mesh_add` (never on `*_Physics*.DAE`). Hiding or reshaping the park's own pieces stays not
+  looks-only. `is_texture_pack` accepts the same sticker ops (sticker packs stay in the Texture packs window).
+  Test `sticker_looks_only_rule`.
 - **Tool windows (2.2.0, 2026-12-14):** one exe. The window's **Make a texture pack...** / logo buttons
   (`MmApi.open_tool`) open the Texture Tool / Logo Tool as more pywebview windows of the same process, each with its
   own API (`smb4texture_app.open_window` / `smb4logo_app.open_window`); the program ends when the last window closes.
