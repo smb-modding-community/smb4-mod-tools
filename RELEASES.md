@@ -3,6 +3,12 @@
 From 2.2.0 on, each release is one program: `SMB4ModManager.exe` (Mod Manager, Texture Tool and Logo Tool in one)
 plus `SHA256SUMS.txt`. (2.1.0 was `SMB4ModTools-<version>.zip` with three programs.)
 
+## 2.9.1 (2026-12-19): sticker map fix
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **Texture Tool, Stickers:** the field map now shows the grass up to 30 m behind home plate (was 8 m), so stickers
+  behind home are easy to drag.
+
 ## 2.9.0 (2026-12-19): stickers
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 

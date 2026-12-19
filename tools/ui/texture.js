@@ -803,8 +803,9 @@
   // up, home plate near the bottom: pixel x = cx + r (x - y), pixel y = cy - r (x + y).
   function fieldLayout() {
     const c = $("fieldCanvas"), W = c.clientWidth || 1, H = c.clientHeight || 1;
-    const r = Math.min(H / 192, W / 272);            // from 8 m behind home to 128 m deep, 95 m either side
-    return { W, H, r, cx: W / 2, cy: H - 8 * Math.SQRT2 * r };
+    const BACK = 30, DEEP = 128, SIDE = 95;           // metres shown: behind home, to deep CF, either side
+    const r = Math.min(H / ((BACK + DEEP) * Math.SQRT2), W / (2 * SIDE * Math.SQRT2));
+    return { W, H, r, cx: W / 2, cy: H - BACK * Math.SQRT2 * r };
   }
   const m2s = (L, x, y) => [L.cx + L.r * (x - y), L.cy - L.r * (x + y)];
   const s2m = (L, X, Y) => { const u = (X - L.cx) / L.r, v = (L.cy - Y) / L.r; return [(u + v) / 2, (v - u) / 2]; };
