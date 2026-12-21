@@ -5476,14 +5476,19 @@ def sticker_looks_only_rule():
              panel='B1', place=0, picture='tex/b.png')])
     assert M.looks_only(pack) and M.is_texture_pack(pack)
     hide = dict(pack, ops=pack['ops'] + [dict(op='mesh_hide', archive='Stadium05', asset=D, mesh='HomeBaseDecal')])
-    assert not M.looks_only(hide) and not M.is_texture_pack(hide)
+    # Widened 2026-12-21: any visual park mesh/crowd change is looks-only (still not a texture pack);
+    # physics, fence and camera ops are not.
+    assert M.looks_only(hide) and not M.is_texture_pack(hide)
     phys = dict(pack, ops=pack['ops'] + [dict(op='mesh_add', archive='Stadium05', template='P_WallAd',
                                               asset='assets/scenes/baseball/Stadium05/export/Stadium05_Physics.DAE',
                                               mesh='my_pack_Sticker3')])
     assert not M.looks_only(phys)
-    other = dict(pack, ops=pack['ops'] + [dict(op='mesh', archive='Stadium05', asset=D, mesh='your_pack_Sticker1',
-                                               obj='geo/a.obj')])           # not a sticker this pack adds
-    assert not M.looks_only(other)
+    other = dict(pack, ops=pack['ops'] + [dict(op='mesh', archive='Stadium05', asset=D, mesh='Scoreboard',
+                                               obj='geo/a.obj'), dict(op='crowd', stadium='Stadium05')])
+    assert M.looks_only(other) and not M.is_texture_pack(other)
+    for bad in (dict(op='physics_shape', stadium='Stadium05', shape='x'), dict(op='fence', stadium='Stadium05'),
+                dict(op='camera', stadium='Stadium05', camera='c')):
+        assert not M.looks_only(dict(pack, ops=pack['ops'] + [bad])), bad['op']
     fw = json.load(open(lab_pkg('mods/packages/lab-fenway-walls/mod.json')))
     assert not M.looks_only(fw) and not M.is_texture_pack(fw)
 
@@ -5938,6 +5943,28 @@ def sound_index_known_group():
     assert len(hit) >= 30 and hit <= reached, (len(hit), len(hit & reached))
 
 @test
+def sound_index_switch_labels():
+    # 2026-12-21: bat hits = Switch HIT/BUNT -> Switch SWEETSPOT/other -> Layers (+ Switch HIGH/LOW). Groups that play
+    # together are "layer n", shortest first; switch states (our guessed names) go in the label.
+    import os, smb4paths
+    from smb4 import sounds
+    I = sounds.build_index(os.path.join(smb4paths.ASSETS, 'audio', 'wwise'))
+    L = lambda c: I['groups']['sb_sfx_foley:%d' % c]['label']
+    assert L(587751728) == 'Bat ball impact hit \u00b7 Sweetspot \u00b7 layer 1', L(587751728)
+    assert L(706190193) == 'Bat ball impact hit \u00b7 Sweetspot \u00b7 layer 6', L(706190193)
+    assert L(719664097) == 'Bat ball impact hit \u00b7 Sweetspot \u00b7 High', L(719664097)
+    assert L(677069537) == 'Bat ball impact hit \u00b7 Sweetspot \u00b7 Low', L(677069537)
+    assert L(61519355).startswith('Bat ball impact hit \u00b7 other \u00b7 layer '), L(61519355)
+    assert L(31611825).startswith('Bat ball impact bunt \u00b7 layer '), L(31611825)
+    foley = [g['label'] for g in I['groups'].values() if g['bank'] == 'sb_sfx_foley.bnk']
+    assert len(foley) == len(set(foley))
+    um = [g['label'] for g in I['groups'].values() if g['tab'] == 'umpire']
+    assert not any(' \u00b7 other' in l for l in um), [l for l in um if 'other' in l][:3]   # no named state there
+    bt = [g['label'] for g in I['groups'].values() if g['tab'] == 'bat']
+    assert any(' \u00b7 Grass' in l for l in bt) and any(' \u00b7 Dirt' in l for l in bt), bt[:5]   # surfaces
+    assert 2822491695 in sounds.switch_ids(os.path.join(smb4paths.ASSETS, 'audio', 'wwise'))
+
+@test
 def sound_index_paging():
     from smb4 import sounds
     I = _sound_index()
@@ -5976,6 +6003,7 @@ def sound_names_known():
     for _, _, bs in sounds.TABS:
         for b in bs:
             ids |= {oid for _, oid, _, _ in wwbank.read(os.path.join(ww, b))['hirc']}
+    ids |= sounds.switch_ids(ww)                     # switch state names too (2026-12-21)
     assert set(N) <= ids, set(N) - ids
     I = sounds.build_index(ww, N)
     ev = wwbank.fnv1('PLAY_SFX_BAT_BREAK')

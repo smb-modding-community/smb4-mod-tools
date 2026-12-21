@@ -84,6 +84,27 @@ def _music_children(raw, o, n, objs, want):
     return []
 
 
+def _switch_states(raw, o, n, kids):
+    """{child id: state id} of a Switch container (v140: ... u32 count + sorted children, then u32 nStates and per
+    state u32 id + u32 count + node ids). {} when the layout isn't found."""
+    ks = sorted(kids)
+    body = raw[o:o + n]
+    i = body.find(struct.pack("<%dI" % (len(ks) + 1), len(ks), *ks)) if ks else -1
+    if i < 0:
+        return {}
+    p = i + 4 * (len(ks) + 1)
+    out = {}
+    try:
+        for _ in range(struct.unpack_from("<I", body, p)[0]):
+            st, cnt = struct.unpack_from("<II", body, p + 4)
+            for c in struct.unpack_from("<%dI" % cnt, body, p + 12):
+                out[c] = st
+            p += 8 + 4 * cnt
+    except struct.error:
+        return {}
+    return out
+
+
 def _bank(path, stem):
     """-> (groups {key: {"media": [...], "events": set, "cid": int}}, sources [(media, stream type, music)], didx)."""
     bank = wwbank.read(path)
@@ -111,6 +132,17 @@ def _bank(path, stem):
             plug, st, sid = struct.unpack_from("<IBI", raw, o)
             sound_src[oid] = [(sid, st, False)]
     sources = {**sound_src, **{k: v for k, v in src_of.items() if k is not None}}
+    sw = {oid: _switch_states(raw, o, n, kids.get(oid, ())) for oid, (ty, o, n) in objs.items() if ty == 6}
+
+    def path_of(cid):
+        """Switch states from the top down to container `cid`, and whether `cid` is a layer (parent is a Layer)."""
+        states, node = [], cid
+        while parent.get(node, 0) in objs:
+            par = parent[node]
+            if par in sw:
+                states.append((sw[par].get(node, 0), tuple(set(sw[par].values()))))
+            node = par
+        return states[::-1], objs.get(parent.get(cid, 0), (0,))[0] == 9
     groups = {}
 
     def group_of(oid):
@@ -118,13 +150,15 @@ def _bank(path, stem):
         return "%s:%d" % (stem, p) if p in objs else "%s:other" % stem
     for oid, srcs in sources.items():
         g = groups.setdefault(group_of(oid), {"media": [], "events": set(), "cid": parent.get(oid, 0)})
+        if "path" not in g:
+            g["path"], g["layer"] = path_of(g["cid"]) if g["cid"] in objs else ([], False)
         for sid, _, _ in srcs:
             if sid not in g["media"]:
                 g["media"].append(sid)
     in_src = {sid for srcs in sources.values() for sid, _, _ in srcs}
     for m in bank["didx"]:
         if m not in in_src:
-            g = groups.setdefault("%s:other" % stem, {"media": [], "events": set(), "cid": 0})
+            g = groups.setdefault("%s:other" % stem, {"media": [], "events": set(), "cid": 0, "path": [], "layer": False})
             g["media"].append(m)
     for oid, (ty, o, n) in objs.items():          # events -> Play actions -> walk down
         if ty != 4:
@@ -162,7 +196,7 @@ def bank_sig(ww_dir):
 def index_sig(ww_dir):
     """bank_sig + the name list's size/mtime: new names relabel the cached index."""
     st = os.stat(NAMES) if os.path.isfile(NAMES) else None
-    return "v2|" + bank_sig(ww_dir) + ("|names:%d:%d" % (st.st_size, int(st.st_mtime)) if st else "")
+    return "v3|" + bank_sig(ww_dir) + ("|names:%d:%d" % (st.st_size, int(st.st_mtime)) if st else "")
 
 
 def build_index(ww_dir, names=None):
@@ -193,11 +227,20 @@ def build_index(ww_dir, names=None):
             for ev in g[k]["events"]:
                 if ev in names:
                     reach.setdefault(ev, []).append(k)
-        n = 0
+        n, labels, by_path = 0, {}, {}
         for k in order:
             named = sorted((names[ev], ev) for ev in g[k]["events"] if ev in names)
             if g[k]["cid"] in names:
                 label = pretty(names[g[k]["cid"]])
+            elif (named and (g[k].get("path") or g[k].get("layer"))) or any(st in names for st, _ in g[k].get("path", ())):
+                base = pretty(named[0][0]) if named else TAB_LABEL[tab]   # placed by switch states / layer below
+                words = set(base.lower().split())
+                # a state without a name says "other" only where its switch has a named state ("not that one")
+                parts = [base] + [pretty(names[st]) if st in names else "other" for st, alls in g[k]["path"]
+                                  if (st in names or any(a in names for a in alls))
+                                  and not (st in names and pretty(names[st]).lower() in words)]
+                by_path.setdefault((" \u00b7 ".join(parts), g[k]["layer"]), []).append(k)
+                continue
             elif named:
                 nm, ev = named[0]
                 label = pretty(nm) + (" %d" % (reach[ev].index(k) + 1) if len(reach[ev]) > 1 else "")
@@ -206,12 +249,33 @@ def build_index(ww_dir, names=None):
             else:
                 n += 1
                 label = "%s group %d" % (TAB_LABEL[tab], n)
+            labels[k] = label
+        for (head, layer), ks in by_path.items():     # layers shortest first; same-place groups numbered
+            ks.sort(key=lambda k: (max((media[str(m)]["seconds"] for m in g[k]["media"]), default=0), g[k]["cid"]))
+            for i, k in enumerate(ks):
+                labels[k] = head + (" \u00b7 layer %d" % (i + 1) if layer else " %d" % (i + 1) if len(ks) > 1 else "")
+        for k in order:
+            label = labels[k]
             groups[k] = {"tab": tab, "label": label, "bank": bfile, "media": g[k]["media"],
                          "events": sorted(g[k]["events"])}
             tabs[tab].append(k)
             for m in g[k]["media"]:
                 media[str(m)]["groups"].append(k)
     return {"sig": index_sig(ww_dir), "tabs": tabs, "groups": groups, "media": media}
+
+
+def switch_ids(ww_dir):
+    """Every switch state id in the Sound Tool's banks (named like events: FNV-1 of the lowercased name)."""
+    out = set()
+    for b in [b for _, _, bs in TABS for b in bs]:
+        p = os.path.join(ww_dir, b)
+        if os.path.isfile(p):
+            bank = wwbank.read(p)
+            objs, kids = wwbank.tree(bank)
+            for oid, (ty, o, n) in objs.items():
+                if ty == 6:
+                    out |= set(_switch_states(bank["raw"], o, n, kids.get(oid, ())).values())
+    return out
 
 
 def load_index(ww_dir, cache_dir):

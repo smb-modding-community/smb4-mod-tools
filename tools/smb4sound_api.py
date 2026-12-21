@@ -17,7 +17,7 @@ from smb4 import modmgr, packs, soundpack, sounds  # noqa: E402
 from smb4.modmgr import ModError  # noqa: E402
 from smb4.uiapi import Bridge  # noqa: E402
 
-VERSION = "2.10.0"   # same as smb4texture_app.VERSION (test sound_app_selftest)
+VERSION = "2.10.1"   # same as smb4texture_app.VERSION (test sound_app_selftest)
 TITLE = f"SMB4 Sound Tool {VERSION}"
 NOT_FOUND = "Super Mega Baseball 4 was not found. Use 'Change...' to pick its folder."
 NOT_READY = "Still reading the game's sounds - wait until it says done."

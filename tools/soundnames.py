@@ -1,7 +1,7 @@
 """soundnames: guess Wwise event names (FNV-1 hashes) for the Sound Tool's labels.
 
   python -I tools/soundnames.py guess [--words FILE] [--depth N] [--write]
-  python -I tools/soundnames.py add NAME [NAME ...]        (hand-picked: each must hash to an event id)
+  python -I tools/soundnames.py add NAME [NAME ...]        (hand-picked: each must hash to an event or switch state)
 
 Tries <prefix><WORD>[_<WORD>...] (up to --depth words, default 3) for every prefix and word below (plus --words, one
 per line) against every event id in the game's banks. Hits not yet in tools/smb4/soundnames.json are printed;
@@ -93,11 +93,11 @@ def main(argv):
     from smb4 import sounds
     import wwbank
     if argv[:1] == ["add"] and len(argv) > 1:
-        have, ev = sounds.load_names(), _bank_ids()
+        have, ev = sounds.load_names(), _bank_ids() | sounds.switch_ids(wwbank.WW)
         for n in argv[1:]:
             h = wwbank.fnv1(n)
             if h not in ev:
-                print("not an event id in the banks: %s (%d)" % (n, h))
+                print("not an event or switch state in the banks: %s (%d)" % (n, h))
                 return 1
             have[h] = n.upper()
         _save(have)

@@ -325,11 +325,20 @@ def is_pack(mod):
     return is_texture_pack(mod) or is_sound_pack(mod)
 
 
+# Park ops that only change what the player's own PC draws (the server and the opponent play by the stock
+# StadiumNN_Physics.DAE). Not fence / physics_shape / cluster (gameplay) and not camera (changes the batting view).
+VISUAL_PARK_OPS = frozenset({"mesh", "mesh_bounds", "lightmap", "mesh_hide", "mesh_cut", "mesh_add", "mesh_place",
+                             "texture_add", "sticker_wall", "crowd"})
+
+
+def _visual_park_op(op):
+    return op.get("op") in VISUAL_PARK_OPS and "_Physics" not in str(op.get("asset", ""))
+
+
 def looks_only(mod):
-    """True when every op of the loaded mod is in LOOKS_ONLY or makes the mod's own stickers (the user's narrow rule,
-    2026-12-18: hiding or reshaping the park's own pieces stays not looks-only)."""
-    own = _own_stickers(mod)
-    return all(op.get("op") in LOOKS_ONLY or _sticker_op(op, own) for op in mod["ops"])
+    """True when every op of the loaded mod is in LOOKS_ONLY or is a visual-only park op (user's rule, widened
+    2026-12-21 from own stickers only to any park mesh/crowd change that leaves *_Physics.DAE stock)."""
+    return all(op.get("op") in LOOKS_ONLY or _visual_park_op(op) for op in mod["ops"])
 
 
 # What the mod manager window shows (2.0): a category per mod and the filter chip it falls under. mod.json may set

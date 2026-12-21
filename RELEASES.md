@@ -3,6 +3,13 @@
 From 2.2.0 on, each release is one program: `SMB4ModManager.exe` (Mod Manager, Texture Tool and Logo Tool in one)
 plus `SHA256SUMS.txt`. (2.1.0 was `SMB4ModTools-<version>.zip` with three programs.)
 
+## 2.10.1 (2026-12-21): clearer sound names
+- Sound Tool: groups are named by where the game uses them. Bat hits show "Sweetspot" / "other" / "Bunt" and
+  "layer 1-7" (the sounds that play together on one hit, shortest first); ball and bat sounds show the surface (Dirt,
+  Grass, Concrete, Metal, Water, Net); crowd and umpire sounds show High/Low. More umpire calls are named.
+- Mod manager: park mods that only change what you see (park pieces, crowd, stickers) and leave the park's physics
+  file stock now get the green "fine online" bar. Fences, park shape and camera changes still don't.
+
 ## 2.10.0 (2026-12-20): Sound Tool, sound packs
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 
