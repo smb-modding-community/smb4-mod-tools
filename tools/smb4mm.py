@@ -13,8 +13,8 @@ Usage (run with `python -I`):
   smb4mm.py profile use <name>       switch to a profile and apply it (game must be closed)
   smb4mm.py profile rename <old> <new>
   smb4mm.py profile delete <name>    (not the active or the last one)
-  smb4mm.py packs list               texture packs: the on ones (top wins) then the others in the pack folder
-  smb4mm.py packs on <id>            turn a texture pack on, at the top (active profile)
+  smb4mm.py packs list               texture and sound packs: the on ones (top wins) then the others in the pack folder
+  smb4mm.py packs on <id>            turn a pack on, at the top (active profile)
   smb4mm.py packs off <id>
   smb4mm.py packs folder             print the pack folder (%USERPROFILE%\\SMB4 Texture Packs, or SMB4_TEXTURE_PACKS)
   smb4mm.py apply                    make the game match the enabled list (game must be closed)

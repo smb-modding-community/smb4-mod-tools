@@ -17,7 +17,7 @@
     mk("field", "LAB: Fenway's playing surface", "Stadium", "Stadiums", true, 8, 20, "0.3.0"),
     mk("gear", "Gear orientation debug", "Debug", "Gameplay", true, 9, 7, "0.1.0", { compat: { level: "ok", text: "Compatible (Build 17068112)" } }),
     mk("bad", "broken-mod", "Other", "Gameplay", false, null, 0, "", { compat: { level: "error", text: "Can't load: mod.json: missing 'ops'" } }),
-    mk("pack1", "My Stadium Pack", "Texture Pack", "Texture Packs", true, 10, 5, "1.2.0", { pack: true }),
+    mk("pack1", "My Stadium Pack", "Texture Pack", "Packs", true, 10, 5, "1.2.0", { pack: true }),
     mk("snd", "Metal bat sounds", "Sound", "Gameplay", false, null, 3, "0.4.0"),
   ];
   const counts = { All: rows.length };
@@ -30,7 +30,7 @@
     stamp_changed: () => ok(false), update_check: () => ok({ version: "2.4.0", can_install: true }), pack_move_offer: () => ok(null),
     check: () => ok({ checked: 10, issues: [{ mod: "LAB: Fenway bleachers in Motor Yard", level: "warn", text: "changes Stadium05.DAE, like LAB: Fenway first-base grandstand in Motor Yard (the lower one in the list wins)" }] }),
     catalog_list: () => ok([{ id: "brewers", name: "Brewers", version: "1.0.0", author: "x", description: "A team", needs: "", page: true, kind: "mod", have: "yes" }]),
-    packs_list: () => ok({ folder: "C:\\Users\\You\\SMB4 Texture Packs", on: [{ id: "pack1", name: "My Stadium Pack", author: "ModderX", description: "Ad boards", preview: null, file: true }], avail: [], skipped: [] }),
+    packs_list: () => ok({ folder: "C:\\Users\\You\\SMB4 Texture Packs", on: [{ id: "pack1", name: "My Stadium Pack", author: "ModderX", description: "Ad boards", preview: null, file: true, kind: "texture" }], avail: [{ id: "snd1", name: "Ping Bats", author: "Someone", description: "Sound pack: 4 sounds replaced.", preview: null, file: true, kind: "sound" }], skipped: [] }),
   };
   window.pywebview = { api: new Proxy(api, { get: (t, k) => t[k] || (() => ok(true)), ownKeys: (t) => Reflect.ownKeys(t),
                                              getOwnPropertyDescriptor: (t, k) => Reflect.getOwnPropertyDescriptor(t, k) }) };

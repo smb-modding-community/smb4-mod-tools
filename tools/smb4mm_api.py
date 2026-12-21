@@ -17,13 +17,13 @@ import webbrowser
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from smb4 import modmgr, selfupdate  # noqa: E402
-from smb4.modmgr import FILTER_OF, Manager, ModError, is_texture_pack, load_mod, mod_category, mod_parks  # noqa: E402
+from smb4.modmgr import FILTER_OF, Manager, ModError, is_pack, is_sound_pack, load_mod, mod_category, mod_parks  # noqa: E402
 from smb4.uiapi import Bridge  # noqa: E402
 
-VERSION = "2.9.1"
+VERSION = "2.10.0"
 TITLE = f"SMB4 Mod Manager {VERSION}"
 STEAM_URL = f"steam://run/{modmgr.APPID}"
-FILTERS = ("All", "Stadiums", "Uniforms & Logos", "Gameplay", "Texture Packs")
+FILTERS = ("All", "Stadiums", "Uniforms & Logos", "Gameplay", "Packs")
 NOT_FOUND = "Super Mega Baseball 4 was not found. Use 'Change...' to pick its folder."
 
 
@@ -66,7 +66,7 @@ def restore_shortcut_cmd():
     return (pyw if os.path.isfile(pyw) else sys.executable), f'-I "{gui}" --restore'
 
 
-TOOL_APPS = {"SMB4TextureTool": "smb4texture_app", "SMB4LogoTool": "smb4logo_app"}   # windows of this program
+TOOL_APPS = {"SMB4TextureTool": "smb4texture_app", "SMB4LogoTool": "smb4logo_app", "SMB4SoundTool": "smb4sound_app"}   # windows of this program
 
 
 def load_game_dir(home):
@@ -452,7 +452,7 @@ class MmApi(Bridge):
         return self._call(go)
 
     def open_tool(self, name, args=()):
-        """The Texture Tool or Logo Tool as one more window of this program (2.2: one exe has all three)."""
+        """The Texture, Logo or Sound Tool as one more window of this program (one exe has them all)."""
         def go():
             if name not in TOOL_APPS:
                 raise ModError(f"Unknown tool: {name}")
@@ -512,8 +512,10 @@ class MmApi(Bridge):
             def row(mid, r):
                 if r:
                     return {"id": mid, "name": r["name"], "author": r["author"], "description": r["description"],
-                            "preview": _thumb_url(r["preview"]), "file": True}
-                return {"id": mid, "name": lib.get(mid, {}).get("name", mid), "author": "", "preview": None,
+                            "preview": _thumb_url(r["preview"]), "file": True, "kind": r["kind"]}
+                m = lib.get(mid, {})
+                return {"id": mid, "name": m.get("name", mid), "author": "", "preview": None,
+                        "kind": "sound" if isinstance(m, dict) and m.get("ops") and is_sound_pack(m) else "texture",
                         "description": "File missing from the pack folder (the copy in the mod manager is used)",
                         "file": False}
             on = mm.texture_packs()
@@ -544,8 +546,8 @@ class MmApi(Bridge):
                 m = packs.load_source(p)[0]
             except ModError as e:
                 raise ModError(f"That file is not a pack: {e}") from None
-            if not is_texture_pack(m):
-                raise ModError(f"'{m['name']}' is not a texture pack: it changes more than pictures. Use "
+            if not is_pack(m):
+                raise ModError(f"'{m['name']}' is not a texture or sound pack: it changes more. Use "
                                "'Add Mod (.zip)...' for it.")
             dst = os.path.join(packs.default_dir(), os.path.basename(p))
             if os.path.normcase(os.path.abspath(p)) != os.path.normcase(os.path.abspath(dst)):
@@ -568,9 +570,12 @@ class MmApi(Bridge):
             r = next((r for r in packs.scan() if r["ok"] and r["id"] == mid), None)
             if not r or not os.path.isfile(r["file"]):
                 raise ModError("That pack's file is not in the pack folder.")
-            return r["file"]
+            return r["file"], r["kind"]
         r = self._call(go)
-        return self.open_tool("SMB4TextureTool", ["--open", r["ok"]]) if "ok" in r else r
+        if "error" in r:
+            return r
+        tool = "SMB4SoundTool" if r["ok"][1] == "sound" else "SMB4TextureTool"
+        return self.open_tool(tool, ["--open", r["ok"][0]])
 
     def pack_move_offer(self):
         """Once: names of Texture Tool packs made before the pack folder existed (None = nothing to ask)."""

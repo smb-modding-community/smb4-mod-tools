@@ -3666,7 +3666,7 @@ def modmgr_add_texture_pack_only():
             try:
                 mm.add(os.path.join(ex, other), texture_pack=True); raise AssertionError(other + ' accepted')
             except ModError as e:
-                assert 'not a texture pack' in str(e) and 'Add mod' in str(e), e
+                assert 'not a texture or sound pack' in str(e) and 'Add mod' in str(e), e
             assert not os.path.isdir(mm.mod_dir(load_mod(os.path.join(ex, other))['id']))
         assert not os.path.exists(os.path.join(mm.home, '_incoming'))
         assert mm.add(os.path.join(ex, 'short-porch')) == load_mod(os.path.join(ex, 'short-porch'))['id']  # Add mod still takes all
@@ -4033,7 +4033,7 @@ def packs_scan_folder():
         _texpack(os.path.join(d, '_editing', 'x'), 'x', as_zip=False)
         got = {os.path.basename(p['file']): p for p in packs.scan()}
         assert {p['id'] for p in got.values() if p['ok']} == {'a', 'b', 'c'}, got
-        assert 'not a texture pack' in got['D.zip']['why']
+        assert 'not a texture or sound pack' in got['D.zip']['why']
         assert "can't read" in got['E.zip']['why']
         assert not got['F.zip']['ok'] and 'same pack as A.zip' in got['F.zip']['why']
         assert not any('_editing' in p['file'] or p['id'] == 'x' for p in got.values())
@@ -4280,7 +4280,8 @@ def modmgr_category_rules():
     from smb4 import modmgr as M
     tex = lambda arc, a='assets/x/A_ALB.png': {'op': 'texture', 'archive': arc, 'asset': a, 'png': 'tex/a.png'}
     cat = lambda ops, **k: M.mod_category(dict(ops=ops, **k))
-    assert M.CATEGORIES == ("Stadium", "Team", "Logo", "Equipment", "Sound", "Gameplay", "Texture Pack", "Debug", "Other")
+    assert M.CATEGORIES == ("Stadium", "Team", "Logo", "Equipment", "Sound", "Gameplay", "Texture Pack", "Sound Pack",
+                            "Debug", "Other")
     assert cat([tex('Stadium05')], category='Team') == 'Team'
     assert cat([tex('Stadium05')], category='Cars') == 'Stadium'        # unknown override: derived value
     assert M.mod_category(dict(ops=[tex('Stadium05')]), texture_pack=True) == 'Texture Pack'
@@ -4294,7 +4295,9 @@ def modmgr_category_rules():
     assert cat([{'op': 'loose', 'path': 'characters/baseball/Props/maps/X.png.mt.stream'}]) == 'Equipment'
     assert cat([{'op': 'strings', 'path': 'localization/l.mt', 'set': {}}]) == 'Other'
     assert M.FILTER_OF['Stadium'] == 'Stadiums' and M.FILTER_OF['Team'] == M.FILTER_OF['Logo'] == 'Uniforms & Logos'
-    assert M.FILTER_OF['Texture Pack'] == 'Texture Packs'
+    assert M.FILTER_OF['Texture Pack'] == M.FILTER_OF['Sound Pack'] == 'Packs'
+    assert M.mod_category(dict(made_with='SMB4 Sound Tool', ops=[{'op': 'stream', 'media': 2, 'wav': 'a.wav'}]),
+                          texture_pack=True) == 'Sound Pack'
     assert all(M.FILTER_OF[c] == 'Gameplay' for c in ('Equipment', 'Sound', 'Gameplay', 'Debug', 'Other'))
     assert M.stadium_of('Stadium05A') == 'Stadium05' and M.stadium_of('StadiumShared') is None
     assert M.mod_parks(dict(ops=[tex('Stadium05'), tex('Stadium05A'), {'op': 'fence', 'stadium': 'Stadium12'},
@@ -4403,7 +4406,7 @@ def mmapi_state_rows():
         assert rows['snd']['category'] == 'Sound' and rows['snd']['filter'] == 'Gameplay'
         assert rows['pk']['category'] == 'Texture Pack' and rows['pk']['pack'] is True
         assert rows['bad']['compat']['level'] == 'error' and rows['bad']['compat']['text'].startswith("Can't load")
-        assert st['counts']['All'] == 4 and st['counts']['Stadiums'] == 1 and st['counts']['Texture Packs'] == 1
+        assert st['counts']['All'] == 4 and st['counts']['Stadiums'] == 1 and st['counts']['Packs'] == 1
         assert st['profile'] == 'Default' and st['banner'] == 'original' and st['game']
         api.toggle('park'); api.toggle('pk'); api.toggle('snd')
         st = api.state()['ok']
@@ -5873,6 +5876,553 @@ def sticker_reads_originals_while_modded():
             os.environ.pop('SMB4MM_HOME', None)
         else:
             os.environ['SMB4MM_HOME'] = old
+        shutil.rmtree(tmp, ignore_errors=True)
+
+# ---------------------------------------------------------------- sound packs (Sound Tool, 2026-12-20)
+_SOUND_INDEX = {}
+def _sound_index():
+    """The real banks' index, built once per run (read-only)."""
+    need_game()
+    from smb4 import sounds
+    if 'i' not in _SOUND_INDEX:
+        _SOUND_INDEX['i'] = sounds.build_index(os.path.join(smb4paths.ASSETS, 'audio', 'wwise'))
+    return _SOUND_INDEX['i']
+
+@test
+def sound_index_counts():
+    # Every sound a bank can play (embedded DIDX media, Sound/MusicTrack sources) is in the index and in a group of
+    # its bank's tab; no embedded id is in two banks; prefetched (stream type 1) sources are flagged.
+    import wwbank, wwpatch
+    from smb4 import sounds
+    I = _sound_index()
+    ww = os.path.join(smb4paths.ASSETS, 'audio', 'wwise')
+    tab_of = {b: t for t, _, bs in sounds.TABS for b in bs}
+    assert set(I['tabs']) == {t for t, _, _ in sounds.TABS}
+    assert all(I['tabs'][t] for t in I['tabs']), {t: len(g) for t, g in I['tabs'].items()}
+    emb, pre, per_bank = {}, set(), {}
+    for b in tab_of:
+        bank = wwbank.read(os.path.join(ww, b))
+        ids = set(bank['didx']) | {sid for _, _, _, _, sid in wwpatch.stream_sources(bank)}
+        per_bank[b] = ids
+        for m in bank['didx']:
+            assert m not in emb, (m, emb.get(m), b)
+            emb[m] = b
+        pre |= {sid for _, _, _, st, sid in wwpatch.stream_sources(bank) if st == 1}
+        for m in ids:
+            e = I['media'][str(m)]
+            assert e['groups'], m
+            for g in e['groups']:
+                G = I['groups'][g]
+                assert G['tab'] == tab_of[G['bank']] and m in G['media'], (m, g)
+            assert any(I['groups'][g]['bank'] == b for g in e['groups']), (m, b)
+    for m, b in emb.items():
+        assert I['media'][str(m)]['kind'] == 'embedded' and I['media'][str(m)]['bank'] == b, m
+    assert {int(k) for k, e in I['media'].items() if e['prefetched']} == pre and len(pre) == 6, len(pre)
+    ann = set()
+    for g in I['tabs']['announcer']:
+        ann |= set(I['groups'][g]['media'])
+    assert ann == per_bank['sb_vo_announcer.bnk'], (len(ann), len(per_bank['sb_vo_announcer.bnk']))
+    e = I['media']['33139349']
+    assert e['bank'] == 'sb_sfx_foley.bnk' and abs(e['seconds'] - 1.5) < 0.01, e   # 72000 samples at 48 kHz
+
+@test
+def sound_index_known_group():
+    # PLAY_SFX_BAT_BALL_IMPACT_HIT (MODLOG 2026-11-24) reaches every hit sound the aluminum-bat mod replaces.
+    import json, wwbank
+    I = _sound_index()
+    ev = wwbank.fnv1('PLAY_SFX_BAT_BALL_IMPACT_HIT')
+    assert ev == 0xa373a228
+    reached = {m for g in I['groups'].values() if ev in g['events'] for m in g['media']}
+    mod = json.load(open(lab_pkg('mods/packages/aluminum-bat/mod.json')))
+    hit = {op['media'] for op in mod['ops'] if op['op'] == 'wwise'}
+    assert len(hit) >= 30 and hit <= reached, (len(hit), len(hit & reached))
+
+@test
+def sound_index_paging():
+    from smb4 import sounds
+    I = _sound_index()
+    t0 = time.time()
+    p = sounds.groups_page(I, 'announcer', 0)
+    assert 0 < len(p['groups']) <= 200 and p['more'] == (len(I['tabs']['announcer']) > 200)
+    big = max(I['tabs']['announcer'], key=lambda g: len(I['groups'][g]['media']))
+    s = sounds.sounds_page(I, big, 0)
+    assert len(s['sounds']) == min(200, len(I['groups'][big]['media'])) and s['more'] == (len(I['groups'][big]['media']) > 200)
+    r = s['sounds'][0]
+    assert set(r) >= {'id', 'seconds', 'music', 'locked', 'why', 'also'}, r
+    assert time.time() - t0 < 1.0, time.time() - t0
+    hit = sounds.search(I, '33139349')
+    assert any(r['id'] == 33139349 for r in hit['sounds']), hit
+    # streamed lengths are read lazily (the build never opens 39k loose .wem files): a page with ww_dir fills them
+    ump = I['tabs']['umpire'][0]
+    assert all(I['media'][str(m)]['seconds'] == 0 for m in I['groups'][ump]['media'])
+    rows = sounds.sounds_page(I, ump, 0, ww_dir=os.path.join(smb4paths.ASSETS, 'audio', 'wwise'))['sounds']
+    assert rows and all(r['seconds'] > 0 for r in rows), rows[:3]
+
+@test
+def sound_names_known():
+    # soundnames.json: our own brute-force guesses (never exe-derived); every key is the FNV-1 hash of its name and an
+    # object id in some bank. Group labels use them ("Bat ball impact hit ...").
+    import wwbank
+    from smb4 import sounds
+    N = sounds.load_names()
+    for n in ('PLAY_SFX_BAT_BALL_IMPACT_HIT', 'PLAY_SFX_BAT_BALL_IMPACT_BUNT', 'PLAY_SFX_BAT_BREAK', 'PLAY_SFX_BAT_DROP',
+              'PLAY_SFX_BAT_DROP_DIRT', 'PLAY_SFX_BAT_SWING', 'PLAY_SFX_BAT_THROW', 'PLAY_SFX_BALL_THROW'):
+        assert N.get(wwbank.fnv1(n)) == n, n
+    assert all(wwbank.fnv1(v) == k for k, v in N.items())
+    assert sounds.pretty('PLAY_SFX_BAT_BREAK') == 'Bat break'
+    need_game()
+    ww = os.path.join(smb4paths.ASSETS, 'audio', 'wwise')
+    ids = set()
+    for _, _, bs in sounds.TABS:
+        for b in bs:
+            ids |= {oid for _, oid, _, _ in wwbank.read(os.path.join(ww, b))['hirc']}
+    assert set(N) <= ids, set(N) - ids
+    I = sounds.build_index(ww, N)
+    ev = wwbank.fnv1('PLAY_SFX_BAT_BREAK')
+    labs = [g['label'] for g in I['groups'].values() if ev in g['events']]
+    assert labs and all(l.startswith('Bat break') for l in labs), labs
+
+@test
+def sound_names_guesser():
+    # tools/soundnames.py rediscovers the 8 MODLOG names from patterns x its built-in words (incremental FNV-1).
+    import wwbank, soundnames
+    want = {wwbank.fnv1(n): n for n in sounds_known_names()}
+    got = soundnames.guess(set(want), words='BAT BALL IMPACT HIT BUNT BREAK DROP DIRT SWING THROW'.split(),
+                           prefixes=('PLAY_', 'PLAY_SFX_'), depth=4)
+    assert got == want, set(want.values()) - set(got.values())
+def sounds_known_names():
+    return ('PLAY_SFX_BAT_BALL_IMPACT_HIT', 'PLAY_SFX_BAT_BALL_IMPACT_BUNT', 'PLAY_SFX_BAT_BREAK', 'PLAY_SFX_BAT_DROP',
+            'PLAY_SFX_BAT_DROP_DIRT', 'PLAY_SFX_BAT_SWING', 'PLAY_SFX_BAT_THROW', 'PLAY_SFX_BALL_THROW')
+
+def _riff(path, tag, ch, rate, bits, data):
+    fmt = struct.pack('<HHIIHH', tag, ch, rate, rate * ch * bits // 8, ch * bits // 8, bits)
+    with open(path, 'wb') as f:
+        f.write(b'RIFF' + struct.pack('<I', 4 + 8 + len(fmt) + 8 + len(data)) + b'WAVE' + b'fmt ' +
+                struct.pack('<I', len(fmt)) + fmt + b'data' + struct.pack('<I', len(data)) + data)
+
+@test
+def sound_wav_convert():
+    # to_pack_wav: 8-bit unsigned / 24-bit / float / 6-channel WAVs -> 16-bit, at most stereo, same peak; empty or
+    # not-a-WAV files -> a plain ModError (shown to the player as is).
+    import tempfile, shutil
+    import site; sys.path.append(site.getusersitepackages())
+    import numpy as np
+    from smb4 import sounds, edits
+    from smb4.modmgr import ModError
+    tmp = tempfile.mkdtemp(prefix='smb4_wav_')
+    try:
+        t = np.sin(np.linspace(0, 200 * np.pi, 4800)) * 0.5
+        cases = {
+            'u8.wav': (1, 1, 8, (t * 127 + 128).astype(np.uint8).tobytes()),
+            's24.wav': (1, 1, 24, b''.join(int(v * 8388607).to_bytes(3, 'little', signed=True) for v in t)),
+            'f32.wav': (3, 1, 32, t.astype('<f4').tobytes()),
+            'six.wav': (1, 6, 16, np.repeat((t * 32767).astype('<i2')[:, None], 6, 1).tobytes()),
+        }
+        for name, (tag, ch, bits, data) in cases.items():
+            src, dst = os.path.join(tmp, name), os.path.join(tmp, 'out_' + name)
+            _riff(src, tag, ch, 22050, bits, data)
+            info = sounds.to_pack_wav(src, dst)
+            x, sr = edits.read_wav(dst)
+            assert sr == 22050 and x.shape[1] == min(ch, 2) and info['channels'] == x.shape[1], (name, x.shape)
+            assert abs(np.abs(x).max() - 0.5) < 0.01, (name, np.abs(x).max())
+            assert abs(info['seconds'] - 4800 / 22050) < 1e-3, info
+        _riff(os.path.join(tmp, 'empty.wav'), 1, 1, 22050, 16, b'')
+        open(os.path.join(tmp, 'text.wav'), 'w').write('not a sound')
+        for bad in ('empty.wav', 'text.wav'):
+            try:
+                sounds.to_pack_wav(os.path.join(tmp, bad), os.path.join(tmp, 'x.wav'))
+                raise AssertionError(bad + ' accepted')
+            except ModError as e:
+                assert 'Traceback' not in str(e) and bad in str(e), str(e)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def sound_preview():
+    # preview_wav decodes an embedded (foley) and a streamed (umpire) original into the cache once.
+    import tempfile, shutil
+    from smb4 import sounds, edits
+    I = _sound_index()
+    try:
+        edits.find_vgmstream()
+    except edits.EditError:
+        raise Skip('vgmstream not found')
+    stream = next(int(k) for k, e in I['media'].items() if e['bank'] == 'sb_vo_umpire.bnk' and e['kind'] == 'stream'
+                  and not e['prefetched'])
+    tmp = tempfile.mkdtemp(prefix='smb4_prev_')
+    try:
+        for mid in (33139349, stream):
+            p = sounds.preview_wav(I, mid, smb4paths.ASSETS, tmp)
+            x, sr = edits.read_wav(p)
+            assert len(x) > 0 and sr > 0, mid
+            t = os.path.getmtime(p)
+            assert sounds.preview_wav(I, mid, smb4paths.ASSETS, tmp) == p and os.path.getmtime(p) == t
+        url = sounds.wav_data_url(p)
+        assert url.startswith('data:audio/wav;base64,')
+        # a prefetched sound plays whole: from its loose .wem, not the start stored in the bank
+        pre = next(int(k) for k, e in I['media'].items() if e['prefetched'])
+        x, sr = edits.read_wav(sounds.preview_wav(I, pre, smb4paths.ASSETS, tmp))
+        y, ysr = edits.decode_wem(open(os.path.join(smb4paths.ASSETS, 'audio', 'wwise', '%d.wem' % pre), 'rb').read())
+        assert len(x) == len(y), (len(x), len(y))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+def _tone(path, hz, secs=0.4, sr=48000):
+    import site; sys.path.append(site.getusersitepackages())
+    import numpy as np
+    from smb4 import edits as E
+    t = np.arange(int(secs * sr)) / sr
+    E.write_wav(path, (0.4 * np.sin(2 * np.pi * hz * t))[:, None].astype(np.float32), sr)
+    return path
+
+def _peak_hz(x, sr):
+    import numpy as np
+    spec = np.abs(np.fft.rfft(x[:, 0]))
+    return np.argmax(spec) * sr / (2 * (len(spec) - 1))
+
+@test
+def soundpack_round_trip():
+    # A sound pack = mod.json (made_with "SMB4 Sound Tool", wwise op for embedded, stream op for streamed media) +
+    # audio/<id>.wav (16-bit) in the pack folder; re-saving an opened pack bumps the version and keeps one zip.
+    # vgmstream is not needed to save or open (only to play originals).
+    import json, shutil, tempfile, zipfile
+    from smb4 import soundpack, edits
+    I = _sound_index()
+    stream = next(int(k) for k, e in I['media'].items() if e['bank'] == 'sb_vo_umpire.bnk' and e['kind'] == 'stream'
+                  and not e['prefetched'])
+    tmp = tempfile.mkdtemp(prefix='smb4_sp_')
+    old = os.environ.get('SMB4_VGMSTREAM'), os.environ.get('SMB4_TEXTURE_PACKS')
+    os.environ['SMB4_VGMSTREAM'] = os.path.join(tmp, 'missing.exe')
+    os.environ['SMB4_TEXTURE_PACKS'] = folder = os.path.join(tmp, 'packs')
+    try:
+        a, b = _tone(os.path.join(tmp, 'a.wav'), 1000), _tone(os.path.join(tmp, 'b.wav'), 2000)
+        mod = soundpack.save_pack({'name': 'My Sounds', 'author': 'me', 'items': {33139349: a, stream: b}}, I)
+        assert mod['made_with'] == 'SMB4 Sound Tool' and mod['version'] == '1.0.0', mod
+        assert sorted(mod['ops'], key=lambda o: o['media']) == sorted([
+            {'op': 'wwise', 'bank': 'audio/wwise/sb_sfx_foley.bnk', 'media': 33139349, 'wav': 'audio/33139349.wav'},
+            {'op': 'stream', 'media': stream, 'wav': 'audio/%d.wav' % stream}], key=lambda o: o['media']), mod['ops']
+        zips = [f for f in os.listdir(folder) if f.endswith('.zip')]
+        assert zips == ['My Sounds.zip'], zips
+        z = os.path.join(folder, zips[0])
+        with zipfile.ZipFile(z) as zf:
+            assert sorted(zf.namelist()) == sorted(['mod.json', 'audio/33139349.wav', 'audio/%d.wav' % stream])
+        p = soundpack.read_pack(z)
+        assert (p['name'], p['author'], p['version'], p['file']) == ('My Sounds', 'me', '1.0.0', z)
+        assert set(p['items']) == {33139349, stream}
+        x, sr = edits.read_wav(p['items'][stream])
+        assert abs(_peak_hz(x, sr) - 2000) < 10
+        mod2 = soundpack.save_pack(p, I)
+        assert mod2['version'] == '1.0.1' and mod2['id'] == mod['id']
+        assert [f for f in os.listdir(folder) if f.endswith('.zip')] == ['My Sounds.zip']
+        try:
+            soundpack.save_pack({'name': 'Empty', 'items': {}}, I)
+            raise AssertionError('empty pack saved')
+        except Exception as e:
+            assert 'Nothing replaced yet' in str(e), e
+    finally:
+        for k, v in zip(('SMB4_VGMSTREAM', 'SMB4_TEXTURE_PACKS'), old):
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def soundpack_kinds():
+    # The pack folder lists texture and sound packs (kind), never ordinary mods (aluminum-bat has sound ops too);
+    # each tool refuses the other kind with a plain reason.
+    import json, shutil, tempfile
+    from smb4 import soundpack, packs, texturetool, logotool
+    from smb4.modmgr import is_pack, load_mod, ModError
+    I = _sound_index()
+    tmp = tempfile.mkdtemp(prefix='smb4_kinds_')
+    old = os.environ.get('SMB4_TEXTURE_PACKS')
+    os.environ['SMB4_TEXTURE_PACKS'] = folder = os.path.join(tmp, 'packs')
+    try:
+        soundpack.save_pack({'name': 'Snd', 'items': {33139349: _tone(os.path.join(tmp, 'a.wav'), 1000)}}, I)
+        tp = os.path.join(tmp, 'tp'); os.makedirs(os.path.join(tp, 'tex'))
+        open(os.path.join(tp, 'tex', 'a.png'), 'wb').write(b'x')
+        json.dump({'id': 'tp', 'name': 'Tex', 'version': '1.0.0', 'made_with': 'SMB4 Texture Tool', 'ops': [
+            {'op': 'loose', 'path': 'characters/x.png.mt.stream', 'png': 'tex/a.png'}]}, open(os.path.join(tp, 'mod.json'), 'w'))
+        logotool.zip_package(tp, os.path.join(folder, 'Tex.zip'))
+        logotool.zip_package(lab_pkg('mods/packages/aluminum-bat'), os.path.join(folder, 'Bat.zip'))
+        rows = {r['name']: r for r in packs.scan()}
+        assert rows['Snd']['ok'] and rows['Snd']['kind'] == 'sound', rows['Snd']
+        assert rows['Tex']['ok'] and rows['Tex']['kind'] == 'texture', rows['Tex']
+        assert not rows['Aluminum bat']['ok'], rows['Aluminum bat']
+        assert not is_pack(load_mod(os.path.join(ROOT, 'mods', 'packages', 'aluminum-bat')))
+        for fn, z in ((texturetool.read_pack, 'Snd.zip'), (soundpack.read_pack, 'Tex.zip')):
+            try:
+                fn(os.path.join(folder, z))
+                raise AssertionError(z + ' opened')
+            except (ModError, ValueError) as e:
+                assert 'Traceback' not in str(e) and ('Texture Tool' in str(e) or 'Sound Tool' in str(e)
+                                                      or 'texture pack' in str(e)), str(e)
+    finally:
+        if old is None:
+            os.environ.pop('SMB4_TEXTURE_PACKS', None)
+        else:
+            os.environ['SMB4_TEXTURE_PACKS'] = old
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def soundpack_applies():
+    # Two sound packs on, both replacing the same embedded sound: the top one wins in the bank; restore = original.
+    import shutil, tempfile
+    from smb4 import soundpack, edits as E
+    import wwbank
+    from smb4.modmgr import Manager
+    I = _sound_index()
+    try:
+        E.find_vgmstream()
+    except E.EditError:
+        raise Skip('vgmstream not found')
+    mid = next(int(k) for k, e in I['media'].items() if e['bank'] == 'sb_alwaysloaded.bnk' and e['kind'] == 'embedded'
+               and not e['prefetched'])
+    tmp = tempfile.mkdtemp(prefix='smb4_spapply_')
+    old = os.environ.get('SMB4_TEXTURE_PACKS')
+    os.environ['SMB4_TEXTURE_PACKS'] = os.path.join(tmp, 'packs')
+    try:
+        fake = os.path.join(tmp, 'assets'); os.makedirs(os.path.join(fake, 'audio', 'wwise'))
+        rel = 'audio/wwise/sb_alwaysloaded.bnk'
+        shutil.copyfile(os.path.join(smb4paths.ASSETS, rel), os.path.join(fake, rel))
+        before = open(os.path.join(fake, rel), 'rb').read()
+        low = soundpack.save_pack({'name': 'Low', 'items': {mid: _tone(os.path.join(tmp, 'l.wav'), 500)}}, I)
+        top = soundpack.save_pack({'name': 'Top', 'items': {mid: _tone(os.path.join(tmp, 't.wav'), 3000)}}, I)
+        mm = Manager(home=os.path.join(tmp, 'home'), assets=fake, check_running=False, on_log=lambda s: None)
+        mm.set_texture_packs([top['id'], low['id']])
+        mm.apply()
+        x, sr = E.decode_wem(wwbank.media(wwbank.read(os.path.join(fake, rel)), mid))
+        assert abs(_peak_hz(x, sr) - 3000) < 20, _peak_hz(x, sr)
+        mm.restore()
+        assert open(os.path.join(fake, rel), 'rb').read() == before
+    finally:
+        if old is None:
+            os.environ.pop('SMB4_TEXTURE_PACKS', None)
+        else:
+            os.environ['SMB4_TEXTURE_PACKS'] = old
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def sound_api_flow():
+    # The Sound Tool window's API without a window: 9 tabs, replace a bat sound, save into the pack folder, reopen it;
+    # a prefetched sound is refused in plain words.
+    import shutil, tempfile
+    import smb4sound_api
+    I = _sound_index()
+    pre = next(int(k) for k, e in I['media'].items() if e['prefetched'])
+    tmp = tempfile.mkdtemp(prefix='smb4_sapi_')
+    old = os.environ.get('SMB4_TEXTURE_PACKS')
+    os.environ['SMB4_TEXTURE_PACKS'] = folder = os.path.join(tmp, 'packs')
+    try:
+        api = smb4sound_api.SoundApi(home=os.path.join(tmp, 'home'), game=smb4.GAME)
+        api._load_index()
+        st = api.state()['ok']
+        assert [t['key'] for t in st['tabs']] == [t for t, _, _ in __import__('smb4.sounds').sounds.TABS] and st['ready']
+        g = api.groups('bat', 0)['ok']['groups']
+        assert g
+        r = api.replace(33139349, _tone(os.path.join(tmp, 'a.wav'), 1000))['ok']
+        assert r['mine'] and r['id'] == 33139349, r
+        assert api.state()['ok']['replaced'] == 1 and api.state()['ok']['dirty']
+        assert api.play_mine(33139349)['ok'].startswith('data:audio/wav;base64,')
+        assert any(s['mine'] for s in api.only_mine()['ok']['sounds'])
+        api.set_info('Api Pack', 'me')
+        saved = api.save()['ok']
+        assert os.path.isfile(saved['zip']) and not api.state()['ok']['dirty'], saved
+        api.new_pack()
+        assert api.state()['ok']['replaced'] == 0
+        api.open_pack(saved['zip'])
+        st = api.state()['ok']
+        assert st['replaced'] == 1 and st['pack']['name'] == 'Api Pack' and not st['dirty'], st
+        e = api.replace(pre, _tone(os.path.join(tmp, 'b.wav'), 500))
+        assert "can't be replaced yet" in e.get('error', ''), e
+        api.undo(33139349)
+        assert api.state()['ok']['replaced'] == 0 and api.state()['ok']['dirty']
+        ask = api.new_pack()['ok']
+        assert ask.get('ask') == 'drop', ask
+    finally:
+        if old is None:
+            os.environ.pop('SMB4_TEXTURE_PACKS', None)
+        else:
+            os.environ['SMB4_TEXTURE_PACKS'] = old
+        shutil.rmtree(tmp, ignore_errors=True)
+
+def _sapi(tmp):
+    """A SoundApi on the real game with its pack folder in tmp (caller restores SMB4_TEXTURE_PACKS)."""
+    import smb4sound_api
+    api = smb4sound_api.SoundApi(home=os.path.join(tmp, 'home'), game=smb4.GAME)
+    api._ix = _sound_index()
+    return api
+
+def _sapi_run(prefix, body):
+    import shutil, tempfile
+    need_game()
+    tmp = tempfile.mkdtemp(prefix=prefix)
+    old = os.environ.get('SMB4_TEXTURE_PACKS')
+    os.environ['SMB4_TEXTURE_PACKS'] = os.path.join(tmp, 'packs')
+    try:
+        body(tmp)
+    finally:
+        if old is None:
+            os.environ.pop('SMB4_TEXTURE_PACKS', None)
+        else:
+            os.environ['SMB4_TEXTURE_PACKS'] = old
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def sound_api_close_asks():
+    # Closing the Sound Tool with unsaved changes asks first (like the Texture Tool); nothing changed: closes.
+    def body(tmp):
+        api = _sapi(tmp)
+        assert api.close_request()['ok'] == 'close'
+        api.replace(33139349, _tone(os.path.join(tmp, 'a.wav'), 1000))
+        assert api.close_request()['ok'] == 'ask_unsaved'
+        api._saving = True
+        assert api.close_request()['ok'] == 'busy'
+    _sapi_run('smb4_sclose_', body)
+
+@test
+def sound_api_rereplace_dirty():
+    # Replacing a sound again after saving (same work file name) still counts as an unsaved change.
+    def body(tmp):
+        api = _sapi(tmp)
+        api.replace(33139349, _tone(os.path.join(tmp, 'a.wav'), 1000))
+        api.set_info('Again', 'me')
+        assert 'ok' in api.save()
+        assert not api.state()['ok']['dirty']
+        api.replace(33139349, _tone(os.path.join(tmp, 'b.wav'), 2000))
+        assert api.state()['ok']['dirty'] and api.close_request()['ok'] == 'ask_unsaved'
+    _sapi_run('smb4_sredo_', body)
+
+@test
+def sound_api_two_windows():
+    # Two Sound Tool windows keep their own unsaved work: opening the second doesn't wipe the first's WAVs.
+    def body(tmp):
+        a = _sapi(tmp)
+        a.replace(33139349, _tone(os.path.join(tmp, 'a.wav'), 1000))
+        _sapi(tmp)
+        assert os.path.isfile(a._pack['items'][33139349])
+        assert a.play_mine(33139349)['ok'].startswith('data:audio/wav')
+    _sapi_run('smb4_stwo_', body)
+
+@test
+def sound_api_pick_game_asks():
+    # Picking another game folder drops the pack: with unsaved changes it asks first (before any dialog).
+    def body(tmp):
+        api = _sapi(tmp)
+        api.replace(33139349, _tone(os.path.join(tmp, 'a.wav'), 1000))
+        ask = api.pick_game()['ok']
+        assert isinstance(ask, dict) and ask.get('ask') == 'drop', ask
+        assert api.state()['ok']['replaced'] == 1
+    _sapi_run('smb4_sgame_', body)
+
+@test
+def sound_index_nodata_locked():
+    # Streamed sounds with no loose <id>.wem in the game have no sound data: locked with a plain reason, refused.
+    from smb4 import sounds, soundpack
+    I = _sound_index()
+    ww = os.path.join(smb4paths.ASSETS, 'audio', 'wwise')
+    have = set(os.listdir(ww))
+    gone = [k for k, e in I['media'].items() if e['kind'] == 'stream' and '%s.wem' % k not in have]
+    assert gone, 'expected some streamed sounds without a .wem'
+    for k in gone:
+        r = sounds._row(I, k)
+        assert r['locked'] and 'no sound data in this game' in r['why'], r
+    try:
+        soundpack._op(I, int(gone[0]))
+        raise AssertionError('no-data sound accepted')
+    except __import__('smb4.modmgr').modmgr.ModError as e:
+        assert 'no sound data' in str(e), e
+
+@test
+def sound_app_selftest():
+    import tempfile, smb4sound_app, smb4texture_app
+    need_game()
+    assert smb4sound_app.VERSION == smb4texture_app.VERSION
+    d = tempfile.mkdtemp(prefix='smb4_sapp_')
+    f, old = os.path.join(d, 'out.txt'), os.environ.get('SMB4_TEXTURE_PACKS')
+    os.environ['SMB4_TEXTURE_PACKS'] = os.path.join(d, 'packs')     # never the player's pack folder
+    try:
+        smb4sound_app.main(['--selftest', f])
+    finally:
+        if old is None:
+            os.environ.pop('SMB4_TEXTURE_PACKS', None)
+        else:
+            os.environ['SMB4_TEXTURE_PACKS'] = old
+    lines = open(f, encoding='utf-8').read().splitlines()
+    assert lines[0].startswith('SMB4 Sound Tool') and sum(':' in l and l.split(':')[1].strip().isdigit()
+                                                         for l in lines[1:]) == 9, lines
+
+@test
+def sound_mock_covers_api():
+    # mock_sound.js fakes every SoundApi method the page can call (so the page can be designed without the game).
+    import re, smb4sound_api
+    pub = {n for n in dir(smb4sound_api.SoundApi) if not n.startswith('_') and callable(getattr(smb4sound_api.SoundApi, n))}
+    mock = open(os.path.join(ROOT, 'tools', 'ui', 'mock_sound.js'), encoding='utf-8').read()
+    page = open(os.path.join(ROOT, 'tools', 'ui', 'sound.js'), encoding='utf-8').read()
+    missing = {n for n in pub if not re.search(r'\b%s\s*[:(]' % n, mock)}
+    assert not missing, missing
+    used = set(re.findall(r'api\.(\w+)\(', page))
+    assert used <= pub, used - pub
+
+@test
+def mm_packs_kinds():
+    # The mod manager's Packs window lists texture and sound packs together (kind per row); Edit... opens the
+    # matching tool on the pack's zip.
+    import json, shutil, tempfile
+    import smb4mm_api as A
+    from smb4 import soundpack, logotool
+    I = _sound_index()
+    tmp = tempfile.mkdtemp(prefix='mm_packs_')
+    old = os.environ.get('SMB4_TEXTURE_PACKS')
+    os.environ['SMB4_TEXTURE_PACKS'] = folder = os.path.join(tmp, 'packs')
+    try:
+        snd = soundpack.save_pack({'name': 'Snd', 'items': {33139349: _tone(os.path.join(tmp, 'a.wav'), 1000)}}, I)
+        tp = os.path.join(tmp, 'tp'); os.makedirs(os.path.join(tp, 'tex'))
+        open(os.path.join(tp, 'tex', 'a.png'), 'wb').write(b'x')
+        json.dump({'id': 'tp', 'name': 'Tex', 'version': '1.0.0', 'made_with': 'SMB4 Texture Tool', 'ops': [
+            {'op': 'loose', 'path': 'characters/x.png.mt.stream', 'png': 'tex/a.png'}]}, open(os.path.join(tp, 'mod.json'), 'w'))
+        logotool.zip_package(tp, os.path.join(folder, 'Tex.zip'))
+        api = A.MmApi(home=os.path.join(tmp, 'home'), game=smb4.GAME)
+        d = api.packs_list()['ok']
+        kinds = {r['name']: r['kind'] for r in d['avail']}
+        assert kinds == {'Snd': 'sound', 'Tex': 'texture'}, d
+        calls = []
+        api.open_tool = lambda name, args=(): calls.append((name, list(args))) or {'ok': True}
+        api.packs_edit(snd['id']); api.packs_edit('tp')
+        assert calls == [('SMB4SoundTool', ['--open', os.path.join(folder, 'Snd.zip')]),
+                         ('SMB4TextureTool', ['--open', os.path.join(folder, 'Tex.zip')])], calls
+    finally:
+        if old is None:
+            os.environ.pop('SMB4_TEXTURE_PACKS', None)
+        else:
+            os.environ['SMB4_TEXTURE_PACKS'] = old
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def sound_index_rebuilds():
+    # load_index reuses index.json while the banks are unchanged and rebuilds after a bank changes (game update).
+    import shutil, tempfile
+    from smb4 import sounds
+    need_game()
+    tmp = tempfile.mkdtemp(prefix='smb4_sndidx_')
+    try:
+        ww, cache = os.path.join(tmp, 'ww'), os.path.join(tmp, 'cache')
+        os.makedirs(ww)
+        for b in ('sb_sfx_cinematic.bnk', 'sb_vo_umpire.bnk'):
+            shutil.copy2(os.path.join(smb4paths.ASSETS, 'audio', 'wwise', b), ww)
+        a = sounds.load_index(ww, cache)
+        real, calls = sounds.build_index, []
+        sounds.build_index = lambda *x, **k: calls.append(1) or real(*x, **k)
+        try:
+            b = sounds.load_index(ww, cache)
+            assert not calls and b == a
+            os.utime(os.path.join(ww, 'sb_vo_umpire.bnk'), (1, 1))
+            sounds.load_index(ww, cache)
+            assert calls == [1]
+        finally:
+            sounds.build_index = real
+    finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
 if __name__ == '__main__':

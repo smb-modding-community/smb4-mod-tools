@@ -3,6 +3,18 @@
 From 2.2.0 on, each release is one program: `SMB4ModManager.exe` (Mod Manager, Texture Tool and Logo Tool in one)
 plus `SHA256SUMS.txt`. (2.1.0 was `SMB4ModTools-<version>.zip` with three programs.)
 
+## 2.10.0 (2026-12-20): Sound Tool, sound packs
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **Sound Tool (new):** in the mod manager, **Make a Sound Pack...** opens a window that lists the game's sounds by
+  tab (Bat & ball, Crowd, Stadium, Music, Announcer, Umpire, Players, Menus & HUD, Japanese) and group. Play the
+  original, **Replace** it with your own WAV (any bit depth or rate: it is converted), **Undo**, replace a whole
+  group, search by name or number. Music is cut or padded to the original's length. A few sounds can't be replaced
+  yet (they are marked and say why). Closing the window or starting over asks first if your pack isn't saved.
+- **Sound packs** save to the same pack folder as texture packs. The mod manager's **Packs...** window (was Texture
+  packs...) lists both kinds; the top one wins. Sound packs only change sounds: fine online.
+- Not yet heard in game through a sound pack made with the tool (the sound swap itself was proven in game before).
+
 ## 2.9.1 (2026-12-19): sticker map fix
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 

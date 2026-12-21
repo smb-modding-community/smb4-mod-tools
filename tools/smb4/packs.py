@@ -1,12 +1,13 @@
-"""packs: the texture pack folder (Minecraft style). Every .zip, or folder with a mod.json, in
-%USERPROFILE%\\SMB4 Texture Packs is a pack; picture-only packs are listed, anything else is skipped with a reason.
+"""packs: the pack folder (Minecraft style). Every .zip, or folder with a mod.json, in
+%USERPROFILE%\\SMB4 Texture Packs is a pack; texture packs (pictures only) and Sound Tool packs are listed, anything
+else is skipped with a reason.
 The Texture Tool keeps its own working files in `_editing` there (never listed). No UI here."""
 import os
 import shutil
 import tempfile
 import zipfile
 
-from .modmgr import ModError, is_texture_pack, load_mod, safe_rel
+from .modmgr import ModError, is_pack, is_sound_pack, is_texture_pack, load_mod, safe_rel
 
 EDITING = "_editing"
 
@@ -119,7 +120,7 @@ def scan(folder=None):
                                                       os.path.isfile(os.path.join(p, "mod.json"))):
             continue
         row = {"id": None, "name": os.path.splitext(f)[0], "author": "", "version": "", "description": "",
-               "file": p, "preview": None, "made_with": "", "ok": False, "why": ""}
+               "file": p, "preview": None, "made_with": "", "kind": "", "ok": False, "why": ""}
         try:
             m, row["preview"] = load_source(p)
         except ModError as e:
@@ -128,8 +129,10 @@ def scan(folder=None):
             continue
         row.update(id=m["id"], name=m["name"], author=m.get("author", ""), version=m["version"],
                    description=m.get("description", ""), made_with=m.get("made_with", ""))
-        if not is_texture_pack(m):
-            row["why"] = "not a texture pack (it changes more than pictures): add it in the mod manager instead"
+        row["kind"] = "sound" if is_sound_pack(m) else "texture"
+        if not is_pack(m):
+            row["why"] = "not a texture or sound pack (it changes more than pictures or sounds): add it in the mod " \
+                         "manager instead"
         elif m["id"] in seen:
             row["why"] = f"same pack as {seen[m['id']]}"
         else:

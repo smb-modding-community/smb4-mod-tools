@@ -538,12 +538,12 @@ def test_pattern(size, cells=8):
 MADE_WITH = "SMB4 Texture Tool"
 
 
-def pack_id(name, taken):
+def pack_id(name, taken, fallback="texture-pack"):
     """Mod id from a pack name: lowercase, accents stripped, anything but a-z0-9 becomes "-", at most 40 characters;
     "-2", "-3"... while the id is in `taken`."""
     import unicodedata
     s = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode("ascii").lower()
-    base = re.sub(r"[^a-z0-9]+", "-", s).strip("-")[:40].strip("-") or "texture-pack"
+    base = re.sub(r"[^a-z0-9]+", "-", s).strip("-")[:40].strip("-") or fallback
     pid, n = base, 1
     while pid in taken:
         n += 1
@@ -987,6 +987,9 @@ def read_pack(path, assets=None, cache_dir=None):
         except ModError as e:
             raise ModError(f"can't read it as a pack: {str(e).replace(tmp + os.sep, '').replace(tmp, 'the zip')}") \
                 from None
+        from smb4.modmgr import is_sound_pack
+        if is_sound_pack(m):
+            raise ValueError("this is a sound pack: open it in the Sound Tool")
         if not is_texture_pack(m):
             raise ValueError("not a texture pack (it changes more than pictures): the Texture Tool can't edit it")
         gear_ops = [o for o in m["ops"] if _is_gear_op(o)]

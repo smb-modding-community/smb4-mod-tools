@@ -1,7 +1,7 @@
 // SMB4 Mod Manager 2.0 page. All rules are in Python (smb4mm_api.MmApi); this draws state() and calls methods.
 const $ = (id) => document.getElementById(id);
-const FILTERS = ["All", "Stadiums", "Uniforms & Logos", "Gameplay", "Texture Packs"];
-const CHIP_ICON = { All: "star", Stadiums: "stadium", "Uniforms & Logos": "shirt", Gameplay: "pad", "Texture Packs": "image" };
+const FILTERS = ["All", "Stadiums", "Uniforms & Logos", "Gameplay", "Packs"];
+const CHIP_ICON = { All: "star", Stadiums: "stadium", "Uniforms & Logos": "shirt", Gameplay: "pad", Packs: "image" };
 let S = null;              // last state()
 let filter = "All", query = "", selected = null, reorderMode = false, busy = false;
 const T = () => (S && S.title) || "SMB4 Mod Manager";
@@ -42,7 +42,7 @@ function drawStatus() {
   const on = S.rows.filter((r) => r.on);
   const packs = on.filter((r) => r.pack).length;
   $("statusSub").textContent = " • " + S.status + " • " + (on.length - packs) + " enabled, " + packs +
-    " texture pack" + (packs === 1 ? "" : "s");
+    " pack" + (packs === 1 ? "" : "s");
   $("extras").textContent = S.extras.length ? " • Not a game file next to the exe: " + S.extras.join(", ") +
     " (runtime add-on?) - remove it before online play." : "";
 }
@@ -287,8 +287,8 @@ async function packsDialog() {
   const onBox = el("div", { cls: "lst" }), avBox = el("div", { cls: "lst" });
   const line = (p) => {
     const tr = el("div", { cls: "packrow", style: { padding: "6px 8px", cursor: "pointer" } },
-      p.preview ? el("img", { src: p.preview, alt: "" }) : el("div", { cls: "noimg" }),
-      el("div", null, el("div", { text: p.name, style: { fontWeight: 600 } }), el("div", { cls: "muted", text: (p.author ? "by " + p.author + " • " : "") + (p.description || "") })));
+      p.preview ? el("img", { src: p.preview, alt: "" }) : el("div", { cls: "noimg" }, icon(p.kind === "sound" ? "speaker" : "image")),
+      el("div", null, el("div", { text: p.name, style: { fontWeight: 600 } }), el("div", { cls: "muted", text: (p.kind === "sound" ? "Sound pack" : "Texture pack") + " • " + (p.author ? "by " + p.author + " • " : "") + (p.description || "") })));
     tr.addEventListener("click", () => { pick = p.id; draw(); });
     tr.addEventListener("dblclick", () => { pick = p.id; (on.some((x) => x.id === p.id) ? off : turnOn)(); });
     if (p.id === pick) tr.style.background = "rgba(41,182,246,.2)";
@@ -299,7 +299,7 @@ async function packsDialog() {
     on.forEach((p) => onBox.appendChild(line(p)));
     avail.forEach((p) => avBox.appendChild(line(p)));
     if (!on.length) onBox.appendChild(el("div", { cls: "muted", style: { padding: "10px" }, text: "No packs turned on." }));
-    if (!avail.length) avBox.appendChild(el("div", { cls: "muted", style: { padding: "10px" }, text: "Put texture pack .zip files in your pack folder." }));
+    if (!avail.length) avBox.appendChild(el("div", { cls: "muted", style: { padding: "10px" }, text: "Put texture or sound pack .zip files in your pack folder." }));
   };
   const turnOn = () => { const i = avail.findIndex((p) => p.id === pick); if (i >= 0) { on.unshift(avail[i]); avail.splice(i, 1); draw(); } };
   const off = () => { const i = on.findIndex((p) => p.id === pick); if (i >= 0) { const [p] = on.splice(i, 1); if (p.file) avail.push(p); draw(); } };
@@ -317,7 +317,7 @@ async function packsDialog() {
     el("button", { cls: "btn", text: "Up", onclick: () => mv(-1) }), el("button", { cls: "btn", text: "Down", onclick: () => mv(1) }),
     el("button", { cls: "btn", text: "Edit...", onclick: () => pick ? call(pywebview.api.packs_edit(pick)) : ui.alert(T(), "Pick a pack first, then click Edit...") }));
   const body = el("div", null,
-    el("div", { text: "Put texture pack .zip files in your pack folder; they show up here. Where two packs change the same picture, the one higher in 'Turned on' wins." }),
+    el("div", { text: "Put texture or sound pack .zip files in your pack folder; they show up here. Where two packs change the same picture or sound, the one higher in 'Turned on' wins." }),
     el("div", { cls: "muted", style: { margin: "4px 0 10px" }, text: "Pack folder: " + data.folder }),
     el("div", { cls: "packcols" }, el("div", null, el("div", { cls: "label", text: "Turned on (top wins)" }), onBox), side,
       el("div", null, el("div", { cls: "label", text: "Available" }), avBox)),
@@ -327,14 +327,14 @@ async function packsDialog() {
       el("button", { cls: "btn", text: "Refresh", onclick: reload })),
     data.skipped.length ? el("div", { cls: "muted", style: { marginTop: "8px" }, text: "Not listed: " + data.skipped.join("; ") }) : null);
   draw();
-  let v = await ui.modal("Texture Packs", body, [{ text: "Cancel", value: "cancel", cancel: true }, { text: "Done", value: "done", cls: "primary" }], { width: "980px" });
+  let v = await ui.modal("Packs", body, [{ text: "Cancel", value: "cancel", cancel: true }, { text: "Done", value: "done", cls: "primary" }], { width: "980px" });
   const ids = on.map((p) => p.id);
   if (v === "cancel" && ids.join() !== start.join())
-    v = (await ui.confirm(T(), "Keep your texture pack changes?", "Keep", "Discard")) ? "done" : "cancel";
+    v = (await ui.confirm(T(), "Keep your pack changes?", "Keep", "Discard")) ? "done" : "cancel";
   if (v !== "done") return;
   const changed = await call(pywebview.api.packs_set(ids));
   await refresh();
-  if (changed && await ui.confirm(T(), "Texture packs changed. Apply changes now?\n(Close the game first.)", "Apply now", "Later"))
+  if (changed && await ui.confirm(T(), "Packs changed. Apply changes now?\n(Close the game first.)", "Apply now", "Later"))
     job(pywebview.api.apply(false));
 }
 
@@ -391,6 +391,7 @@ function wire() {
   btn("packs", "image", packsDialog);
   btn("makePack", "brush", () => call(api.open_tool("SMB4TextureTool", [])));
   btn("makeLogo", "palette", () => call(api.open_tool("SMB4LogoTool", [])));
+  btn("makeSound", "speaker", () => call(api.open_tool("SMB4SoundTool", [])));
   btn("toggle", "power", () => { const id = needSelection(); if (id) toggle(id); });
   btn("remove", "trash", removeMod);
   btn("applyLaunch", "play", () => job(api.apply(true)));

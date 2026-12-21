@@ -285,6 +285,8 @@ class Cancelled(ModError):
 
 
 TEXTURE_PACK_OPS = frozenset({"texture", "loose", "gui_colour"})   # what the Texture Tool writes (pictures, tints)
+SOUND_PACK_OPS = frozenset({"wwise", "stream"})                     # what the Sound Tool writes
+SOUND_MADE_WITH = "SMB4 Sound Tool"
 
 
 STICKER_RX = re.compile(r"[A-Za-z0-9_]+_Sticker\d+")       # Texture Tool sticker meshes: <packid>_Sticker<n>
@@ -311,6 +313,18 @@ def is_texture_pack(mod):
     return bool(mod["ops"]) and all(op.get("op") in TEXTURE_PACK_OPS or _sticker_op(op, own) for op in mod["ops"])
 
 
+def is_sound_pack(mod):
+    """True for Sound Tool packs: made_with says so and every op swaps a sound. Ordinary mods with sound ops (e.g.
+    aluminum-bat) stay mods."""
+    return (mod.get("made_with") == SOUND_MADE_WITH and bool(mod["ops"]) and
+            all(op.get("op") in SOUND_PACK_OPS for op in mod["ops"]))
+
+
+def is_pack(mod):
+    """A texture pack or a sound pack (what the pack folder and the Packs window take)."""
+    return is_texture_pack(mod) or is_sound_pack(mod)
+
+
 def looks_only(mod):
     """True when every op of the loaded mod is in LOOKS_ONLY or makes the mod's own stickers (the user's narrow rule,
     2026-12-18: hiding or reshaping the park's own pieces stays not looks-only)."""
@@ -320,10 +334,11 @@ def looks_only(mod):
 
 # What the mod manager window shows (2.0): a category per mod and the filter chip it falls under. mod.json may set
 # "category" to one of CATEGORIES; otherwise mod_category works it out from the ops.
-CATEGORIES = ("Stadium", "Team", "Logo", "Equipment", "Sound", "Gameplay", "Texture Pack", "Debug", "Other")
+CATEGORIES = ("Stadium", "Team", "Logo", "Equipment", "Sound", "Gameplay", "Texture Pack", "Sound Pack", "Debug",
+              "Other")
 FILTER_OF = {c: "Gameplay" for c in CATEGORIES}
 FILTER_OF.update({"Stadium": "Stadiums", "Team": "Uniforms & Logos", "Logo": "Uniforms & Logos",
-                  "Texture Pack": "Texture Packs"})
+                  "Texture Pack": "Packs", "Sound Pack": "Packs"})
 STADIUM_OPS = frozenset({"fence", "physics_shape", "mesh", "mesh_bounds", "lightmap", "mesh_hide", "mesh_cut",
                          "mesh_add", "mesh_place", "crowd", "camera"})
 _STADIUM_RX = re.compile(r"Stadium(\d\d)")
@@ -344,7 +359,7 @@ def mod_category(mod, texture_pack=False):
     if mod.get("category") in CATEGORIES:
         return mod["category"]
     if texture_pack:
-        return "Texture Pack"
+        return "Sound Pack" if is_sound_pack(mod) else "Texture Pack"
     kinds = {op.get("op") for op in mod["ops"]}
     if kinds & STADIUM_OPS or mod_parks(mod):
         return "Stadium"
@@ -907,10 +922,10 @@ class Manager:
             if not os.path.exists(os.path.join(stage, "mod.json")) and len(inner) == 1:
                 stage = os.path.join(stage, inner[0])
         m = load_mod(stage)
-        if texture_pack and not is_texture_pack(m):
+        if texture_pack and not is_pack(m):
             shutil.rmtree(os.path.join(self.home, "_incoming"), ignore_errors=True)
             other = sorted({op.get("op") for op in m["ops"]} - TEXTURE_PACK_OPS)
-            raise ModError(f"'{m['name']}' is not a texture pack: it also changes "
+            raise ModError(f"'{m['name']}' is not a texture or sound pack: it also changes "
                            f"{', '.join(other) or 'nothing'}. Use 'Add mod (.zip)...' for it.")
         dst = self.mod_dir(m["id"])
         shutil.rmtree(dst, ignore_errors=True)
@@ -965,7 +980,7 @@ class Manager:
         found = {r["id"]: r["file"] for r in packs.scan(folder) if r["ok"]}
         lib = self.library()
         for mid in ids:
-            if mid in lib and mid not in tp and not is_texture_pack(lib[mid]):
+            if mid in lib and mid not in tp and not is_pack(lib[mid]):
                 raise ModError(f"'{mid}' is already in your mod manager as an ordinary mod; that texture pack needs "
                                "another id (another name in the Texture Tool).")
             if mid in found:

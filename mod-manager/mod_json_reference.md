@@ -60,6 +60,8 @@ Options: `--home <dir>` (or env `SMB4MM_HOME`), `--assets <dir>` (tests use a co
   `archive` may also be a single-file archive (`Root`: `Root.mt`, no index; 2026-12-16, test `hud_scoreboard_pieces`).
 - `loose`: same, for a standalone `.png.mt.stream` file (path relative to `D3D12/assets`).
 - `wwise`: 16-bit WAV (mono/stereo) replaces one embedded media id (`wwpatch` rules).
+  Sound Tool packs (`made_with` "SMB4 Sound Tool", only `wwise`/`stream` ops) are **sound packs**: they live in the
+  pack folder and the Packs window like texture packs (`is_sound_pack`, guide [sound_packs.md](../tutorials/sound_packs.md)).
 - `cluster`: whole same-size cluster swap. It carries game-derived bytes: **personal use only, not for shared mods.**
 - `strings` 🔬: sets UI text by localization key, any length, through the cluster writer
   (`smb4/localization.py`, `smb4/clusterwrite.py`); `"set": {}` re-packs the file unchanged through our writer.

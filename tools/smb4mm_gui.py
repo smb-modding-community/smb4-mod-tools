@@ -3,7 +3,8 @@
 The page is tools/ui/mm.html; every button calls smb4mm_api.MmApi. Gameplay mods are for offline play only.
 Run: python -I tools/smb4mm_gui.py      Build the exe: see tools/build_exe.ps1
      python -I tools/smb4mm_gui.py --restore   (or SMB4ModManager.exe --restore): put every original back, no window
-     --texture [--open <pack.zip> | --selftest <file>]: the Texture Tool alone;  --logo: the Logo Tool alone
+     --texture [--open <pack.zip> | --selftest <file>]: the Texture Tool alone;  --logo: the Logo Tool alone;
+     --sound [--open <pack.zip> | --selftest <file>]: the Sound Tool alone
 The Texture Tool and Logo Tool also open as more windows of this program (MmApi.open_tool): one exe has all three.
 """
 import os
@@ -101,6 +102,9 @@ def main():
     if argv[:1] == ["--texture"]:   # SMB4ModManager.exe --texture [--open <pack.zip> | --selftest <file>]
         import smb4texture_app
         return smb4texture_app.main(argv[1:])
+    if argv[:1] == ["--sound"]:     # SMB4ModManager.exe --sound [--open <pack.zip> | --selftest <file>]
+        import smb4sound_app
+        return smb4sound_app.main(argv[1:])
     if argv[:1] == ["--logo"]:
         import smb4logo_app
         return smb4logo_app.main()

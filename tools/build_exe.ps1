@@ -35,7 +35,7 @@ VSVersionInfo(
 )
 "@ | Set-Content -Encoding utf8 build\version_info.txt
 
-foreach ($sv in 'tools\smb4logo_app.py', 'tools\smb4texture_app.py') {
+foreach ($sv in 'tools\smb4logo_app.py', 'tools\smb4texture_app.py', 'tools\smb4sound_api.py') {
     $v = (Select-String -Path $sv -Pattern '^VERSION = "([0-9.]+)"').Matches[0].Groups[1].Value
     if ($v -ne $ver) { throw "$sv is version $v, the mod manager is $ver" }
 }
@@ -52,7 +52,9 @@ $extra += @('--add-data', "$root\tools\ui;ui", '--hidden-import', 'smb4mm_api', 
             '--collect-all', 'webview', '--collect-all', 'clr_loader', '--hidden-import', 'clr',
             '--add-data', "$root\tools\smb4\texmaps;smb4/texmaps",
             '--hidden-import', 'smb4texture_app', '--hidden-import', 'smb4texture_api', '--hidden-import', 'smb4assets',
-            '--hidden-import', 'smb4logo_app', '--hidden-import', 'smb4logo_api')
+            '--hidden-import', 'smb4logo_app', '--hidden-import', 'smb4logo_api',
+            '--hidden-import', 'smb4sound_app', '--hidden-import', 'smb4sound_api',
+            '--add-data', "$root\tools\smb4\soundnames.json;smb4")
 
 python -m PyInstaller --noconfirm --clean --onefile --windowed --name $exe `
     --icon "$root\build\smb4mm.ico" --version-file "$root\build\version_info.txt" `
