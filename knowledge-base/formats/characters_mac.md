@@ -80,6 +80,12 @@ need listing (histogram of `code`), for example NOT / OR / TRUE.
 - AND (3) / OR (4) have exactly two children, NOT (5) one; nest pairs. One-node conditions are stored in the object.
 - A uniform is known by JerseyStyle + PantPattern + SockPattern + Stirrups (away and alternate uniforms use the same
   options ✅ in game 2026-12-22). There is no team id in the rules. In the saves: `tools/smb4/teams.py` (READ ONLY).
+  83 nodes too (4 different uniforms with ten values each ✅ 2026-12-22, chest protector).
+- **One team only** ✅ in game 2026-12-22: rules can also name options no stock rule reads. The game answers JerseyLabelFont,
+  JerseyLabelOutlineStyle (the away uniform's own value too), FrontNumberLoc, HomePark (the team's, whatever park is played
+  in), AudioStrikeout and AudioCrossingHome; wrong values showed nothing. HomeTeamUniform is not answered; AudioStolenBase
+  not tried. With the uniform's four, that is ten values: no two different teams have them all the same (138 teams checked);
+  only a copy of a team does. `charrules.TEAM`; optional, so packs with the four alone still load.
 - One picture for several uniforms = one rule each, and the stock rule gets one NOT per uniform. Conditions that long
   work: 1, 2 and 3 uniforms (up to 28 nodes; stock rules have 11 at most) all ✅ in game 2026-12-21 on the home uniform.
 - smb4mm ops: `team_picture`, `sleeve_logo` (new loose files + FrontEndShared; restored like any other op).

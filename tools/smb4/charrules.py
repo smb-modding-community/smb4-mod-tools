@@ -5,7 +5,8 @@ copies every rule that uses a stock picture, points the copy at a new file and a
 condition; the stock rule gets NOT(uniform), so exactly one of the two applies.
 
 A uniform = the option values of a team's uniform (what its players wear): {"JerseyStyle": 0, "PantPattern": 0,
-"SockPattern": 3, "Stirrups": 0}. These options are already read by stock rules. Teams have no id of their own there.
+"SockPattern": 3, "Stirrups": 0} plus the TEAM options (name font and outline, number side, home park, two team sounds).
+Teams have no id of their own there, but no two different teams have all ten the same.
 
 A see-through full-colour picture can also go on top of a part, on a layer the part doesn't use yet (sleeve_layer:
 the jersey uses layers 0-7, layer 8 is free; the recipe is the stock Head_Male_InnerMouth layer).
@@ -21,6 +22,9 @@ from . import clusterinsert as I
 from . import clusterwrite as W
 
 UNIFORM = ("JerseyStyle", "PantPattern", "SockPattern", "Stirrups")
+# Team options no stock rule reads, but the game answers them (in game 2026-12-22): with these a rule is for one team.
+# Optional, packs made with 2.11.0 don't have them. HomeTeamUniform is not answered; AudioStolenBase not tried.
+TEAM = ("JerseyLabelFont", "JerseyLabelOutlineStyle", "FrontNumberLoc", "HomePark", "AudioStrikeout", "AudioCrossingHome")
 ASSET = "assets/characters/baseball/Characters.mac"
 ARCHIVE = "FrontEndShared"
 STREAM = ".mt.stream"
@@ -129,11 +133,11 @@ def _set_text(d, li, obj, source, text):
 
 
 def _team(d, uniform):
-    if set(uniform) != set(UNIFORM):
+    if not set(UNIFORM) <= set(uniform) <= set(UNIFORM + TEAM):
         raise ValueError(f"a uniform needs {', '.join(UNIFORM)}")
     opt = options(d)
     try:
-        return _all([[(LEAF, 1, opt[c, int(uniform[c])])] for c in UNIFORM])
+        return _all([[(LEAF, 1, opt[c, int(uniform[c])])] for c in UNIFORM + TEAM if c in uniform])
     except KeyError as e:
         raise ValueError(f"the game has no uniform option {e.args[0]}") from None
 

@@ -4,19 +4,29 @@ memory; nothing is ever written.
     lg = read()                 # [{"id", "name", "teams": [{"id", "name", "uniforms": [{"name", "values", "sleeveless"}]}]}]
     wearers(lg, values)         # [(league, team, uniform)] that look the same to the game's picture rules
 
-"values" = the four options the rules can see (smb4/charrules.py UNIFORM). Two uniforms with the same four values can't
-be told apart: a picture made for one shows on both. Keys: knowledge-base/data/option_keys.md.
+"values" = the options the rules can see: the uniform's (smb4/charrules.py UNIFORM) and the team's (TEAM). Only a copy of
+a team has them all the same. A pack made with 2.11.0 has the uniform's four alone and shows on every team that has those.
+Keys: knowledge-base/data/option_keys.md.
 """
 import glob
 import os
 import sqlite3
 import zlib
 
-from .charrules import UNIFORM
+from .charrules import TEAM, UNIFORM
 
-# uniform name -> its keys in t_team_attributes: the four UNIFORM values, then the jersey cut (1 = sleeveless)
-SLOTS = {"Home": (23, 33, 34, 35, 21), "Away": (77, 79, 80, 81, 76)}
-SLOTS.update({f"Alternate {k + 1}": tuple(n + 8 * k for n in (116, 117, 118, 119, 115)) for k in range(6)})
+# uniform name -> its keys in t_team_attributes: the UNIFORM values, name font, outline, number side, then the jersey cut
+# (1 = sleeveless); TEAM_KEYS: home park, strikeout sound, crossing-home sound, the same for every uniform of a team
+SLOTS = {"Home": (23, 33, 34, 35, 86, 94, 96, 21), "Away": (77, 79, 80, 81, 91, 95, 97, 76)}
+SLOTS.update({f"Alternate {k + 1}": tuple(n + 8 * k for n in (116, 117, 118, 119, 120, 121, 122, 115)) for k in range(6)})
+TEAM_KEYS = (2, 108, 110)
+SLEEVELESS = (1, 3, 5, 7, 15, 17, 21)     # JerseyStyle values the game names Sleeveless...; most saves have no jersey cut
+
+
+def _values(o, keys):
+    v = {c: int(o.get(k) or 0) for c, k in zip(UNIFORM, keys)}
+    v.update({c: int(o[k]) for c, k in zip(TEAM, keys[4:7] + TEAM_KEYS) if o.get(k) is not None})
+    return v
 
 
 def _league(path):
@@ -35,7 +45,7 @@ def _league(path):
                                            "join t_teams t on t.GUID = l.GUID order by t.teamName"):
             o = opts.get(local, {})
             teams.append({"id": guid.hex(), "name": team, "uniforms": [
-                {"name": n, "values": {u: int(o.get(k) or 0) for u, k in zip(UNIFORM, keys)}, "sleeveless": o.get(keys[4]) == 1}
+                {"name": n, "values": _values(o, keys), "sleeveless": o.get(keys[7]) == 1 or o.get(keys[0]) in SLEEVELESS}
                 for n, keys in SLOTS.items() if o.get(keys[0]) is not None]})
     finally:
         c.close()
@@ -65,7 +75,8 @@ def read(saves=None):
 
 
 def wearers(leagues, values):
-    return [(g, t, u) for g in leagues for t in g["teams"] for u in t["uniforms"] if u["values"] == values]
+    """Everyone a rule with these values shows on."""
+    return [(g, t, u) for g in leagues for t in g["teams"] for u in t["uniforms"] if values.items() <= u["values"].items()]
 
 
 def _names(rows):
@@ -92,11 +103,11 @@ def warnings(leagues, target, sleeves=False):
         out.append(f"{target['team']}: this uniform is not in your leagues now (another league, or it was changed in the "
                    "team editor). The pack still works for the uniform it was made for; pick the team again to update it.")
     if same:
-        out.append(f"Also shows on: {_names(same)}. Those uniforms have the same jersey style, pants, socks and stirrups, "
-                   "and the game can't tell them apart. Change one of them in the team editor, then pick the team again here.")
+        out.append(f"Also shows on: {_names(same)}. To the game that is the same team: same uniform, name font, number "
+                   "side, home park and sounds. Change one of those in the team editor, then pick the team again here.")
     if own:
-        out.append(f"Also shows on this team's {', '.join(h[2]['name'] for h in own)} uniform: it has the same jersey style, "
-                   "pants, socks and stirrups.")
+        out.append(f"Also shows on this team's {', '.join(h[2]['name'] for h in own)} uniform: it looks the "
+                   "same to the game.")
     if far:
         out.append(f"In your other leagues it also shows on: {_names(far)}.")
     if sleeves and bare:

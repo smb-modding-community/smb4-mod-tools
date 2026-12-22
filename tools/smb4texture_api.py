@@ -28,7 +28,7 @@ from smb4 import teams  # noqa: E402
 from smb4.modmgr import ModError  # noqa: E402
 from smb4.uiapi import Bridge  # noqa: E402
 
-VERSION = "2.11.0"
+VERSION = "2.11.1"
 TITLE = f"SMB4 Texture Tool {VERSION}"
 THUMB = 48
 GEAR_TILE = 92
@@ -1203,13 +1203,15 @@ class TextureApi(Bridge):
                 "uniforms": [{"name": u["name"], "values": u["values"]} for u in t["uniforms"] if u["name"] in (uniforms or [])]}
 
     def _find_team(self, target):
-        """A target read from a pack ({"team", "uniforms"}) with the league and team it belongs to here, if any."""
+        """A target read from a pack ({"team", "uniforms"}) with the league and team it belongs to here, if any. A pack
+        from 2.11.0 gets the team's other values too: saving it again makes it for that team only."""
         for g in self._teams():
             for t in g["teams"]:
-                if t["name"] == target["team"] and all({"name": u["name"], "values": u["values"]} in
-                                                       [{"name": x["name"], "values": x["values"]} for x in t["uniforms"]]
+                now = {x["name"]: x["values"] for x in t["uniforms"]}
+                if t["name"] == target["team"] and all(u["values"].items() <= now.get(u["name"], {}).items()
                                                        for u in target["uniforms"]):
-                    return dict(target, league=g["id"], team_id=t["id"])
+                    return dict(target, league=g["id"], team_id=t["id"],
+                                uniforms=[dict(u, values=now[u["name"]]) for u in target["uniforms"]])
         return dict(target, league=None, team_id=None)
 
     def _target_view(self, t, sleeves=False):

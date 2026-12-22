@@ -127,9 +127,11 @@ Every piece except the ball can have its own version for one team (offline only)
    differ, so check the big and small ones.
 4. Add more logos the same way (another team, or another picture on the other sleeve).
 
-**"Also shows on..."**: the game knows a uniform only by its jersey style, pants, socks and stirrups. Two teams with
-the same four look the same to it, so both get the picture. Change one of those four in the game's team editor, then
-pick the team again in the tool. If you change a uniform later, pick the team again too and save the pack.
+**It goes to that team only.** The game has no team name to go by, so the tool uses everything it can see: jersey style,
+pants, socks, stirrups, name font and outline, number side, home park and two team sounds. If you change one of those in
+the team editor later, the picture stops showing: pick the team again in the tool, save the pack and apply it.
+**"Also shows on..."** appears only when another team has all of them the same, such as a copy of your team.
+Packs made with 2.11.0 went by the uniform alone: open the pack, save it and apply it again to make it one team's.
 A **sleeveless** uniform can't show a sleeve logo; the tool tells you.
 
 ## 3. Test pattern: "is this the right piece?"

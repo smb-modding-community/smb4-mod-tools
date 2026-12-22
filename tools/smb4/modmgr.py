@@ -74,6 +74,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import zipfile
 import zlib
 
@@ -479,9 +480,9 @@ def load_mod(folder):
                 if not os.path.isfile(f):
                     raise ModError(f"op {i}: file not in mod: {op[k]}")
         if op["op"] in ("team_picture", "sleeve_logo"):
-            from .charrules import UNIFORM
+            from .charrules import TEAM, UNIFORM
             u = op["uniform"]
-            if not (isinstance(u, dict) and set(u) == set(UNIFORM) and all(type(v) is int and v >= 0 for v in u.values())):
+            if not (isinstance(u, dict) and set(UNIFORM) <= set(u) <= set(UNIFORM + TEAM) and all(type(v) is int and v >= 0 for v in u.values())):
                 raise ModError(f"op {i} ({op['op']}): 'uniform' must give a number for each of {', '.join(UNIFORM)}")
             if op["op"] == "sleeve_logo":
                 if op["side"] not in ("left", "right"):
@@ -862,8 +863,15 @@ class Manager:
 
     def save(self):
         tmp = self.state_path + ".tmp"
-        json.dump(self.state, open(tmp, "w"), indent=1, sort_keys=True)
-        os.replace(tmp, self.state_path)
+        with open(tmp, "w") as f:
+            json.dump(self.state, f, indent=1, sort_keys=True)
+        for wait in (0.05, 0.1, 0.2, 0.5, 1, 2, None):   # Windows (virus scanner, indexer) can hold the file for a moment
+            try:
+                return os.replace(tmp, self.state_path)
+            except PermissionError:
+                if wait is None:
+                    raise
+                time.sleep(wait)
 
     def game(self, rel):
         return os.path.join(self.assets, *rel.split("/"))
@@ -1574,7 +1582,9 @@ class Manager:
                     (mid, op["uniform"], dict(op, png=os.path.join(d, op["png"]))))
         for uni, logos in sorted(sleeve.items()):
             self._sleeve_logos(rules, uni, logos, added)
-        for mid, op, d in ops:
+        # shortcut: an old pack's 4-option uniform also fits a new pack's team. Pictures: the exact one goes first, so it
+        # wins; sleeve logos: the game picks one. Give sleeve_layer a NOT if anyone mixes such packs.
+        for mid, op, d in sorted(ops, key=lambda o: -len(o[1]["uniform"])):
             self._cancel_point()
             if op["op"] != "team_picture":
                 continue

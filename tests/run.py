@@ -644,6 +644,26 @@ def modmgr_save_snapshots():
         shutil.rmtree(tmp, ignore_errors=True)
 
 @test
+def modmgr_save_waits_for_a_held_file():
+    # Windows can hold state.json for a moment (virus scanner): saving waits and tries again instead of stopping an apply
+    import tempfile
+    from unittest import mock
+    from smb4 import modmgr
+    real, calls = os.replace, []
+    def busy(a, b):
+        calls.append(b)
+        if len(calls) < 3:
+            raise PermissionError(5, 'Access is denied')
+        return real(a, b)
+    with tempfile.TemporaryDirectory() as tmp:
+        m = modmgr.Manager.__new__(modmgr.Manager)
+        m.state, m.state_path = {'enabled': ['x']}, os.path.join(tmp, 'state.json')
+        with mock.patch.object(modmgr.os, 'replace', busy):
+            m.save()
+        assert len(calls) == 3 and 'x' in open(m.state_path).read()
+
+
+@test
 def modmgr_one_state_home():
     # S3: one state for the CLI (Store Python: AppData virtualized), the window/exe and the Logo Tool, in
     # %USERPROFILE%\SMB4 Mod Manager\state; old %LOCALAPPDATA%\smb4mm states adopted once, by hash; old states
@@ -3420,6 +3440,11 @@ def charrules_team_picture():
     for stock in (jersey, chest, shoe):
         assert R.team_picture(d, stock % 'MSK', stock % 'T01', moose) == 1
     assert R.team_picture(d, chest % 'MSK', chest % 'T02', away) == 1
+    e, opt = W.decode(b), R.options(W.decode(b))                    # one team only: the uniform plus the team's options
+    exact = dict(moose, JerseyLabelFont=12, JerseyLabelOutlineStyle=5, FrontNumberLoc=1, HomePark=15, AudioStrikeout=8, AudioCrossingHome=16)
+    assert R.team_picture(e, chest % 'MSK', chest % 'T01', exact) == 1
+    mac = CharMac(W.write(e)); used = {(mac.options[o]['category'], mac.options[o]['option_id']) for o in mac.leaf.values()}
+    assert set(exact.items()) <= used and all(k in opt for k in exact.items())
     for bad in ((chest % 'nope', chest % 'T03', moose), (chest % 'MSK', chest % 'T01', moose),
                 (chest % 'MSK', chest % 'T03', dict(moose, PantPattern=99))):
         try:
@@ -5251,6 +5276,29 @@ def teams_from_saves():
         lg = teams.read(tmp)
         w = teams.warnings(lg, dict(t(reds, 1), league=lg[1]['id']))
         assert len(w) == 1 and 'other leagues' in w[0] and 'Golds (Home)' in w[0], w
+        # same uniform, another home park or name font = another team to the game (in game 2026-12-22); a pack from 2.11.0
+        # knows the uniform alone: it warns, and opening it in the Texture Tool gives it the rest
+        same = {23: 4, 33: 1, 34: 2, 35: 0, 86: 7, 94: 3, 96: 1, 2: 20, 108: 14, 110: 28}
+        two = os.path.join(tmp, 'two'); os.makedirs(two)
+        _fake_league(two, 'Clash', [('Muggers', {**same, 116: 17}), ('Platypi', {**same, 2: 2}), ('Boomers', {**same, 86: 0}), ('Twins', same)])
+        cl = teams.read(two)
+        mug = next(x for x in cl[0]['teams'] if x['name'] == 'Muggers')
+        assert mug['uniforms'][0]['values'] == dict(
+            JerseyStyle=4, PantPattern=1, SockPattern=2, Stirrups=0, JerseyLabelFont=7, JerseyLabelOutlineStyle=3,
+            FrontNumberLoc=1, HomePark=20, AudioStrikeout=14, AudioCrossingHome=28)
+        mt = {'league': cl[0]['id'], 'team_id': mug['id'], 'team': 'Muggers', 'uniforms': [mug['uniforms'][0]]}
+        assert [u['sleeveless'] for u in mug['uniforms']] == [False, True]          # style 17 = a vest (in game 2026-12-22)
+        w = teams.warnings(cl, mt)
+        assert len(w) == 1 and 'Twins (Home)' in w[0] and 'Platypi' not in w[0] and 'Boomers' not in w[0], w
+        old = {'name': 'Home', 'values': {k: mug['uniforms'][0]['values'][k] for k in ('JerseyStyle', 'PantPattern', 'SockPattern', 'Stirrups')}}
+        w = teams.warnings(cl, dict(mt, uniforms=[old]))
+        assert 'Platypi (Home)' in w[0] and 'Boomers (Home)' in w[0], w
+        import smb4texture_api as TA
+        api = TA.TextureApi.__new__(TA.TextureApi)
+        api._teams = lambda: cl
+        got = api._find_team({'team': 'Muggers', 'uniforms': [old]})
+        assert got['team_id'] == mug['id'] and got['uniforms'][0]['values'] == mug['uniforms'][0]['values'], got
+        assert api._find_team({'team': 'Muggers', 'uniforms': [dict(old, name='Away')]})['team_id'] is None
         import shutil
         shutil.copyfile(p, os.path.join(tmp, 'league-copy.sav'))           # a franchise copy adds nothing ...
         assert [g['name'] for g in teams.read(tmp)] == ['Another', 'Test League']

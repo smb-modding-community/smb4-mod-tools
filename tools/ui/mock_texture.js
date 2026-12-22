@@ -208,8 +208,8 @@
 
   // Runtime state in mock
   let state = {
-    version: "2.11.0",
-    title: "SMB4 Texture Tool 2.11.0 (preview)",
+    version: "2.11.1",
+    title: "SMB4 Texture Tool 2.11.1 (preview)",
     game: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Super Mega Baseball 4",
     mode: "stadium",
     park: "Stadium05",
@@ -237,7 +237,7 @@
   function target(league, team, uniforms) {
     const t = TEAMS.find((g) => g.id === league).teams.find((x) => x.id === team);
     return { league, team_id: team, team: t.name, uniforms, warn: t.id === "t2" && uniforms.includes("Away") ?
-      ["Also shows on: River Kings (Away). Those uniforms have the same jersey style, pants, socks and stirrups, and the game can't tell them apart."] : [] };
+      ["Also shows on: River Kings (Away). To the game that is the same team: same uniform, name font, number side, home park and sounds."] : [] };
   }
   function slvChange(list) {
     slvHist.push(sleeves);

@@ -3,6 +3,22 @@
 From 2.2.0 on, each release is one program: `SMB4ModManager.exe` (Mod Manager, Texture Tool and Logo Tool in one)
 plus `SHA256SUMS.txt`. (2.1.0 was `SMB4ModTools-<version>.zip` with three programs.)
 
+## 2.11.1 (2026-12-22): sleeve logos and gear for exactly one team
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **Texture Tool, one team only:** a sleeve logo or a piece of gear for one team no longer shows on other teams that
+  happen to wear the same uniform style. The tool now goes by ten things the game knows about the team (uniform, name
+  font and outline, number side, home park, two team sounds) instead of four. Only an exact copy of the team still gets
+  the picture too, and the tool tells you.
+- **Made a pack with 2.11.0?** Open it in the Texture Tool, save it and apply it again. That makes it that team's only.
+- **Changed your team in the game's team editor?** After a new uniform, name font, number side, home park or team sound,
+  pick the team again in the tool, then save and apply.
+- The tool now says when a uniform is sleeveless: a sleeve logo can't show on it.
+- **Mod manager:** installing a mod could stop halfway when Windows briefly held the mod list file. It now waits and
+  tries again.
+- Still offline only for packs with a sleeve logo or one-team gear. Seen in game: sleeve logos on home, away and
+  alternate uniforms, a chest protector on the away uniform.
+
 ## 2.11.0 (2026-12-22): sleeve logos, gear for one team, gear in 3D
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 
