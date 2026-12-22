@@ -76,4 +76,8 @@ Not in Characters.mac (gameplay/text, not appearance): 48, 49, 51 (stance ✅), 
 | 35, 81, 119, 127, 135, 143, 151, 159 | Stirrups (None, AnkleCut, ShinCut) | 🔬 |
 | 108 / 109 / 110 | Team SFX: strikeout / stolen base / run scored | 🔬 |
 
+**Uniform = 4 values** (what `team_picture` / `sleeve_logo` can see), read by `tools/smb4/teams.py`: home 23/33/34/35,
+away 77/79/80/81, alternate k 116/117/118/119 + 8*(k-1); jersey cut 21 / 76 / 115 + 8*(k-1), 1 = Sleeveless. Home values
+matched the game's picture rules ✅ (Sirloins, Moose 2026-12-21).
+
 **To verify in game:** the home-park slot order (key 2 value → park; Moose 15 = Stade Royale), and one jersey-style change.

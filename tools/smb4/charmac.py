@@ -54,6 +54,12 @@ class CharMac:
         return {f['object']: (f['target'], f['array_index'])
                 for f in self.P[li] if f['list'] == self.node_list and f['user'] is None}
 
+    def inline_option(self, li):
+        """{object index: Option index} for the one-node conditions kept inside the objects of list li."""
+        at = {f['source'] for f in self.P[li] if f['list'] == self.node_list and f['user'] is None}
+        return {f['object']: f['target'] for f in self.P[li] if f['user'] is None and f['member_flag'] == 1
+                and f['list'] == self.option_list and f['source'] - 8 in at}
+
     def expr(self, first, count=None):
         """Condition as text, e.g. '(Physique=Skinny AND NOT(Pants=KneeCut))'."""
         def go(i):
@@ -78,6 +84,7 @@ class CharMac:
                 continue
             s = self.strings(l.index)
             cond = self.condition_of(l.index)
+            one = {k: '%(category)s=%(option)s' % self.options[o] for k, o in self.inline_option(l.index).items()}
             for k in range(l.count):
                 if name == 'CharacterPartMesh':
                     label, extra = s.get((k, 0), b''), s.get((k, 2), b'')     # mName, mFilePath
@@ -86,7 +93,7 @@ class CharMac:
                 fc = cond.get(k)
                 yield dict(list=name, object=k, name=label.decode('ascii', 'replace'),
                            extra=extra.decode('ascii', 'replace'),
-                           condition=self.expr(fc[0]) if fc else 'ALWAYS')
+                           condition=self.expr(fc[0]) if fc else one.get(k, 'ALWAYS'))
 
 
 def options(c_or_bytes):

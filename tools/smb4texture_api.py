@@ -6,7 +6,8 @@ Questions the page must ask first come back as {"ok": {"ask": kind, ...}}; the p
 the answer (drop=True / confirmed=True).
 Slow steps (reading a park, opening a pack, saving) are jobs: log lines, then their own event, then done/error.
 Equipment packs use the same piece calls (undo/reset/editor/save) with gear keys; the paint is red/green/blue
-zones (gear.zones_from_paint). Events: pieces {park, pieces}, thumb {key, url}, opened {state, select}, piece_updated {key, image, modified, note},
+zones (gear.zones_from_paint). A version of a piece for one team has its own key ("chest_protector@1", gear_for_team);
+sleeve logos are records like stickers (smb4/sleeves.py). Teams come from the league saves, read only. Events: pieces {park, pieces}, thumb {key, url}, opened {state, select}, piece_updated {key, image, modified, note},
 status <text>, saved {name, zip, added, profile, clashes, warn},
 park3d {park, state: building|ready|error, done, total, unused, message} (3D view: smb4.park3d, own thread).
 Library: smb4.texturetool. The window: smb4texture_app.py.
@@ -19,17 +20,23 @@ import sys
 import threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from smb4 import errorlog, gear, guicolour, logotool, modmgr, packs, park3d, texturetool as T  # noqa: E402
+from smb4 import errorlog, gear, gear3d, guicolour, logotool, modmgr, packs, park3d, texturetool as T  # noqa: E402
 from smb4 import guipreview as GP  # noqa: E402
+from smb4 import sleeves as SL  # noqa: E402
 from smb4 import stickers as S  # noqa: E402
+from smb4 import teams  # noqa: E402
 from smb4.modmgr import ModError  # noqa: E402
 from smb4.uiapi import Bridge  # noqa: E402
 
-VERSION = "2.10.1"
+VERSION = "2.11.0"
 TITLE = f"SMB4 Texture Tool {VERSION}"
 THUMB = 48
 GEAR_TILE = 92
 PREVIEW = 256
+MAX_SLEEVES = 60
+CLOTH = (176, 186, 204, 255)                     # the plain jersey of the sleeve logo preview
+OFFLINE = ("Play offline only with this pack: it has sleeve logos or pieces for one team. Restore the original files in the "
+           "mod manager before you play online.")
 GEAR_GROUPS = [("Catcher's gear and guards", lambda k: k in ("chest_protector", "shin_guards", "elbow_guard",
                                                              "ankle_guard")),
                ("Batting gloves", lambda k: k.startswith("batting_glove")),
@@ -67,6 +74,11 @@ def find_game_dir(home):
     return modmgr.find_game()[0]
 
 
+def base_key(k):
+    """The piece of a gear key: 'chest_protector@1' (a version for one team) -> 'chest_protector'."""
+    return k.split("@")[0]
+
+
 def key_of(ref):
     return ref["container"] + "|" + ref["asset"]
 
@@ -102,6 +114,9 @@ class TextureApi(Bridge):
         self._name, self._author = "", ""
         self._watch = {}
         self._stk, self._stk_hist = [], []       # sticker records (picture = PIL image); snapshots for undo
+        self._slv, self._slv_hist = [], []       # sleeve logo records (smb4/sleeves.py + "n"); snapshots for undo
+        self._targets = {}                       # gear key with "@" -> the team it is for (None until picked)
+        self._leagues = None                     # teams.read(), kept for this pack
         self._clean = frozenset()                # (key, picture) pairs at the last save: what 'saved' means
 
     # ---------- internals ----------
@@ -135,7 +150,10 @@ class TextureApi(Bridge):
 
     def _label(self, k):
         if self._mode == "equipment":
-            return gear.ITEMS[k]["label"] if k in gear.ITEMS else "a piece"
+            if base_key(k) not in gear.ITEMS:
+                return "a piece"
+            t = self._targets.get(k)
+            return gear.ITEMS[base_key(k)]["label"] + ("" if "@" not in k else " - " + (t["team"] if t else "one team"))
         return self._by_key[k]["label"] if k in self._by_key else "a piece"
 
     def _not_busy(self):
@@ -145,11 +163,14 @@ class TextureApi(Bridge):
     def _stamp(self):
         return frozenset([(k, id(self._hist[k][-1][0])) for k in self._edited()] +
                          [(("sticker", st["n"]), (id(st["picture"]), tuple(sorted((a, b) for a, b in st.items() if a != "picture"))))
-                          for st in self._stk])
+                          for st in self._stk] +
+                         [(("sleeve", r["n"]), (id(r["picture"]), json.dumps({a: b for a, b in r.items() if a != "picture"})))
+                          for r in self._slv] +
+                         [(("for", k), json.dumps(self._targets[k])) for k in self._edited() if k in self._targets])
 
     def _ask_drop(self, drop, why):
         """None when nothing unsaved is lost (or drop=True), else the question for the page."""
-        n = len(self._edited())
+        n = len(self._edited()) + len(self._stk) + len(self._slv)
         if not drop and self._stamp() != self._clean:
             return {"ask": "drop", "count": n, "why": why}
         return None
@@ -313,7 +334,7 @@ class TextureApi(Bridge):
                 "parks": [{"id": p, "name": names.get(p, p)} for p in T.PIECE_SETS],
                 "name": self._name, "author": self._author, "current": self._cur,
                 "opened": {"id": o["id"], "version": o["version"], "file": o["file"]} if o else None,
-                "stickers": self._sticker_rows(), "changed": self._edited(), "busy": self._busy, "saving": self._saving}
+                "stickers": self._sticker_rows(), "sleeves": self._sleeve_rows(), "changed": self._edited(), "busy": self._busy, "saving": self._saving}
 
     def _game_ok(self):
         return bool(self._game) and os.path.isdir(os.path.join(self._game, "D3D12", "assets"))
@@ -402,10 +423,17 @@ class TextureApi(Bridge):
                     self._saved_id = self._work_key = pk["id"]
                     self._name, self._author = pk["name"], pk["author"]
                     for it in pk["items"]:
-                        self._hist[it["key"]] = [(it["paint"].convert("RGBA"), False)]
+                        k = it["key"]
+                        if it["target"]:
+                            k = self._new_version(k)
+                            self._targets[k] = self._find_team(it["target"])
+                        self._hist[k] = [(it["paint"].convert("RGBA"), False)]
+                    self._slv = [dict(r, target=self._find_team(r["target"])) for r in pk["sleeves"]]
                     self._clean = self._stamp()
+                    first = next(iter(self._edited()), None)
                 self._gear_thumbs(say)
-                self._emit("opened", {"state": self._state(), "select": pk["items"][0]["key"]})
+                self._emit("opened", {"state": self._state(), "select": first,
+                                      "sleeve": self._slv[0]["n"] if self._slv and not first else None})
                 return
             for it in pk["items"]:
                 it["orig"] = T.load_original(it["ref"], a)
@@ -808,12 +836,15 @@ class TextureApi(Bridge):
         def go():
             self._not_saving()
             r = self._open_piece(key)
-            path = os.path.join(self._work_folder(), safe_name(r["label"]) + ".png")
+            path = os.path.join(self._work_folder(), safe_name(r["label"]) + (" " + key.split("@")[1] if "@" in key else "")
+                                + ".png")
             img = self._image(key)
             img.save(path)
             w = T.FileWatcher(path, (r["width"], r["height"]), keep_alpha_from=img)
             w.poll()                                 # our own write is not a change
             with self._edit:
+                for k in [k for k, o in self._watch.items() if o.path == path and k != key]:
+                    del self._watch[k]                   # its paint was moved to another team: this file is ours now
                 self._watch[key] = w
             try:
                 T.open_in_editor(path)
@@ -878,8 +909,16 @@ class TextureApi(Bridge):
         active profile has other mods on, the page is asked first (confirmed=True after a yes)."""
         try:
             self._not_saving()
-            if not self._edited() and not self._stk:
-                raise ModError("Change at least one piece or add a sticker first.")
+            if not self._edited() and not self._stk and not self._slv:
+                raise ModError("Change at least one piece or add a sleeve logo first." if self._mode == "equipment" else
+                               "Change at least one piece or add a sticker first.")
+            for what, t in [(f"Sleeve logo {r['n']}", r["target"]) for r in self._slv] + \
+                    [(gear.ITEMS[base_key(k)]["label"] + " for one team", self._targets[k]) for k in self._edited()
+                     if k in self._targets]:
+                if not t:
+                    raise ModError(f"{what}: pick the team first.")
+                if not t["uniforms"]:
+                    raise ModError(f"{what}: tick at least one uniform of the {t['team']}.")
             self.set_info(name, author)
             name_ = self._name or self._default_name()
             if self._opened:
@@ -906,6 +945,7 @@ class TextureApi(Bridge):
                     items.append({"ref": self._by_key[k], "edited": p, "replace": replace})
                 stamp = self._stamp()
                 stickers = [dict(st) for st in self._stk]
+                logos = [dict(r) for r in self._slv]
         except ModError as e:
             return {"error": str(e)}
         except Exception as e:  # noqa: BLE001
@@ -914,6 +954,8 @@ class TextureApi(Bridge):
         pack.update({"kind": "equipment"} if self._mode == "equipment" else {"kind": "stadium", "park": self._park})
         if stickers:
             pack["stickers"] = stickers
+        if logos:
+            pack["sleeves"] = logos
 
         def saved():
             self._saved_id, self._clean = pid, stamp
@@ -966,6 +1008,7 @@ class TextureApi(Bridge):
         if pack["kind"] == "equipment":
             labels = {p: g["label"] for g in gear.GEAR for z in g["zones"] for p in z["masks"] + g["base_flatten"]}
             labels[gear.BALL_ASSET] = "the ball"
+            labels[None] = "the logo on a sleeve"    # overlaps() has no file for a sleeve logo
 
         def run(say):
             try:
@@ -976,7 +1019,9 @@ class TextureApi(Bridge):
         def save(say):
             say("Saving the pack (each changed piece is compared with the game's own)...")
             warn, clashes, added, prof = [], [], False, None
-            T.save_pack(pack, out, assets=a, home=home, zip_path=z, replaces=replaces)
+            mod = T.save_pack(pack, out, assets=a, home=home, zip_path=z, replaces=replaces)
+            if not modmgr.looks_only(mod):
+                warn.append(OFFLINE)
             if on_saved:
                 on_saved()
             if replaces and not add:                 # an opened pack that is on stays on, new pictures
@@ -1032,7 +1077,7 @@ class TextureApi(Bridge):
             if self._mode != "equipment":
                 raise ModError("Switch to Equipment first.")
             groups = [{"title": t, "items": [{"key": g["key"], "label": g["label"], "fixed": bool(g["fixed"]),
-                                              "modified": bool(self._hist.get(g["key"]))}
+                                              "modified": any(self._hist.get(v) for v in self._versions(g["key"]))}
                                              for g in gear.GEAR if pick(g["key"])]} for t, pick in GEAR_GROUPS]
             self._start_job("Draw the gear", self._gear_thumbs)   # busy: the tiles simply come later
             return groups
@@ -1040,9 +1085,9 @@ class TextureApi(Bridge):
 
     def _open_gear(self, k, which=None):
         """Read a gear piece's guide (+ hint and the game's zones) for the current male/female choice."""
-        if k not in gear.ITEMS:
+        if base_key(k) not in gear.ITEMS or ("@" in k and k not in self._targets):
             raise ModError("That is not a piece of gear.")
-        g = gear.ITEMS[k]
+        g = gear.ITEMS[base_key(k)]
         w = self._which if g["guides"] == 2 else 0
         c = self._gcache.get(k)
         if not c or c["which"] != w:
@@ -1053,21 +1098,27 @@ class TextureApi(Bridge):
             with self._edit:
                 self._gcache[k] = c
                 self._orig[k] = gd.convert("RGBA")
-        return {"label": g["label"], "width": g["size"][0], "height": g["size"][1]}
+        return {"label": self._label(k), "width": g["size"][0], "height": g["size"][1]}
 
     def _zones(self, k, paint):
-        g, c = gear.ITEMS[k], self._gcache[k]
+        g, c = gear.ITEMS[base_key(k)], self._gcache[k]
         return gear.zones_from_paint(paint, len(g["zones"]), guide=c["guide"], game=c["game"])
 
     def _gear_piece(self, k):
-        g, c = gear.ITEMS[k], self._gcache[k]
-        paint = self._image(k)
+        g, c = gear.ITEMS[base_key(k)], self._gcache[k]
+        paint, team = self._image(k), "@" in k
         prev = paint.copy() if g["fixed"] else gear.preview(g, self._zones(k, paint), base=c["guide"])
         prev.thumbnail((PREVIEW, PREVIEW))
-        return {"key": k, "label": g["label"], "width": g["size"][0], "height": g["size"][1],
+        scope = "Only the team below wears this." if team and g["scope"] == "everyone" else \
+            "Only players of the team below who pick this style wear it." if team else \
+            g.get("note", "") + "." if g["scope"] == "everyone" else SLOT_NOTE
+        return {"key": k, "label": self._label(k), "width": g["size"][0], "height": g["size"][1],
+                "versions": [{"key": v, "team": (self._targets[v] or {}).get("team") if "@" in v else None,
+                              "one": "@" in v, "modified": bool(self._hist.get(v))} for v in self._versions(k)],
+                "target": self._target_view(self._targets.get(k)) if team else None,
                 "image": png_url(paint), "hint": png_url(c["hint"]) if c["hint"] is not None else None,
                 "preview": png_url(prev), "fixed": bool(g["fixed"]), "guides": g["guides"], "which": c["which"],
-                "scope_note": g.get("note", "") + "." if g["scope"] == "everyone" else SLOT_NOTE,
+                "scope_note": scope,
                 "colour_note": gear.COLOURS.get(g["colours"], ""), "mirror_note": g["mirror_note"],
                 "zones": [{"colour": ("red", "green", "blue")[i], "label": z["label"]}
                           for i, z in enumerate(g["zones"])],
@@ -1086,11 +1137,30 @@ class TextureApi(Bridge):
             return self._gear_piece(key)
         return self._call(go)
 
+    def gear3d(self, key, shapes=True):
+        """The 3D tab of a piece of gear: {"key", "image" (your paint in sample team colours; the ball as it is)} and,
+        with shapes, "places" [{"pos", "uv", "tri"} base64] and "body" {"pos", "tri"} (None for bat and ball)."""
+        def go():
+            if self._mode != "equipment":
+                raise ModError("Switch to Equipment first.")
+            self._open_gear(key)
+            g, which = gear.ITEMS[base_key(key)], self._gcache[key]["which"]
+            paint = self._image(key)
+            out = {"key": key, "image": png_url(paint if g["fixed"] else gear.preview(g, self._zones(key, paint)))}
+            if shapes:
+                a = self._assets()
+                out["places"] = [{"pos": self._b64(p), "uv": self._b64(uv), "tri": self._b64(t)}
+                                 for p, uv, t in gear3d.places(g, which, a)]
+                b = gear3d.body(g, which, a)
+                out["body"] = b and {"pos": self._b64(b[0]), "tri": self._b64(b[1])}
+            return out
+        return self._call(go)
+
     def _gear_items(self, folder):
         """Pack items of every changed piece: zone pictures for gear, the picture itself for the ball."""
         out = []
         for k in self._edited():
-            g, paint = gear.ITEMS[k], self._hist[k][-1][0]
+            g, paint = gear.ITEMS[base_key(k)], self._hist[k][-1][0]
             if g["fixed"]:
                 p = os.path.join(folder, k + ".png")
                 paint.save(p)
@@ -1104,8 +1174,236 @@ class TextureApi(Bridge):
                 zs.append(p)
             painted = os.path.join(folder, "%s_painted.png" % k)
             gear.painted_mask(paint, self._gcache[k]["guide"]).save(painted)
-            out.append({"ref": gear.ref(g), "zones": zs, "painted": painted})
+            t = self._targets.get(k)
+            out.append({"ref": gear.ref(g, k, t and t["team"]), "zones": zs, "painted": painted, "target": t})
         return out
+
+    # ---------- teams (read from the league saves, never written) ----------
+    def _teams(self):
+        if self._leagues is None:
+            self._leagues = teams.read()
+        return self._leagues
+
+    def list_teams(self):
+        """[{"id", "name", "teams": [{"id", "name", "uniforms": [name, ...]}]}] of the player's leagues."""
+        def go():
+            self._leagues = None                 # as the saves are now
+            return [{"id": g["id"], "name": g["name"],
+                     "teams": [{"id": t["id"], "name": t["name"], "uniforms": [u["name"] for u in t["uniforms"]]}
+                               for t in g["teams"]]} for g in self._teams()]
+        return self._call(go)
+
+    def _pick_team(self, league, team, uniforms):
+        """The target for a team of a league and the names of its uniforms, with their values as the saves are now."""
+        self._leagues = None
+        t = next((t for g in self._teams() if g["id"] == league for t in g["teams"] if t["id"] == team), None)
+        if not t:
+            raise ModError("That team is not in your leagues.")
+        return {"league": league, "team_id": team, "team": t["name"],
+                "uniforms": [{"name": u["name"], "values": u["values"]} for u in t["uniforms"] if u["name"] in (uniforms or [])]}
+
+    def _find_team(self, target):
+        """A target read from a pack ({"team", "uniforms"}) with the league and team it belongs to here, if any."""
+        for g in self._teams():
+            for t in g["teams"]:
+                if t["name"] == target["team"] and all({"name": u["name"], "values": u["values"]} in
+                                                       [{"name": x["name"], "values": x["values"]} for x in t["uniforms"]]
+                                                       for u in target["uniforms"]):
+                    return dict(target, league=g["id"], team_id=t["id"])
+        return dict(target, league=None, team_id=None)
+
+    def _target_view(self, t, sleeves=False):
+        return t and {"league": t["league"], "team_id": t["team_id"], "team": t["team"],
+                      "uniforms": [u["name"] for u in t["uniforms"]], "warn": teams.warnings(self._teams(), t, sleeves)}
+
+    # ---------- a piece of gear for one team ----------
+    def _versions(self, k):
+        b = base_key(k)
+        return [b] + sorted((v for v in self._targets if base_key(v) == b), key=lambda v: int(v.split("@")[1]))
+
+    def _new_version(self, k):
+        b = base_key(k)
+        v = f"{b}@{max([0] + [int(x.split('@')[1]) for x in self._versions(k)[1:]]) + 1}"
+        self._targets[v] = None
+        return v
+
+    def gear_for_team(self, key, paint=None):
+        """A new version of the piece for one team (pick it with set_gear_team). What you painted so far: "move" it
+        there, "copy" it, or None = ask ({"ask": "paint"}) when there is any."""
+        def go():
+            self._not_saving()
+            self._open_gear(key)
+            if gear.ITEMS[base_key(key)]["fixed"]:
+                raise ModError("The ball is the same for every team: the game has no rule for it.")
+            if self._hist.get(key) and paint not in ("move", "copy"):
+                return {"ask": "paint", "label": self._label(key)}
+            with self._edit:
+                v = self._new_version(key)
+                self._gcache[v], self._orig[v] = self._gcache[key], self._orig[key]
+                if self._hist.get(key):
+                    self._hist[v] = list(self._hist[key])
+                    if paint == "move":
+                        self._hist[key] = []
+                        if key in self._watch:               # the open photo editor follows the paint
+                            self._watch[v] = self._watch.pop(key)
+                self._cur = v
+            return self._gear_piece(v)
+        return self._call(go)
+
+    def set_gear_team(self, key, league, team, uniforms):
+        def go():
+            self._not_saving()
+            if key not in self._targets:
+                raise ModError("That piece is for everyone.")
+            t = self._pick_team(league, team, uniforms)
+            with self._edit:
+                self._targets[key] = t
+            self._open_gear(key)
+            return self._gear_piece(key)
+        return self._call(go)
+
+    # ---------- sleeve logos (smb4/sleeves.py) ----------
+    def _sleeve_rows(self):
+        out = []
+        for r in self._slv:
+            t = r["picture"].copy()
+            t.thumbnail((56, 56))
+            out.append({**{k: v for k, v in r.items() if k not in ("picture", "target")}, "thumb": png_url(t),
+                        "target": self._target_view(r["target"], sleeves=True)})
+        return out
+
+    def _slv_ready(self, n=None):
+        self._not_saving()
+        if self._mode != "equipment":
+            raise ModError("Switch to Equipment first.")
+        self._assets()
+        if n is None:
+            return None
+        r = next((r for r in self._slv if r["n"] == n), None)
+        if not r:
+            raise ModError("That sleeve logo is not in the pack.")
+        return r
+
+    def _slv_change(self, new):
+        with self._edit:
+            self._slv_hist.append(self._slv)
+            del self._slv_hist[:-UNDO_DEPTH]
+            self._slv = new
+        return self._state()
+
+    def _logo_picture(self, path):
+        """The player's picture (RGBA) from path or the file dialog; None when cancelled."""
+        if not path:
+            import webview
+            r = self._window.create_file_dialog(webview.OPEN_DIALOG, file_types=("Pictures (*.png)", "All files (*.*)"))
+            path = (r[0] if isinstance(r, (list, tuple)) else r) if r else None
+            if not path:
+                return None
+        from PIL import Image
+        try:
+            with Image.open(path) as im:
+                pic = im.convert("RGBA")
+        except Exception as e:  # noqa: BLE001  (a picture PIL can't read is the player's message)
+            raise ModError(f"Can't use that picture: {e}") from None
+        if not pic.getchannel("A").getbbox():
+            raise ModError("That picture is completely see-through.")
+        pic = pic.crop(pic.getchannel("A").getbbox())    # empty edges would make the logo smaller than its size says
+        pic.thumbnail((1024, 1024))                      # a sleeve shows far less
+        return pic
+
+    def add_sleeve(self, path=None):
+        """A sleeve logo from your .png on both sleeves, team not picked yet. None back when cancelled."""
+        def go():
+            self._slv_ready()
+            if len(self._slv) >= MAX_SLEEVES:
+                raise ModError(f"At most {MAX_SLEEVES} sleeve logos in one pack.")
+            pic = self._logo_picture(path)
+            if pic is None:
+                return None
+            n = next(i for i in range(1, MAX_SLEEVES + 2) if all(r["n"] != i for r in self._slv))
+            return self._slv_change([*self._slv, {"n": n, "picture": pic, "sides": list(SL.SIDES), "size": SL.LOGO,
+                                                  "up": 0.0, "front": 0.0, "turn": 0.0, "target": None}])
+        return self._call(go)
+
+    @staticmethod
+    def _sleeve_numbers(rec, new):
+        """rec with new "sides" / "size" / "up" / "front" / "turn", checked."""
+        rec, new = dict(rec), new or {}
+        if "sides" in new:
+            rec["sides"] = [s for s in SL.SIDES if s in (new["sides"] or [])]
+            if not rec["sides"]:
+                raise ModError("Pick the left sleeve, the right sleeve or both.")
+        for k, (lo, hi) in SL.RANGES.items():
+            if k in new:
+                try:
+                    v = float(new[k])
+                except (TypeError, ValueError):
+                    raise ModError("The logo's numbers have to be numbers.") from None
+                if not lo <= v <= hi:                    # NaN too
+                    raise ModError("A sleeve logo is 1 to 30 cm big and at most 20 cm from the middle of the sleeve.")
+                rec[k] = round(v, 4) + 0.0
+        return rec
+
+    def update_sleeve(self, n, numbers):
+        def go():
+            r = self._slv_ready(n)
+            new = self._sleeve_numbers(r, numbers)
+            return self._state() if new == r else self._slv_change([new if x is r else x for x in self._slv])
+        return self._call(go)
+
+    def set_sleeve_team(self, n, league, team, uniforms):
+        def go():
+            r = self._slv_ready(n)
+            new = dict(r, target=self._pick_team(league, team, uniforms))
+            return self._slv_change([new if x is r else x for x in self._slv])
+        return self._call(go)
+
+    def sleeve_picture(self, n, path=None):
+        """Another picture for the same logo (same team, place and size)."""
+        def go():
+            r = self._slv_ready(n)
+            pic = self._logo_picture(path)
+            return None if pic is None else self._slv_change([dict(r, picture=pic) if x is r else x for x in self._slv])
+        return self._call(go)
+
+    def remove_sleeve(self, n):
+        def go():
+            r = self._slv_ready(n)
+            return self._slv_change([x for x in self._slv if x is not r])
+        return self._call(go)
+
+    def undo_sleeve(self):
+        def go():
+            self._slv_ready()
+            with self._edit:
+                if not self._slv_hist:
+                    raise ModError("Nothing to undo on the sleeve logos.")
+                self._slv = self._slv_hist.pop()
+            return self._state()
+        return self._call(go)
+
+    def sleeve3d(self, n, body, shapes=True, numbers=None):
+        """Sleeve logo n on a plain jersey of one of the 7 body types, with the pack's other logos of the same uniform:
+        {"image"} and, with shapes, "places" (right sleeve, left sleeve, the rest of the jersey) and "body". numbers:
+        try them without changing the logo (while a slider moves)."""
+        def go():
+            from PIL import Image
+            r = self._slv_ready(n)
+            if body not in SL.BODIES:
+                raise ModError(f"Unknown player body: {body}")
+            a, mine = self._assets(), [u["values"] for u in (r["target"] or {"uniforms": []})["uniforms"]]
+            worn = [x for x in self._slv if x is not r and any(u["values"] in mine for u in (x["target"] or {"uniforms": []})["uniforms"])]
+            logos = [dict(at, side=s, png=x["picture"]) for x in worn + [self._sleeve_numbers(r, numbers)]
+                     for s, at in SL.placed(x)]
+            pic = Image.new("RGBA", (SL.SIZE, SL.SIZE), CLOTH)
+            pic.alpha_composite(SL.bake(logos, body, a))
+            out = {"image": png_url(pic.transpose(Image.FLIP_TOP_BOTTOM))}   # the 3D view wants it upright
+            if shapes:
+                pl, (bp, bt) = SL.shapes(body, a)
+                out["places"] = [{"pos": self._b64(p), "uv": self._b64(uv), "tri": self._b64(t)} for p, uv, t in pl]
+                out["body"] = {"pos": self._b64(bp), "tri": self._b64(bt)}
+            return out
+        return self._call(go)
 
     # ---------- closing ----------
     def start_pack(self):

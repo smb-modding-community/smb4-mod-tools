@@ -18,6 +18,10 @@ play"**. If the bar is **red**, something installed changes how the game plays (
 file sits next to the game's program: restore the originals before going online.
 (Green is this project's judgement for looks-only mods; EA's terms themselves are unchanged.)
 
+**Exception: sleeve logos and gear for one team are offline only.** They add rules to the game's own list of what each
+team wears. The Texture Tool shows an amber **"PLAY OFFLINE ONLY"** strip as soon as a pack has one, and the mod
+manager's bar turns red while it is installed.
+
 ## 1. A stadium pack
 
 ![The Texture Tool making a stadium pack: wall panels A1 to C2 on the outfield wall (sample pictures, not the game's)](img/texture_tool_stadium.png)
@@ -102,6 +106,32 @@ everywhere a piece shows. A park can have up to **16 stickers** in one pack. Sti
 Asymmetric designs (writing, a logo) read correctly on the **right** side of a player; the left side shows them
 mirrored. That is how the game builds its gear.
 
+### Gear for one team only
+![The Texture Tool with a chest protector for one team: league, team and uniforms under Who wears it (made-up teams and pictures)](img/texture_tool_one_team.png)
+
+Every piece except the ball can have its own version for one team (offline only):
+1. Open the piece and click **+ One team** under **Who wears it**. If you had painted it already, choose **Move it to
+   one team** or **Keep it for everyone too**.
+2. Pick the league and the team, and tick the uniforms (home, away, alternates). The lists come from your own leagues;
+   the tool only reads them.
+3. Paint that version as usual. **+ Another team** adds a version for a second team; the buttons at the top switch
+   between them.
+
+### Sleeve logos: your picture on a team's sleeves
+![The Texture Tool showing a sleeve logo in 3D with its size, place and turn sliders (a made-up logo, teams and jersey)](img/texture_tool_sleeve.png)
+
+1. Click **Add a sleeve logo...** at the top of the gear list and choose a **.png**. See-through parts stay see-through,
+   and the colours stay as you made them.
+2. Pick the team and its uniforms, then **Left**, **Right** or **Both** sleeves.
+3. Set the size, place and turn with the sliders; the 3D view shows it on the jersey. Try the **body types**: sleeves
+   differ, so check the big and small ones.
+4. Add more logos the same way (another team, or another picture on the other sleeve).
+
+**"Also shows on..."**: the game knows a uniform only by its jersey style, pants, socks and stirrups. Two teams with
+the same four look the same to it, so both get the picture. Change one of those four in the game's team editor, then
+pick the team again in the tool. If you change a uniform later, pick the team again too and save the pack.
+A **sleeveless** uniform can't show a sleeve logo; the tool tells you.
+
 ## 3. Test pattern: "is this the right piece?"
 
 Not sure which piece shows where? Click **Test pattern...** on a stadium piece. It saves a separate pack with a
@@ -165,5 +195,6 @@ If a button stops with "Something went wrong, so that last step did not finish",
 |---|---|
 | "the game is running" | close the game first |
 | the pack doesn't show | is it ticked, did you click Apply with the game closed, are you in the right park or on a player that wears that gear? |
+| a sleeve logo or one team's gear doesn't show | is that team wearing a uniform you ticked? Did you change its uniform since? Pick the team again and save |
 | a pattern from the old gear shows through | paint over the whole piece; for gloves the tool already smooths the old pattern under your paint |
 | the tool says "nothing changed" | your picture equals the game's own |

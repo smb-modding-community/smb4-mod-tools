@@ -2,10 +2,10 @@
 // Shows every place a picture is used (coloured, plain light) inside a faint grey park outline. Surroundings and
 // pieces are separate groups so later switches (no park / dimmed real park, game light) can swap one alone.
 // API: View3D.mount(el), setOutline(pos, tri), setPiece(places, url), setImage(url), clearPiece(), next(), prev(),
-// reset(), onPlace(fn(i, n)), setStickers([{quad, png}]), focus(quad, fromAbove). pos/uv/tri are Float32Array /
+// go(i), reset(), closeUp(on) (gear: player-sized, plain light from the front), onPlace(fn(i, n)), setStickers([{quad, png}]), focus(quad, fromAbove). pos/uv/tri are Float32Array /
 // Uint32Array (Y-up metres, home plate at 0); a quad is 4 corners [x, y, z], the picture's bottom-left first.
 (function () {
-  let renderer, scene, camera, box, outline, pieces, material, places = [], cur = -1, url = null, placeCb = null;
+  let renderer, scene, camera, box, outline, pieces, material, flatMat, litMat, close = false, places = [], cur = -1, url = null, placeCb = null;
   let stickers, marker, stickerList = [];
   const stickerTex = new Map();                    // picture data URL -> texture (kept while the URL is in use)
   const target = new THREE.Vector3();
@@ -57,7 +57,7 @@
     });
     el.addEventListener("wheel", (e) => {
       e.preventDefault();
-      orbit.dist = Math.min(3000, Math.max(1.5, orbit.dist * Math.pow(1.0015, e.deltaY)));
+      orbit.dist = Math.min(close ? 8 : 3000, Math.max(close ? 0.12 : 1.5, orbit.dist * Math.pow(1.0015, e.deltaY)));
       render();
     }, { passive: false });
   }
@@ -68,6 +68,7 @@
     if (uv) g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
     g.setIndex(new THREE.BufferAttribute(tri, 1));
     g.computeBoundingSphere();
+    if (close) g.computeVertexNormals();
     return g;
   }
 
@@ -106,8 +107,14 @@
   }
 
   // Look at a sphere from the field side: the camera stands between home plate (origin) and the place.
-  function frame(sphere, phi) {
+  function frame(sphere, phi, view) {
     target.copy(sphere.center);
+    if (close) {                                       // gear: from the front, a little to the side
+      [orbit.theta, orbit.phi] = view || [0.35, 1.4];
+      orbit.dist = Math.max(sphere.radius * (view ? 4 : 3), 0.2);
+      render();
+      return;
+    }
     const out = new THREE.Vector2(sphere.center.x, sphere.center.z);
     orbit.theta = out.length() > 1 ? Math.atan2(-out.x, -out.y) : 0.6;
     orbit.phi = phi || 1.15;
@@ -136,14 +143,33 @@
       stickers = new THREE.Group();                    // the pack's stickers (setStickers)
       marker = new THREE.Group();                      // gold frame round the spot in focus
       scene.add(outline, pieces, stickers, marker);
-      material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, alphaTest: 0.5, color: 0xffffff });
+      flatMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, alphaTest: 0.5, color: 0xffffff });
+      litMat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, color: 0xffffff });
+      material = flatMat;
+      const sun = new THREE.DirectionalLight(0xffffff, 1.8);
+      sun.position.set(0.5, 0.8, 1);
+      scene.add(new THREE.AmbientLight(0xffffff, 1.5), sun);
       wireControls(renderer.domElement);
       new ResizeObserver(resize).observe(el);
       resize();
       V.setStickers(stickerList);                      // stickers handed over before the view was made
     },
+    closeUp(on) {
+      if (close === on) return;
+      clearGroup(pieces);
+      clearGroup(outline);
+      places = [];
+      cur = -1;
+      close = on;
+      if (material.map) { material.map.dispose(); material.map = null; material.needsUpdate = true; }
+      url = null;
+      material = on ? litMat : flatMat;
+      camera.near = on ? 0.02 : 0.3;
+      camera.updateProjectionMatrix();
+    },
     setOutline(pos, tri) {
       clearGroup(outline);
+      if (!pos) { render(); return; }                  // bat and ball: nothing round them
       const m = new THREE.Mesh(geometry(pos, tri), new THREE.MeshBasicMaterial({
         color: 0xb4c0d8, transparent: true, opacity: 0.09, depthWrite: false, side: THREE.DoubleSide }));
       m.renderOrder = -1;                              // drawn first and never hides the coloured pieces
@@ -151,13 +177,16 @@
       if (!places.length) frame(sphereOf(outline.children));
       render();
     },
+    // An entry may have view: [theta, phi] (where the camera stands for it) or rest: true (shown, never stepped to).
     setPiece(list, imageUrl) {
       clearGroup(pieces);
-      places = list.map((p) => {
+      places = [];
+      for (const p of list) {
         const m = new THREE.Mesh(geometry(p.pos, p.tri, p.uv), material);
+        m.userData.view = p.view;
         pieces.add(m);
-        return m;
-      });
+        if (!p.rest) places.push(m);
+      }
       cur = -1;
       if (!imageUrl && material.map) { material.map.dispose(); material.map = null; material.needsUpdate = true; url = null; }
       V.setImage(imageUrl);
@@ -222,7 +251,7 @@
     go(i) {
       if (!places.length) return;
       cur = (i + places.length) % places.length;
-      frame(places[cur].geometry.boundingSphere);
+      frame(places[cur].geometry.boundingSphere, 0, places[cur].userData.view);
       if (placeCb) placeCb(cur, places.length);
     },
     reset() {

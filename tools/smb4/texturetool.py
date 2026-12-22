@@ -722,6 +722,22 @@ def _open_rgba(path):
         return im.convert("RGBA")
 
 
+def _one_each(ops):
+    """A uniform takes one picture per piece and one logo per sleeve: refuse a pack that gives it two."""
+    from smb4 import gear
+    from smb4.modmgr import ModError, op_key
+    seen = set()
+    for o in ops:
+        if o["op"] not in ("team_picture", "sleeve_logo"):
+            continue
+        k = op_key(o)
+        if k in seen:
+            what = "two logos on the %s sleeve" % o["side"] if o["op"] == "sleeve_logo" else \
+                "two versions of the %s" % gear.ITEMS[_gear_paths()[o["path"]][0]]["label"].lower()
+            raise ModError("this pack has %s of one uniform (%s, %s): keep one of them" % (what, o["team"], o["wears"]))
+        seen.add(k)
+
+
 def _build_pack(pack, items, pid, out_dir, assets):
     ops, shown, names = [], [], []
     for i, it in enumerate(items, 1):
@@ -731,7 +747,7 @@ def _build_pack(pack, items, pid, out_dir, assets):
             gops, shot = gear.pack_ops(gear.ITEMS[ref["gear"]], it["zones"], out_dir, "t%02d" % i, assets,
                                        painted=it.get("painted"))
             if gops:
-                ops += gops
+                ops += gear.team_ops(gops, it["target"]) if it.get("target") else gops
                 shown.append(shot)
                 names.append(ref["label"])
             continue
@@ -785,8 +801,18 @@ def _build_pack(pack, items, pid, out_dir, assets):
                              out_dir, assets, index=S.original_index(assets))
         shown += [_open_rgba(os.path.join(out_dir, "tex", "%s_%d.png" % (pid, r["n"]))) for r in saved]
         names.append("%d sticker%s" % (len(saved), "" if len(saved) == 1 else "s"))
+    if pack.get("sleeves"):
+        from smb4 import sleeves
+        os.makedirs(os.path.join(out_dir, "pics"), exist_ok=True)
+        for r in pack["sleeves"]:
+            rel = "pics/sleeve_%d.png" % r["n"]
+            r["picture"].save(os.path.join(out_dir, rel))
+            ops += sleeves.ops(r, rel)
+            shown.append(r["picture"])
+        names.append("%d sleeve logo%s" % (len(pack["sleeves"]), "" if len(pack["sleeves"]) == 1 else "s"))
     if not ops:
         raise ValueError("nothing changed yet")
+    _one_each(ops)
     where = ""
     if park:
         where = " for %s" % park_names(assets).get(park, park)
@@ -939,8 +965,10 @@ def _gear_paths():
 
 def _is_gear_op(op):
     from smb4 import gear
-    if op.get("op") == "loose":
+    if op.get("op") in ("loose", "team_picture"):
         return op.get("path") in _gear_paths()
+    if op.get("op") == "sleeve_logo":
+        return True
     return op.get("op") == "texture" and op.get("asset") == gear.BALL_ASSET
 
 
@@ -969,7 +997,8 @@ def _want(o):
 def read_pack(path, assets=None, cache_dir=None):
     """Open a texture pack (.zip or folder) for editing: {"file", "id", "name", "author", "version", "kind",
     "park", "advanced", "items"}. Stadium items {"ref", "image" (upright RGBA), "replace"}; equipment items
-    {"key", "paint"} (gear.paint_from_pack). Pieces are rebuilt from the game's originals plus the pack's ops, so
+    {"key", "paint", "target"} (gear.paint_from_pack; target = None or the team it is for) and "sleeves" (sleeves.records).
+    Pieces are rebuilt from the game's originals plus the pack's ops, so
     they show what the game would. ValueError / ModError with a plain reason when the tool can't open it."""
     import shutil
     import tempfile
@@ -997,10 +1026,15 @@ def read_pack(path, assets=None, cache_dir=None):
             raise ValueError("this pack mixes stadium and equipment pieces; the Texture Tool edits one kind at a time")
         out = {"file": path, "id": m["id"], "name": m.get("name") or m["id"], "author": m.get("author") or "",
                "version": str(m.get("version") or ""), "park": None, "advanced": False, "items": [],
-               "stickers": []}
+               "stickers": [], "sleeves": []}
         if gear_ops:
-            out.update(kind="equipment", items=_read_gear(m["ops"], folder, assets))
+            from smb4 import sleeves
+            out.update(kind="equipment", items=_read_gear([o for o in m["ops"] if o["op"] != "sleeve_logo"], folder, assets),
+                       sleeves=sleeves.records([o for o in m["ops"] if o["op"] == "sleeve_logo"],
+                                               lambda png: _open_rgba(os.path.join(folder, png))))
             return out
+        if any(o["op"] == "team_picture" for o in m["ops"]):
+            raise ValueError("this pack changes a player picture the Texture Tool can't show")
         sticker_ops = [o for o in m["ops"] if o["op"] not in ("texture", "loose", "gui_colour")]
         tops = [o for o in m["ops"] if o not in sticker_ops]
         sp = next((o.get("archive") or o.get("stadium") for o in sticker_ops
@@ -1037,7 +1071,32 @@ def read_pack(path, assets=None, cache_dir=None):
 
 
 def _read_gear(ops, folder, assets):
-    """Equipment items {"key", "paint"} of a pack's ops (zone PNGs and flatten masks back to paint)."""
+    """Equipment items {"key", "paint", "target"} of a pack's ops: the pieces for everyone, then one item per version
+    for one team (uniforms with the same pictures of the same team are one version)."""
+    from smb4 import gear
+    out = [dict(it, target=None) for it in _read_paint([o for o in ops if o["op"] != "team_picture"], folder, assets)]
+    versions = {}                                             # (gear key, uniform) -> its ops
+    for o in ops:
+        if o["op"] == "team_picture":
+            versions.setdefault((_gear_paths()[o["path"]][0], tuple(sorted(o["uniform"].items()))), []).append(o)
+    made = []                                                 # [(gear key, team, pictures, target, ops)]
+    for (key, _), os_ in versions.items():
+        o = os_[0]
+        team, pics = str(o.get("team") or "One team"), sorted(json.dumps([x["path"], x.get("png"), x.get("edit")]) for x in os_)
+        u = {"name": str(o.get("wears") or "Uniform"), "values": dict(o["uniform"])}
+        same = next((v for v in made if v[:3] == (key, team, pics)), None)
+        if same:
+            same[3]["uniforms"].append(u)
+        else:
+            made.append((key, team, pics, {"team": team, "uniforms": [u]}, os_))
+    for _key, _team, _pics, target, os_ in made:
+        out += [dict(it, target=target) for it in _read_paint(os_, folder, assets)]
+    order = [g["key"] for g in gear.GEAR]
+    return sorted(out, key=lambda it: order.index(it["key"]))
+
+
+def _read_paint(ops, folder, assets):
+    """[{"key", "paint"}] of the pieces some ops change (zone PNGs and flatten masks back to paint)."""
     from PIL import Image
     from smb4 import edits, gear
     paths, zones, fills, out = _gear_paths(), {}, {}, []

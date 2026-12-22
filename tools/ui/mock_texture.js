@@ -198,10 +198,18 @@
       zones: [] },
   ];
 
+  const gearDef = (key) => GEAR_DEFS.find((g) => g.key === String(key).split("@")[0]);
+
+  // Made-up leagues for "Who wears it" and sleeve logos.
+  const TEAMS = [{ id: "l1", name: "Harbor League", teams: [
+    { id: "t1", name: "Comets", uniforms: ["Home", "Away", "Alternate 1"] },
+    { id: "t2", name: "Lanterns", uniforms: ["Home", "Away"] },
+    { id: "t3", name: "River Kings", uniforms: ["Home", "Away", "Alternate 1"] }] }];
+
   // Runtime state in mock
   let state = {
-    version: "2.1.0",
-    title: "SMB4 Texture Tool 2.1.0 (preview)",
+    version: "2.11.0",
+    title: "SMB4 Texture Tool 2.11.0 (preview)",
     game: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Super Mega Baseball 4",
     mode: "stadium",
     park: "Stadium05",
@@ -220,6 +228,33 @@
   let stickers = [];
   let hist = {};     // key -> [{ url, canvas }]
   let whichBody = 0;
+  let targets = {};  // "chest_protector@1" -> {league, team_id, team, uniforms, warn}
+  let sleeves = [];
+  let slvHist = [];
+
+  // ---- one team's gear and sleeve logos (mock) ----
+  const versionsOf = (key) => [key.split("@")[0]].concat(Object.keys(targets).filter((k) => k.split("@")[0] === key.split("@")[0]));
+  function target(league, team, uniforms) {
+    const t = TEAMS.find((g) => g.id === league).teams.find((x) => x.id === team);
+    return { league, team_id: team, team: t.name, uniforms, warn: t.id === "t2" && uniforms.includes("Away") ?
+      ["Also shows on: River Kings (Away). Those uniforms have the same jersey style, pants, socks and stirrups, and the game can't tell them apart."] : [] };
+  }
+  function slvChange(list) {
+    slvHist.push(sleeves);
+    sleeves = list;
+    return ok(publicState());
+  }
+  const slvEdit = (n, change) => slvChange(sleeves.map((s) => (s.n === n ? Object.assign({}, s, change) : s)));
+  function drawBadge(ctx, r) {                 // round it, radius r: a plain shape, see-through outside
+    ctx.fillStyle = "#143c8c"; ctx.strokeStyle = "#f5c542"; ctx.lineWidth = r * 0.14;
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.93, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#ffffff"; ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = Math.PI * i / 5, q = r * (i % 2 ? 0.28 : 0.68);
+      ctx.lineTo(q * Math.sin(a), -q * Math.cos(a));
+    }
+    ctx.fill();
+  }
 
   // ---- stickers (mock) ----
   let stkHist = [];
@@ -271,7 +306,7 @@
       orig[key] = { url: c.toDataURL("image/png"), canvas: c };
       return orig[key];
     }
-    const gd = GEAR_DEFS.find((g) => g.key === key);
+    const gd = gearDef(key);
     if (gd) {
       const c = makeCanvas(512, 512, (ctx, w, h) => drawGearPaint(ctx, w, h, key, whichBody));
       orig[key] = { url: c.toDataURL("image/png"), canvas: c };
@@ -295,7 +330,7 @@
   }
 
   function publicState() {
-    return Object.assign({}, state, { changed: changedKeys(), stickers });
+    return Object.assign({}, state, { changed: changedKeys(), stickers, sleeves });
   }
 
   function piecePayload(key) {
@@ -315,21 +350,24 @@
   }
 
   function gearPayload(key) {
-    const g = GEAR_DEFS.find((x) => x.key === key);
+    const g = gearDef(key);
     if (!g) return null;
-    const mod = !!(hist[g.key] && hist[g.key].length);
+    const mod = !!(hist[key] && hist[key].length), one = key.includes("@"), t = targets[key];
     return {
-      key: g.key,
-      label: g.label,
+      key,
+      label: g.label + (one ? " - " + (t ? t.team : "one team") : ""),
+      versions: versionsOf(key).map((k) => ({ key: k, one: k.includes("@"), team: targets[k] && targets[k].team,
+        modified: !!(hist[k] && hist[k].length) })),
+      target: t || null,
       width: 512,
       height: 512,
-      image: curImage(g.key),
+      image: curImage(key),
       hint: g.fixed ? null : dataUrl(512, 512, drawGearHint),
       preview: dataUrl(256, 256, (ctx, w, h) => drawGearPreview(ctx, w, h, g.key, mod)),
       fixed: g.fixed,
       guides: g.guides,
       which: g.guides === 2 ? whichBody : 0,
-      scope_note: g.scope_note,
+      scope_note: one ? "Only the team below wears this." : g.scope_note,
       colour_note: g.colour_note,
       mirror_note: g.mirror_note,
       zones: g.zones,
@@ -407,6 +445,19 @@
       }
       return out;
     },
+    tube(p, q, rx, rz, d, u0) {   // open tube from p down to q; uv: half a picture round it, its middle outside (side d)
+      const out = { pos: [], uv: [], tri: [] }, n = 28, l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      const nx = d * (p[1] - q[1]) / l, ny = Math.abs(q[0] - p[0]) / l;
+      for (let i = 0; i <= n; i++) {
+        const t = 2 * Math.PI * i / n - Math.PI, a = rx * Math.cos(t), z = rz * Math.sin(t);
+        for (const [e, v] of [[p, 0], [q, 1]]) {
+          out.pos.push(e[0] + a * nx, e[1] + a * ny, z);
+          out.uv.push(u0 + 0.25 * (1 - d * t / Math.PI), v);
+        }
+        if (i < n) out.tri.push(2 * i, 2 * i + 1, 2 * i + 3, 2 * i, 2 * i + 3, 2 * i + 2);
+      }
+      return out;
+    },
     board(x, z) { return this.quad([x - 4, 0, z], [x + 4, 0, z], [x + 4, 2, z], [x - 4, 2, z]); },
   };
 
@@ -425,6 +476,9 @@
       if (!drop && ch.length) return ok({ ask: "drop", count: ch.length, why: "switching kind of pack" });
       hist = {};
       orig = {};
+      targets = {};
+      sleeves = [];
+      slvHist = [];
       state.mode = mode;
       state.park = null;
       state.current = null;
@@ -683,7 +737,7 @@
       const fakePath = "%USERPROFILE%\\SMB4 Texture Packs\\.work\\" + key.split("|").pop();
       setTimeout(() => {
         const d = STADIUM_DEFS.find((x) => x.key === key);
-        const g = GEAR_DEFS.find((x) => x.key === key);
+        const g = gearDef(key);
         const w = d ? d.width : 512;
         const h = d ? d.height : 512;
         const prev = curEntry(key);
@@ -734,7 +788,7 @@
 
     save_pack: (name, author, add, confirmed) => {
       const ch = changedKeys();
-      if (!ch.length) return err("Change at least one piece first.");
+      if (!ch.length && !sleeves.length) return err("Change at least one piece first.");
       if (add && !confirmed) {
         return ok({
           ask: "profile",
@@ -789,10 +843,81 @@
       return ok(groups);
     },
 
+    list_teams: () => ok(TEAMS),
+    gear_for_team: (key, paint) => {
+      if (gearDef(key).fixed) return err("The ball is the same for every team: the game has no rule for it.");
+      const h = hist[key];
+      if (h && h.length && !paint) return ok({ ask: "paint", label: gearDef(key).label });
+      const base = key.split("@")[0], v = base + "@" + (Math.max(0, ...versionsOf(key).slice(1).map((k) => +k.split("@")[1])) + 1);
+      targets[v] = null;
+      orig[v] = ensureOrig(key);
+      if (h && h.length) hist[v] = h.slice();
+      if (paint === "move") hist[key] = [];
+      state.current = v;
+      return ok(gearPayload(v));
+    },
+    set_gear_team: (key, league, team, uniforms) => {
+      targets[key] = target(league, team, uniforms);
+      return ok(gearPayload(key));
+    },
+    add_sleeve: () => {
+      const n = Math.max(0, ...sleeves.map((s) => s.n)) + 1;
+      return slvChange(sleeves.concat([{ n, sides: ["left", "right"], size: 0.1, up: 0, front: 0, turn: 0, target: null,
+        thumb: dataUrl(56, 56, (ctx) => { ctx.translate(28, 28); drawBadge(ctx, 28); }) }]));
+    },
+    update_sleeve: (n, numbers) => slvEdit(n, numbers),
+    set_sleeve_team: (n, league, team, uniforms) => slvEdit(n, { target: target(league, team, uniforms) }),
+    sleeve_picture: () => ok(null),
+    remove_sleeve: (n) => slvChange(sleeves.filter((s) => s.n !== n)),
+    undo_sleeve: () => {
+      if (!slvHist.length) return err("Nothing to undo on the sleeve logos.");
+      sleeves = slvHist.pop();
+      return ok(publicState());
+    },
+    // Two plain tubes for sleeves on a wider one, never game geometry. Picture: 1000 px per metre, right sleeve | left.
+    sleeve3d: (n, body, shapes, numbers) => {
+      const s = Object.assign({}, sleeves.find((x) => x.n === n), numbers), both = s.sides.length === 2;
+      const out = { image: dataUrl(1140, 320, (ctx, w, h) => {
+        ctx.fillStyle = "#e9ebf0"; ctx.fillRect(0, 0, w, h);
+        for (const side of s.sides) {
+          const right = side === "right";
+          ctx.save();
+          ctx.translate((right ? w / 4 : 3 * w / 4) + (right ? 1000 : -1000) * s.front, h / 2 - 1000 * s.up);
+          ctx.rotate((both && right ? -s.turn : s.turn) * Math.PI / 180);
+          drawBadge(ctx, 500 * s.size);
+          ctx.restore();
+        }
+      }) };
+      if (shapes !== false) {
+        const wide = { FemalePetite: 0.85, MaleSkinny: 0.9, FemaleBeefy: 1.15, MaleBeefy: 1.2 }[body] || 1;
+        const arm = (d, r, y0, y1, u0) => MOCK3D.tube([d * 0.2 * wide, y0, 0], [d * (0.2 * wide + (y0 - y1) * 0.6), y1, 0], r * wide, r * wide, d, u0);
+        const trunk = MOCK3D.tube([0, 1.5, 0], [0, 0.95, 0], 0.2 * wide, 0.13 * wide, 1, 0);
+        trunk.uv = trunk.uv.map(() => 0.001);
+        out.places = [arm(-1, 0.09, 1.46, 1.19, 0), arm(1, 0.09, 1.46, 1.19, 0.5), trunk].map((m) => MOCK3D.pack(m, true));
+        out.body = MOCK3D.pack(MOCK3D.join([arm(-1, 0.05, 1.19, 0.85, 0), arm(1, 0.05, 1.19, 0.85, 0),
+          MOCK3D.tube([0, 0.95, 0], [0, 0.1, 0], 0.18 * wide, 0.12 * wide, 1, 0)]));
+      }
+      return ok(out);
+    },
+
+    // 3D tab: a made-up box on a taller box, never game geometry.
+    gear3d: (key, shapes) => {
+      const g = gearDef(key);
+      if (!g) return err("That is not a piece of gear.");
+      const out = { key, image: g.fixed ? curImage(key) :
+        dataUrl(256, 256, (ctx, w, h) => drawGearPreview(ctx, w, h, key, !!(hist[key] && hist[key].length))) };
+      if (shapes !== false) {
+        const q = (w, y, h, z) => MOCK3D.quad([-w, y, z], [w, y, z], [w, y + h, z], [-w, y + h, z]);
+        out.places = [MOCK3D.pack(q(0.2, 1.05, 0.5, 0.15), true)];
+        out.body = g.fixed ? null : MOCK3D.pack(MOCK3D.join([q(0.25, 0, 1.8, 0.1), q(0.25, 0, 1.8, -0.1)]));
+      }
+      return ok(out);
+    },
+
     select_gear: (key, which) => {
       if (state.mode !== "equipment") return err("Switch to Equipment first.");
       if (which !== null && which !== undefined) whichBody = which ? 1 : 0;
-      const g = GEAR_DEFS.find((x) => x.key === key);
+      const g = gearDef(key);
       if (!g) return err("That is not a piece of gear.");
       state.current = key;
       return ok(gearPayload(key));

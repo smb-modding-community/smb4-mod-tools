@@ -13,6 +13,8 @@ The game connects to EA's servers on its own ("ONLINE" bottom right); disconnect
 - Exhibition (252,224) → Watch Game (1279,870) → OK (1809,903); stadium ▶ (1758,842) ◀ (1215,842); Show Dimensions
   (2255,1170); Next / Play Ball (2321,85); lineup OK (1806,903). In game: Esc → End Game (1130,751) → OK (1809,903).
   Motor Yard = 5 × ▶ from Random.
+- Team screen: remembers the last teams; use the mouse only (**arrow keys change the player's Ego**). Join home
+  (2092,962), home team ◀ (1815,663) ▶ (2381,663), away ◀ (178,663) ▶ (745,663), Ready (2256,1040).
 - Customization list: use the Down arrow (0x28), not the wheel. Mega Baseball League = 4 downs, then Enter → Edit
   League → Enter → team grid (Moose EDIT preselected) → Enter → Edit Players = 2 downs + Enter.
 - Player editor tabs (250/440/632/825/1012, 193); next player ▶ (2012,196). **Esc toggles the uniform preview**; use the

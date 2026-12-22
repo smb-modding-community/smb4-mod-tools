@@ -77,11 +77,13 @@ GEAR = _catalogue()
 ITEMS = {g["key"]: g for g in GEAR}
 
 
-def ref(item):
-    """The pack-item ref of a gear item: the ball's texture ref, else a gear marker save_pack recognises."""
+def ref(item, key=None, team=None):
+    """The pack-item ref of a gear item: the ball's texture ref, else a gear marker save_pack recognises. key/team:
+    a version of the piece for one team (a pack can hold several versions of a piece)."""
     if item["fixed"]:
         return dict(item["ref"])
-    return {"op": "gear", "gear": item["key"], "container": "(gear)", "asset": item["key"], "label": item["label"],
+    return {"op": "gear", "gear": item["key"], "container": "(gear)", "asset": key or item["key"],
+            "label": item["label"] + (f" for the {team}" if team else ""),
             "width": item["size"][0], "height": item["size"][1], "editable": True}
 
 
@@ -213,6 +215,17 @@ def paint_from_pack(item, zone_imgs, fill_mask=None, assets=None, tol=2):
 
 def _stored(img, path):
     return T.to_stored(img, {"op": "loose", "container": "(loose)", "asset": path})
+
+
+def team_ops(ops, target):
+    """pack_ops' loose ops as team_picture ops for the uniforms of a target {"team", "uniforms": [{"name", "values"}]}."""
+    seen, out = [], []
+    for u in target["uniforms"]:
+        if u["values"] in seen:                   # home and alternate can be the same uniform to the game
+            continue
+        seen.append(u["values"])
+        out += [dict(o, op="team_picture", uniform=u["values"], team=target["team"], wears=u["name"]) for o in ops]
+    return out
 
 
 def pack_ops(item, zone_files, out_dir, key, assets=None, tol=2, painted=None):

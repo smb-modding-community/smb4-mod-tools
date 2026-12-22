@@ -73,6 +73,18 @@
   let spotPick = null;            // {key, panel, place, spot, count, quads}: the spot picked with Prev/Next
   const spotCache = new Map();    // "park|key|place|panel" -> {count, quads, error}
   const stkImgs = new Map();      // picture data URL -> <img> for the field map
+  // Equipment for one team ("piece@n" keys) and sleeve logos (smb4texture_api sleeve calls).
+  let slvSel = null;              // n of the picked sleeve logo (currentPiece is null then)
+  let slvDraft = null;            // its numbers while a slider moves (not sent yet)
+  let slvBody = "MaleAverage";    // the player body of the 3D preview
+  let slvShown = "";              // which logo + sleeve the camera was last put on
+  let slvLive = false, slvAgain = false;
+  let teamList = null;            // list_teams(): [{id, name, teams: [{id, name, uniforms: [name]}]}]; null = not read yet
+  let lastLeague = null;          // league last picked in a team box
+  const BODIES = [["MaleAverage", "Man, average"], ["MaleBeefy", "Man, beefy"], ["MaleRipped", "Man, ripped"],
+    ["MaleSkinny", "Man, skinny"], ["FemalePetite", "Woman, petite"], ["FemaleAthletic", "Woman, athletic"],
+    ["FemaleBeefy", "Woman, beefy"]];
+  const baseKey = (k) => k.split("@")[0];
   const UNUSED_3D = "This picture isn't used anywhere in this park, so changing it probably won't show in the game.";
 
   const T = () => (S && S.title) || "SMB4 Texture Tool";
@@ -110,14 +122,17 @@
     if (!S) return;
     const changed = new Set(S.changed || []);
     for (const p of parkPieces) p.modified = changed.has(p.key);
-    for (const g of gearGroups) {
-      for (const it of g.items) it.modified = changed.has(it.key);
-    }
+    markGear();
     for (const t of openTabs) t.modified = changed.has(t.key);
     if (currentPiece) {
       currentPiece.modified = changed.has(currentPiece.key);
       currentPiece.edited = changed.size;
     }
+  }
+
+  function markGear() {                              // a tile is marked when any version of the piece is changed
+    const changed = new Set(((S && S.changed) || []).map(baseKey));
+    for (const g of gearGroups) for (const it of g.items) it.modified = changed.has(it.key);
   }
 
   function setBusy(on) {
@@ -173,13 +188,17 @@
 
   function renderStatus() {
     if (!S) return;
-    $("status").classList.toggle("warn", !!stripMsg);
-    $("statusLabel").textContent = stripMsg ? "CAN'T DO THAT:" : "LOOKS-ONLY MOD:";
-    $("statusIcon").style.visibility = stripMsg ? "hidden" : "";
+    const offline = S.mode === "equipment" && (sleeves().length || (S.changed || []).some((k) => k.includes("@")));
+    $("status").classList.toggle("warn", !!stripMsg || !!offline);
+    $("statusLabel").textContent = stripMsg ? "CAN'T DO THAT:" : offline ? "PLAY OFFLINE ONLY:" : "LOOKS-ONLY MOD:";
+    $("statusIcon").style.visibility = stripMsg || offline ? "hidden" : "";
     let sub = "Texture packs only change looks — fine for online play.";
     const st = selSticker();
     if (stripMsg) {
       sub = stripMsg;
+    } else if (selSleeve()) {
+      sub = selSleeve().target ? "Set the size and place on the right; the 3D view shows the logo on the jersey."
+        : "Pick the team that wears this logo on the right.";
     } else if (st) {
       sub = st.kind === "wall"
         ? "Check the sticker in the 3D view; Prev / Next moves it to another spot with the same panel."
@@ -204,7 +223,8 @@
     const count = (S.changed || []).length, ns = stickers().length;
     $("changedSummary").textContent = (count
       ? count + " piece" + (count === 1 ? "" : "s") + " changed in this pack"
-      : "No pieces changed yet") + (ns ? " · " + ns + " sticker" + (ns === 1 ? "" : "s") : "");
+      : "No pieces changed yet") + (ns ? " · " + ns + " sticker" + (ns === 1 ? "" : "s") : "") +
+      (sleeves().length ? " · " + sleeves().length + " sleeve logo" + (sleeves().length === 1 ? "" : "s") : "");
   }
 
   function renderLeft() {
@@ -336,6 +356,7 @@
       return;
     }
 
+    renderSleeveGroup(box);
     for (const grp of gearGroups) {
       box.appendChild(el("div", { cls: "group-hdr" }, el("span", { text: grp.title })));
       const grid = el("div", { cls: "gear-grid" });
@@ -350,12 +371,15 @@
         thumbImgs.set(it.key, img);
         thumbBox.appendChild(img);
 
-        const isSel = currentPiece && currentPiece.key === it.key;
+        const isSel = currentPiece && baseKey(currentPiece.key) === it.key;
         const tile = el("button", {
           type: "button",
           cls: "gear-tile" + (isSel ? " sel" : ""),
           title: it.label,
-          onclick: () => selectGear(it.key),
+          onclick: () => {                            // the version you painted, when that's only one for a team
+            const ch = S.changed || [];
+            selectGear(ch.includes(it.key) ? it.key : ch.find((k) => baseKey(k) === it.key) || it.key);
+          },
         },
           it.modified ? el("span", { cls: "dot", title: "Changed" }) : null,
           thumbBox,
@@ -408,6 +432,7 @@
   function renderCenter() {
     const st = selSticker();
     if (st) { renderStickerCenter(st); return; }
+    if (selSleeve()) { renderSleeveCenter(selSleeve()); return; }
     $("stageField").classList.add("hidden");
     $("viewFlat").disabled = false;
     $("zoomTip").style.display = "";
@@ -419,8 +444,8 @@
     // score bug & jumbotron: no 3D; its pieces get a Preview of the whole screen instead (smb4/guipreview.py)
     const hud = hasPiece && S.mode === "stadium" && S.park === "StadiumShared";
     const isPrev = hud && !!currentPiece.preview && view === "3d";
-    const is3d = (hasPiece && S.mode === "stadium" && view === "3d" && !hud) || isPrev;
-    $("viewTabs").classList.toggle("hidden", !hasPiece || S.mode !== "stadium" || (hud && !currentPiece.preview));
+    const is3d = (hasPiece && view === "3d" && !hud) || isPrev;
+    $("viewTabs").classList.toggle("hidden", !hasPiece || (hud && !currentPiece.preview));
     $("view3d").textContent = hud ? "Preview" : "3D";
     $("viewFlat").classList.toggle("active", !is3d);
     $("view3d").classList.toggle("active", is3d);
@@ -531,12 +556,39 @@
     return out;
   }
 
+  // Equipment: the piece in sample team colours on a plain player (bat and ball alone).
+  async function syncGear3d() {
+    if (!mounted3d) { View3D.mount($("stage3d")); View3D.onPlace(placeText); mounted3d = true; }
+    View3D.resize();
+    View3D.closeUp(true);
+    const key = currentPiece.key, id = "gear|" + key + "|" + (currentPiece.which || 0), my = ++token3d;
+    const fresh = shown3d !== id;
+    if (fresh) { placeText(-1, 0); msg3d("Reading the piece in 3D..."); }
+    const g = await call(pywebview.api.gear3d(key, fresh));
+    if (my !== token3d) return;
+    if (!g) { msg3d("The 3D view could not be made."); return; }
+    if (!fresh) { View3D.setImage(g.image); return; }   // live: the paint changed, the shapes did not
+    const list = [];
+    for (const pl of g.places) list.push(await buffers(pl, { pos: Float32Array, uv: Float32Array, tri: Uint32Array }));
+    const b = g.body ? await buffers(g.body, { pos: Float32Array, tri: Uint32Array }) : {};
+    if (my !== token3d) return;
+    shown3d = id;
+    outline3d = focused3d = null;
+    msg3d("");
+    View3D.setOutline(b.pos, b.tri);
+    View3D.setPiece(list, g.image);
+  }
+
   async function sync3d() {
     const st = selSticker();
+    if (selSleeve()) { if (!$("stage3d").classList.contains("hidden")) liveSleeve(); return; }
+    if (currentPiece && S && S.mode === "equipment" && !$("stage3d").classList.contains("hidden")) return syncGear3d();
     if (!(currentPiece || st) || !S || S.mode !== "stadium" || S.park === "StadiumShared" ||
         $("stage3d").classList.contains("hidden")) return;
     if (!mounted3d) { View3D.mount($("stage3d")); View3D.onPlace(placeText); mounted3d = true; }
     View3D.resize();
+    View3D.closeUp(false);
+    if (shown3d && shown3d.startsWith("gear|")) { shown3d = null; placeText(-1, 0); }   // back from equipment
     const park = S.park, my = ++token3d;
     const key = currentPiece ? currentPiece.key : st.kind === "wall" ? wallKey(st) : "";
     if (!p3d || p3d.park !== park) {
@@ -608,7 +660,9 @@
 
   function render3dHint() {
     const { i, n } = place3d, st = selSticker();
-    let t = !n ? "" : i >= 0 ? "Place " + (i + 1) + " of " + n
+    let t = S && S.mode === "equipment" ? (selSleeve() ? "Plain jersey" : "Sample team colours") +
+        (n > 1 ? " · " + (i < 0 ? "right and left" : i ? "left" : "right") : "")
+      : !n ? "" : i >= 0 ? "Place " + (i + 1) + " of " + n
       : (n === 1 ? "1 place uses this picture" : n + " places use this picture");
     if (st && st.kind === "wall") {
       const c = spotCache.get(spotKey(wallKey(st), st.place, st.panel));
@@ -626,6 +680,252 @@
     }
     $("places3d").textContent = t;
     $("prev3d").disabled = $("next3d").disabled = st ? st.kind !== "wall" || !n : spotMode() ? !n : n < 2;
+  }
+
+  // ---------- one team: who wears a piece or a sleeve logo ----------
+  async function readTeams() {
+    if (teamList) return;
+    const r = await quiet(pywebview.api.list_teams());
+    teamList = r.ok || [];
+    renderRight();
+  }
+
+  // League, team and uniform boxes for a target ({league, team_id, team, uniforms, warn} or null) into `box`.
+  function teamPicker(box, target, pick) {
+    clear(box);
+    const say = (text, cls) => box.appendChild(el("div", { cls: cls || "muted small-note", text }));
+    if (!teamList) { say("Reading your leagues..."); readTeams(); return; }
+    const saving = !!(S && S.saving);
+    const lg = teamList.find((g) => g.id === ((target && target.league) || lastLeague)) || teamList[0];
+    if (!lg) say("No leagues found on this PC. Start the game once, then open this again.");
+    else {
+      const ls = el("select", { "aria-label": "League", disabled: saving });
+      for (const g of teamList) ls.appendChild(el("option", { value: g.id, text: g.name, selected: g === lg }));
+      ls.addEventListener("change", () => { lastLeague = ls.value; teamPicker(box, null, pick); });
+      const mine = target && target.league === lg.id ? lg.teams.find((t) => t.id === target.team_id) : null;
+      const ts = el("select", { "aria-label": "Team", disabled: saving });
+      if (!mine) ts.appendChild(el("option", { value: "", text: target ? target.team + " (from the pack)" : "Pick a team...", selected: true }));
+      for (const t of lg.teams) ts.appendChild(el("option", { value: t.id, text: t.name, selected: t === mine }));
+      ts.addEventListener("change", () => {
+        const t = lg.teams.find((x) => x.id === ts.value);
+        lastLeague = lg.id;
+        if (t) pick(lg.id, t.id, t.uniforms);
+      });
+      box.append(ls, ts);
+      if (mine) {
+        const on = new Set(target.uniforms);
+        box.appendChild(el("div", { cls: "wear-chips", role: "group", "aria-label": "Uniforms" }, mine.uniforms.map((u) =>
+          el("label", { cls: "check" }, el("input", { type: "checkbox", checked: on.has(u), disabled: saving, onchange: (e) => {
+            if (e.target.checked) on.add(u); else on.delete(u);
+            pick(lg.id, mine.id, mine.uniforms.filter((x) => on.has(x)));
+          } }), u))));
+      } else if (target) say("Uniforms: " + target.uniforms.join(", "));
+    }
+    for (const w of (target && target.warn) || []) say(w, "warn-box");
+  }
+
+  // Everyone / one team on a piece of gear: a chip per version of the piece in this pack.
+  function renderWear(p) {
+    const box = clear($("gearWear")), saving = !!(S && S.saving);
+    box.appendChild(el("div", { cls: "label", text: "Who Wears It" }));
+    if (p.fixed) { box.appendChild(el("div", { cls: "muted small-note", text: "Everyone. The game has one ball for all teams." })); return; }
+    box.appendChild(el("div", { cls: "wear-chips" },
+      (p.versions || []).map((v) => el("button", { type: "button", cls: "chip" + (v.key === p.key ? " active" : ""),
+        "aria-pressed": String(v.key === p.key), onclick: () => { if (v.key !== p.key) selectGear(v.key); } },
+      v.modified ? el("span", { cls: "dot", title: "Changed" }) : null, v.one ? v.team || "One team" : "Everyone")),
+      el("button", { type: "button", cls: "chip", disabled: saving, text: p.key.includes("@") ? "+ Another team" : "+ One team",
+        title: "Make a version of this piece that only one team wears", onclick: gearForTeam })));
+    if (!p.key.includes("@")) return;
+    const pick = el("div", { cls: "stack" });
+    box.appendChild(pick);
+    teamPicker(pick, p.target, async (league, team, uniforms) => {
+      const r = await call(pywebview.api.set_gear_team(p.key, league, team, uniforms));
+      if (r) applyPieceResult(r); else renderRight();
+    });
+    if (!p.modified) box.appendChild(el("div", { cls: "muted small-note", text: "Nothing painted on this version yet, so it is not saved in the pack." }));
+  }
+
+  async function gearForTeam() {
+    const from = currentPiece.key;
+    let r = await call(pywebview.api.gear_for_team(from, from.includes("@") ? "copy" : null));
+    if (r && r.ask === "paint") {
+      const how = await ui.modal("One Team", "You painted the " + r.label.toLowerCase() + " for everyone. What should happen to that paint?", [
+        { text: "Cancel", value: null, cancel: true },
+        { text: "Keep it for everyone too", value: "copy" },
+        { text: "Move it to one team", value: "move", cls: "primary" },
+      ]);
+      if (!how) return;
+      r = await call(pywebview.api.gear_for_team(from, how));
+      if (r && how === "move") {
+        updatePieceModified(from, false);
+        if (watchedKeys[from]) { watchedKeys[r.key] = watchedKeys[from]; delete watchedKeys[from]; }
+      }
+    }
+    if (r) applyPieceResult(r);
+  }
+
+  // ---------- sleeve logos ----------
+  function sleeves() { return (S && S.sleeves) || []; }
+  function selSleeve() { return S && S.mode === "equipment" && slvSel !== null ? sleeves().find((s) => s.n === slvSel) || null : null; }
+  const sideOf = (s) => (s.sides.length === 2 ? "both" : s.sides[0]);
+  const SIDE_TEXT = { left: "Left sleeve", right: "Right sleeve", both: "Both sleeves" };
+
+  function renderSleeveGroup(box) {
+    const list = sleeves();
+    box.appendChild(el("div", { cls: "group-hdr" }, el("span", { text: "Sleeve logos" }), el("span", { text: String(list.length) })));
+    box.appendChild(el("button", { type: "button", cls: "btn block add-sticker", disabled: busy || !!S.saving,
+      title: "Put your own .png on one team's jersey sleeves", onclick: addSleeve }, makeIcon("shirt"), "Add a Sleeve Logo..."));
+    for (const s of list) {
+      const t = s.target;
+      box.appendChild(el("button", { type: "button", cls: "piece-row" + (slvSel === s.n ? " sel" : ""), title: "Sleeve logo " + s.n,
+        onclick: () => selectSleeve(s.n) },
+      el("div", { cls: "piece-thumb" }, el("img", { src: s.thumb, alt: "" })),
+      el("div", { cls: "piece-meta" },
+        el("div", { cls: "piece-title", text: t ? t.team : "Pick a team" }),
+        el("div", { cls: "piece-sub", text: SIDE_TEXT[sideOf(s)] + (t ? " · " + t.uniforms.join(", ") : "") }))));
+    }
+  }
+
+  function selectSleeve(n) {
+    slvSel = n;
+    slvDraft = null;
+    currentPiece = null;
+    afterSleeves();
+  }
+
+  function afterSleeves(state) {
+    if (state) S = state;
+    stripMsg = "";
+    slvDraft = null;
+    if (slvSel !== null && !selSleeve()) slvSel = null;
+    syncChangedFromState();
+    renderLeft();
+    renderTabs();
+    renderCenter();
+    renderRight();
+    renderStatus();
+  }
+
+  async function addSleeve() {
+    if (busy || S.saving) return;
+    const before = new Set(sleeves().map((s) => s.n));
+    const r = await call(pywebview.api.add_sleeve());
+    if (!r) return;                                   // cancelled, or the refusal was shown
+    S = r;
+    selectSleeve(r.sleeves.find((s) => !before.has(s.n)).n);
+  }
+
+  async function sleeveCall(promise) {                // a change to the picked logo; a refusal puts the old values back
+    const r = await call(promise);
+    afterSleeves(r || undefined);
+  }
+
+  function renderSleeveCenter(s) {
+    $("canvasBar").classList.remove("hidden");
+    $("canvasTitle").textContent = "Sleeve logo" + (s.target ? " - " + s.target.team : "");
+    for (const id of ["zoomFit", "zoom100", "zoomIn", "zoomOut", "zoomPct", "selectionPill"]) $(id).style.display = "none";
+    for (const id of ["viewTabs", "stageEmpty", "texFrame", "stagePrev", "stageField", "canvasHint"]) $(id).classList.add("hidden");
+    for (const id of ["stage3d", "hint3d"]) $(id).classList.remove("hidden");
+    $("canvasStage").style.overflow = "hidden";
+    liveSleeve();
+  }
+
+  // One 3D request at a time; what changed meanwhile is asked for right after.
+  async function liveSleeve() {
+    if (slvLive) { slvAgain = true; return; }
+    slvLive = true;
+    try { do { slvAgain = false; await syncSleeve3d(); } while (slvAgain); } finally { slvLive = false; }
+  }
+
+  async function syncSleeve3d() {
+    const s = selSleeve();
+    if (!s) return;
+    if (!mounted3d) { View3D.mount($("stage3d")); View3D.onPlace(placeText); mounted3d = true; }
+    View3D.resize();
+    View3D.closeUp(true);
+    const id = "gear|sleeve|" + slvBody, my = ++token3d, fresh = shown3d !== id;
+    if (fresh) { placeText(-1, 0); msg3d("Reading the jersey in 3D..."); }
+    const r = await quiet(pywebview.api.sleeve3d(s.n, slvBody, fresh, slvDraft));
+    if (my !== token3d) return;
+    if (r.error) { msg3d(r.error); return; }
+    if (fresh) {
+      const list = [];
+      for (const pl of r.ok.places) list.push(await buffers(pl, { pos: Float32Array, uv: Float32Array, tri: Uint32Array }));
+      const b = await buffers(r.ok.body, { pos: Float32Array, tri: Uint32Array });
+      if (my !== token3d) return;
+      list[0].view = [-1.35, 0.75];                    // the arms hang out to the side: look from there, a bit from above
+      list[1].view = [1.35, 0.75];
+      list[2].rest = true;
+      shown3d = id;
+      outline3d = focused3d = null;
+      View3D.setOutline(b.pos, b.tri);
+      View3D.setPiece(list, r.ok.image);
+      slvShown = "";
+    } else {
+      View3D.setImage(r.ok.image);
+    }
+    msg3d("");
+    const at = s.n + sideOf(s);
+    if (slvShown !== at) { slvShown = at; View3D.go(sideOf(s) === "right" ? 0 : 1); }
+  }
+
+  const SLV = { size: 100, up: 100, front: 100, turn: 1 };   // metres -> centimetres; degrees stay
+  function renderSleeveNumbers(s) {
+    for (const [k, f] of Object.entries(SLV)) {
+      const v = String(num(s[k] * f));
+      for (const id of ["slv_" + k, "slv_" + k + "_n"]) if (document.activeElement !== $(id)) $(id).value = v;
+    }
+  }
+
+  function renderSleeveRight(s) {
+    $("rightTitle").textContent = "This Sleeve Logo";
+    $("slvThumb").src = s.thumb;
+    $("slvName").textContent = "Sleeve logo " + s.n;
+    $("slvWhere").textContent = SIDE_TEXT[sideOf(s)];
+    teamPicker($("slvTeam"), s.target, (league, team, uniforms) => sleeveCall(pywebview.api.set_sleeve_team(s.n, league, team, uniforms)));
+    document.querySelectorAll("[data-side]").forEach((b) => b.classList.toggle("active", b.dataset.side === sideOf(s)));
+    renderSleeveNumbers(Object.assign({}, s, slvDraft));
+    $("slvBody").value = slvBody;
+    const saving = !!S.saving;
+    for (const id of ["slvPicBtn", "slvUndoBtn", "slvRemoveBtn"]) $(id).disabled = saving;
+  }
+
+  function wireSleeves() {
+    for (const [v, text] of BODIES) $("slvBody").appendChild(el("option", { value: v, text }));
+    $("slvBody").addEventListener("change", () => { slvBody = $("slvBody").value; liveSleeve(); });
+    document.querySelectorAll("[data-side]").forEach((b) => b.addEventListener("click", () => {
+      if (slvSel !== null) sleeveCall(pywebview.api.update_sleeve(slvSel, { sides: b.dataset.side === "both" ? ["left", "right"] : [b.dataset.side] }));
+    }));
+    for (const [k, f] of Object.entries(SLV)) {
+      const slider = $("slv_" + k), box = $("slv_" + k + "_n");
+      slider.addEventListener("input", () => {
+        slvDraft = { [k]: parseFloat(slider.value) / f };
+        box.value = slider.value;
+        liveSleeve();
+      });
+      const send = (from) => () => {
+        const s = selSleeve(), v = parseFloat(from.value) / f;
+        if (!s) return;
+        if (!isFinite(v)) { renderSleeveNumbers(s); return; }
+        from.blur();                                   // so the kept value is shown again
+        sleeveCall(pywebview.api.update_sleeve(s.n, { [k]: v }));
+      };
+      slider.addEventListener("change", send(slider));
+      box.addEventListener("change", send(box));
+    }
+    $("slvPicBtn").addEventListener("click", async () => {
+      const r = await call(pywebview.api.sleeve_picture(slvSel));
+      if (r) afterSleeves(r);
+    });
+    $("slvUndoBtn").addEventListener("click", async () => {
+      const r = await call(pywebview.api.undo_sleeve());
+      if (r) afterSleeves(r);
+    });
+    $("slvRemoveBtn").addEventListener("click", async () => {
+      const s = selSleeve();
+      if (!s || !(await ui.confirm(T(), "Take this sleeve logo out of the pack?", "Remove Sleeve Logo", "Keep it"))) return;
+      sleeveCall(pywebview.api.remove_sleeve(s.n));
+    });
   }
 
   // ---------- stickers ----------
@@ -1149,8 +1449,14 @@
 
   function renderRight() {
     if (!S) return;
-    const st = selSticker();
+    const st = selSticker(), sl = selSleeve();
     $("stickerActions").classList.toggle("hidden", !st);
+    $("sleeveActions").classList.toggle("hidden", !sl);
+    if (sl) {
+      for (const id of ["emptyActions", "stadiumActions", "gearActions"]) $(id).classList.add("hidden");
+      renderSleeveRight(sl);
+      return;
+    }
     if (st) {
       for (const id of ["emptyActions", "stadiumActions", "gearActions"]) $(id).classList.add("hidden");
       renderStickerRight(st);
@@ -1198,6 +1504,8 @@
 
       $("gearMirrorNote").classList.toggle("hidden", !currentPiece.mirror_note);
       if (currentPiece.mirror_note) $("gearMirrorNote").textContent = currentPiece.mirror_note;
+
+      renderWear(currentPiece);
 
       const legend = clear($("gearLegendBox"));
       if (currentPiece.fixed) {
@@ -1357,7 +1665,8 @@
     S = r;
     openTabs = [];
     currentPiece = null;
-    stkSel = null;
+    stkSel = slvSel = null;
+    teamList = null;
     selectedPanel = null;
     selectedBox = null;
     parkPieces = [];
@@ -1444,6 +1753,8 @@
   async function selectGear(key, which) {
     const res = await call(pywebview.api.select_gear(key, which === undefined ? null : which));
     if (!res) return;
+    slvSel = null;
+    stripMsg = "";
     currentPiece = res;
     selectedPanel = null;
     selectedBox = null;
@@ -1464,7 +1775,7 @@
     else set.delete(key);
     S.changed = Array.from(set);
     for (const p of parkPieces) if (p.key === key) p.modified = !!modified;
-    for (const g of gearGroups) for (const it of g.items) if (it.key === key) it.modified = !!modified;
+    markGear();
     for (const t of openTabs) if (t.key === key) t.modified = !!modified;
     if (currentPiece && currentPiece.key === key) {
       currentPiece.modified = !!modified;
@@ -1664,7 +1975,8 @@
     S = st;
     openTabs = [];
     currentPiece = null;
-    stkSel = null;
+    stkSel = slvSel = null;
+    teamList = null;
     selectedPanel = null;
     selectedBox = null;
     parkPieces = [];
@@ -1852,7 +2164,8 @@
     S = data.state;
     openTabs = [];
     currentPiece = null;
-    stkSel = null;
+    stkSel = slvSel = null;
+    teamList = null;
     spotPick = null;
     stripMsg = "";
     selectedPanel = null;
@@ -1868,7 +2181,7 @@
     if (data.select) {
       if (S.mode === "equipment") selectGear(data.select);
       else selectPiece(data.select);
-    }
+    } else if (data.sleeve) selectSleeve(data.sleeve);
     ui.toast("Opened '" + (S.name || (S.opened && S.opened.id) || "pack") + "' for editing.");
   });
 
@@ -2044,6 +2357,7 @@
 
     wireCanvas();
     wireField();
+    wireSleeves();
   }
 
   // Closing the window (Python asks: smb4texture_api.close_request): unsaved changes -> ask; a save -> wait.

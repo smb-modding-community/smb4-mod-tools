@@ -47,6 +47,11 @@ Ops (paths are relative to D3D12/assets, forward slashes):
    "node": "GUI_HUD_MatchSummary1/ArrowUp", "colour": "#FFD700"}
       # tint colour (sRGB hex) of the GUI layout meshes whose node path ends with "node" (smb4/guicolour.py; same size)
   {"op": "strings", "path": "localization/localization.en-US.mt", "set": {"StadiumNames/Stadium05": "New name"}}
+  {"op": "team_picture", "path": "characters/baseball/Bodies/maps/X_MSK.png.mt.stream", "png": "tex/x.png",
+   "uniform": {"JerseyStyle": 0, "PantPattern": 0, "SockPattern": 3, "Stirrups": 0}}   (a player picture for one team's
+   uniform only: a new file + rules, smb4/charrules.py; optional "like": another player picture whose size it takes)
+  {"op": "sleeve_logo", "side": "left", "png": "logo.png", "uniform": {...}, "size": 0.1, "up": 0, "across": 0, "turn": 0}
+   (your picture on that sleeve of one team's uniform, full colour, metres and degrees; baked for every body type at apply)
       # UI text, any length (cluster writer); "set": {} re-packs the file unchanged through our writer
   {"op": "logo", "name": "My Logo", "type": "prop", "layers": [{"png": "tex/logo.png"}, {"texture": "assets/..."}]}
       # new logo-editor component in FrontEndShared (TeamLogoComponents.agx via the cluster writer); a png layer
@@ -252,7 +257,8 @@ def state_home(say=print, olds=None):
 
 
 FORMAT = 2   # mod.json "format": bump only for changes an older smb4mm would get wrong (2: logo_component "layers")
-SOURCE = {"texture": ("png", "edit"), "loose": ("png", "edit"), "wwise": ("wav", "edit"), "stream": ("wav", "edit")}   # exactly one of these
+SOURCE = {"texture": ("png", "edit"), "loose": ("png", "edit"), "wwise": ("wav", "edit"), "stream": ("wav", "edit"),
+          "team_picture": ("png", "edit")}   # exactly one of these
 OPS = {"texture": ("archive", "asset"), "loose": ("path",), "wwise": ("bank", "media"),
        "cluster": ("archive", "asset", "file"), "strings": ("path", "set"), "logo": ("name", "layers"),
        "fence": ("stadium",), "logo_slot": ("slot", "png"), "stream": ("media",), "logo_component": ("component",),
@@ -262,7 +268,8 @@ OPS = {"texture": ("archive", "asset"), "loose": ("path",), "wwise": ("bank", "m
        "crowd": ("stadium",), "mesh_add": ("archive", "asset", "template", "mesh"),
        "camera": ("stadium", "camera"), "mesh_place": ("archive", "asset", "mesh"),
        "gui_colour": ("archive", "asset", "node", "colour"), "texture_add": ("archive", "asset", "template", "png"),
-       "sticker_wall": ("stadium", "mesh", "texture", "panel", "place", "picture")}
+       "sticker_wall": ("stadium", "mesh", "texture", "panel", "place", "picture"),
+       "team_picture": ("path", "uniform"), "sleeve_logo": ("side", "png", "uniform")}
 # Ops that only change how the game looks or sounds (no gameplay data): mods made of these only are fine online.
 LOOKS_ONLY = frozenset({"texture", "loose", "logo", "logo_slot", "logo_component", "strings", "wwise", "stream",
                         "gui_colour"})
@@ -284,7 +291,8 @@ class Cancelled(ModError):
     """Apply was cancelled before anything was written to the game."""
 
 
-TEXTURE_PACK_OPS = frozenset({"texture", "loose", "gui_colour"})   # what the Texture Tool writes (pictures, tints)
+# What the Texture Tool writes: pictures, tints, one team's pictures and sleeve logos (the last two are NOT looks-only)
+TEXTURE_PACK_OPS = frozenset({"texture", "loose", "gui_colour", "team_picture", "sleeve_logo"})
 SOUND_PACK_OPS = frozenset({"wwise", "stream"})                     # what the Sound Tool writes
 SOUND_MADE_WITH = "SMB4 Sound Tool"
 
@@ -307,8 +315,8 @@ def _own_stickers(mod):
 
 
 def is_texture_pack(mod):
-    """True when the loaded mod only swaps or edits pictures (texture / loose / gui_colour ops) and adds stickers,
-    like Texture Tool packs."""
+    """True when the loaded mod only swaps or edits pictures (TEXTURE_PACK_OPS) and adds stickers, like Texture Tool
+    packs. Not the same as looks_only: packs with one-team pictures or sleeve logos are offline only."""
     own = _own_stickers(mod)
     return bool(mod["ops"]) and all(op.get("op") in TEXTURE_PACK_OPS or _sticker_op(op, own) for op in mod["ops"])
 
@@ -376,7 +384,8 @@ def mod_category(mod, texture_pack=False):
         return "Logo"
     if kinds and kinds <= {"wwise", "stream"}:
         return "Sound"
-    if kinds & {"texture", "loose"} and kinds <= {"texture", "loose", "wwise", "stream"}:
+    if kinds & {"texture", "loose", "team_picture", "sleeve_logo"} and \
+            kinds <= {"texture", "loose", "team_picture", "sleeve_logo", "wwise", "stream"}:
         return "Equipment"
     return "Other"
 
@@ -469,7 +478,22 @@ def load_mod(folder):
                 f = os.path.join(folder, safe_rel(op[k]))
                 if not os.path.isfile(f):
                     raise ModError(f"op {i}: file not in mod: {op[k]}")
-        for k in ("path", "bank"):
+        if op["op"] in ("team_picture", "sleeve_logo"):
+            from .charrules import UNIFORM
+            u = op["uniform"]
+            if not (isinstance(u, dict) and set(u) == set(UNIFORM) and all(type(v) is int and v >= 0 for v in u.values())):
+                raise ModError(f"op {i} ({op['op']}): 'uniform' must give a number for each of {', '.join(UNIFORM)}")
+            if op["op"] == "sleeve_logo":
+                if op["side"] not in ("left", "right"):
+                    raise ModError(f"op {i} (sleeve_logo): 'side' must be left or right")
+                for k, lo, hi in (("size", 0.01, 0.3), ("up", -0.2, 0.2), ("across", -0.2, 0.2), ("turn", -360, 360)):
+                    v = op.get(k, lo)
+                    if type(v) not in (int, float) or not lo <= v <= hi:
+                        raise ModError(f"op {i} (sleeve_logo): '{k}' must be a number from {lo} to {hi}")
+            for k in ("path", "like") if op["op"] == "team_picture" else ():
+                if k in op and not re.fullmatch(r"characters/[\w/]+_[A-Za-z0-9]+\.png\.mt\.stream", str(op[k])):
+                    raise ModError(f"op {i} (team_picture): '{k}' must be a player picture (characters/... .png.mt.stream)")
+        for k in ("path", "bank", "like"):
             if k in op:
                 safe_rel(op[k])
         if op["op"] == "strings" and not (isinstance(op["set"], dict) and
@@ -480,7 +504,6 @@ def load_mod(folder):
         if op["op"] == "fence":
             _check_fence(op, i)
         if op["op"] == "physics_shape":
-            import re
             if not (isinstance(op["stadium"], str) and re.fullmatch(r"Stadium(0[1-9]|1\d|2[0-3])", op["stadium"])):
                 raise ModError(f"op {i} (physics_shape): 'stadium' must be Stadium01 .. Stadium23")
             if not (isinstance(op["shape"], str) and op["shape"].strip()):
@@ -491,7 +514,6 @@ def load_mod(folder):
             if "cut" in op and not (isinstance(op["cut"], dict) and op["cut"] and set(op["cut"]) <= {"angles", "r", "z"}):
                 raise ModError(f"op {i} (physics_shape): 'cut' must be {{\"angles\": [..], \"r\": [..], \"z\": [..]}}")
         if op["op"] == "crowd":
-            import re
             if not (isinstance(op["stadium"], str) and re.fullmatch(r"Stadium(0[1-9]|1\d|2[0-3])", op["stadium"])):
                 raise ModError(f"op {i} (crowd): 'stadium' must be Stadium01 .. Stadium23")
             if "remove" not in op and "seats" not in op:
@@ -507,7 +529,6 @@ def load_mod(folder):
                 raise ModError(f"op {i} (crowd): 'remove' must be \"all\" or {{\"angles\": [from, to], \"r\": [m, m], "
                                f"\"z\": [m, m]}}")
         if op["op"] == "mesh_add":
-            import re
             for k in ("template", "mesh"):
                 if not (isinstance(op[k], str) and re.fullmatch(r"[A-Za-z0-9_]+", op[k])):
                     raise ModError(f"op {i} (mesh_add): '{k}' must be a mesh / shape name (letters, digits, _)")
@@ -545,7 +566,6 @@ def load_mod(folder):
             if not (isinstance(op["template"], str) and op["template"].endswith(".png")):
                 raise ModError(f"op {i} (texture_add): 'template' must be a texture of the archive (its .png path)")
         if op["op"] == "sticker_wall":
-            import re
             from . import stickers
             if not re.fullmatch(r"Stadium\d\d", str(op["stadium"])):
                 raise ModError(f"op {i} (sticker_wall): 'stadium' must be Stadium00 .. Stadium23")
@@ -564,7 +584,6 @@ def load_mod(folder):
             if not os.path.isfile(os.path.join(folder, safe_rel(op["picture"]))):
                 raise ModError(f"op {i}: file not in mod: {op['picture']}")
         if op["op"] == "mesh_place":
-            import re
             num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool)
             a = str(op["asset"])
             if not (a.endswith(".plv") or (a.endswith(".DAE") and "_Physics" not in a)):
@@ -595,7 +614,6 @@ def load_mod(folder):
             if not (isinstance(op["node"], str) and op["node"].strip()):
                 raise ModError(f"op {i} (gui_colour): 'node' must be a layout node path")
         if op["op"] == "camera":
-            import re
             if not (isinstance(op["stadium"], str) and re.fullmatch(r"Stadium(0[1-9]|1\d|2[0-3])", op["stadium"])):
                 raise ModError(f"op {i} (camera): 'stadium' must be Stadium01 .. Stadium23")
             if not (isinstance(op["camera"], str) and op["camera"].startswith("Camera_")):
@@ -768,6 +786,10 @@ def op_key(op):
         return ("archive", LOGO_ARCHIVE, "component:" + op["component"].strip().lower())
     if op["op"] == "loose":
         return ("loose", op["path"])
+    if op["op"] == "team_picture":   # one picture per team uniform: a later mod's wins
+        return ("archive", LOGO_ARCHIVE, f"team:{op['path']}:{json.dumps(op['uniform'], sort_keys=True)}")
+    if op["op"] == "sleeve_logo":    # one logo per sleeve of a uniform
+        return ("archive", LOGO_ARCHIVE, f"sleeve:{op['side']}:{json.dumps(op['uniform'], sort_keys=True)}")
     if op["op"] == "logo":
         from .logoagx import ARCHIVE
         return ("archive", ARCHIVE, "logo:" + op["name"])
@@ -1537,6 +1559,73 @@ class Manager:
                  + (f", fading out over {rep['fade']:.0%} of each clip" if rep.get('fade') else ""))
         return {o: (n, new)}
 
+    def _team_edit(self, ops, blob, where, edits, added):
+        """team_picture: a new loose picture per op (into `added`) and the rules that give it to one team's uniform."""
+        from . import charrules, clusterwrite, logoagx
+        hit = where.get(charrules.ASSET, [])
+        if len(hit) != 1:
+            raise ModError(f"{charrules.ASSET} found {len(hit)} times")
+        o, n = hit[0]
+        rules = clusterwrite.decode(edits[o][1] if o in edits else bytes(blob[o:o + n]))
+        sleeve = {}                                    # uniform -> its logos (one layer holds both sleeves)
+        for mid, op, d in ops:
+            if op["op"] == "sleeve_logo":
+                sleeve.setdefault(json.dumps(op["uniform"], sort_keys=True), []).append(
+                    (mid, op["uniform"], dict(op, png=os.path.join(d, op["png"]))))
+        for uni, logos in sorted(sleeve.items()):
+            self._sleeve_logos(rules, uni, logos, added)
+        for mid, op, d in ops:
+            self._cancel_point()
+            if op["op"] != "team_picture":
+                continue
+            tag = sha1(json.dumps([op["path"], op["uniform"]], sort_keys=True).encode())[:6]
+            new = re.sub(r"(_[A-Za-z0-9]+\.png\.mt\.stream)$", rf"_T{tag}\1", op["path"])
+            if os.path.exists(self.game(new)) and new not in self.state["added"]:
+                raise ModError(f"{mid}: {new} is already in the game folder and is not ours")
+            stock = phyretex.parse(phyretex.inflate(open(self.original_path(op["path"]), "rb").read()))
+            tpl = phyretex.inflate(open(self.original_path(op.get("like", op["path"])), "rb").read())
+            t = phyretex.parse(tpl)
+            if "png" in op:
+                src = os.path.join(d, op["png"])
+            else:
+                from . import edits as steps
+                img = phyretex.to_image(stock).resize((t["width"], t["height"]))
+                try:
+                    src = steps.apply_texture(img, op["edit"], d)
+                except (steps.EditError, ValueError) as e:
+                    raise ModError(f"{mid}: {e}") from None
+            try:
+                pic = logoagx.texture_cluster(tpl, "assets/" + new[:-len(charrules.STREAM)], self._pixels(t, src, mid))
+                k = charrules.team_picture(rules, "assets/" + op["path"], "assets/" + new, op["uniform"])
+            except ValueError as e:
+                raise ModError(f"{mid}: team_picture {op['path']}: {e}") from None
+            added[new] = phyretex.deflate(pic)
+            self.say(f"{mid}: {op['path'].rsplit('/', 1)[-1]} for one team's uniform ({k} rule{'s' if k != 1 else ''})")
+        return {o: (n, clusterwrite.write(rules))}
+
+    def _sleeve_logos(self, rules, uni, logos, added):
+        from . import charrules, logoagx, sleeves
+        rel = "characters/baseball/Heads/maps/Head_Male_InnerMouth.png.mt.stream"     # a see-through 1024 picture
+        tpl = phyretex.inflate(open(self.original_path(rel), "rb").read())
+        t, files, mid = phyretex.parse(tpl), {}, logos[-1][0]
+        for body in sleeves.BODIES:
+            self._cancel_point()
+            new = f"characters/baseball/Bodies/maps/SleeveLogo_{body}_T{sha1(uni.encode())[:6]}_ALB.png.mt.stream"
+            if os.path.exists(self.game(new)) and new not in self.state["added"]:
+                raise ModError(f"{mid}: {new} is already in the game folder and is not ours")
+            try:
+                img = sleeves.bake([o for _, _, o in logos], body, self.assets)
+                pic = logoagx.texture_cluster(tpl, "assets/" + new[:-len(charrules.STREAM)], self._pixels(t, img, mid))
+            except (OSError, ValueError) as e:
+                raise ModError(f"{mid}: sleeve_logo: {e}") from None
+            added[new] = phyretex.deflate(pic)
+            files[body] = "assets/" + new
+        try:
+            charrules.sleeve_layer(rules, files, logos[0][1])
+        except ValueError as e:
+            raise ModError(f"{mid}: sleeve_logo: {e}") from None
+        self.say(f"{mid}: logo on the {' and '.join(sorted(o['side'] for _, _, o in logos))} sleeve of one team's uniform")
+
     def _colour_edit(self, op, mid, archive, blob, where, edits):
         """gui_colour: tint colour of GUI layout meshes (smb4/guicolour.py; same size)."""
         from . import guicolour as GC
@@ -1709,7 +1798,7 @@ class Manager:
         for o, ln, nm in mtarchive.clusters(bytes(blob)):
             where.setdefault(nm, []).append((o, ln))
         edits, logo_ops, logo_dirs, comp_ops, mesh_ops, phys_ops, crowd_ops = {}, [], [], [], [], [], []
-        add_ops, cam_ops, col_ops, tex_adds = [], [], [], []
+        add_ops, cam_ops, col_ops, tex_adds, team_ops = [], [], [], [], []
         for k, mid, op, d in items:
             self._cancel_point()
             if op["op"] == "logo":
@@ -1738,6 +1827,9 @@ class Manager:
                 continue
             if op["op"] == "texture_add":
                 tex_adds.append((mid, op, d))
+                continue
+            if op["op"] in ("team_picture", "sleeve_logo"):
+                team_ops.append((mid, op, d))
                 continue
             if op["op"] in ("mesh", "mesh_bounds", "lightmap", "mesh_hide", "mesh_cut", "mesh_place"):
                 mesh_ops.append((mid, op, d))
@@ -1768,6 +1860,8 @@ class Manager:
             edits.update(self._camera_edit(op, mid, archive, blob, where, edits))
         for mid, op, d in col_ops:
             edits.update(self._colour_edit(op, mid, archive, blob, where, edits))
+        if team_ops:
+            edits.update(self._team_edit(team_ops, blob, where, edits, added))
         if comp_ops:
             if logo_ops:
                 raise ModError(f"{comp_ops[0][0]}: logo_component and the research-only logo op can't be applied together")

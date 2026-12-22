@@ -3402,6 +3402,167 @@ def gear_uv_orientation():
     assert gearuv.orientation(*gearuv.static_mesh(blob[o:o + n]))['chirality'] > 0.99
 
 @test
+def charrules_team_picture():
+    # Team-only pictures (2026-12-21): a team's uniform gets its own copy of a player-picture rule, the stock rule a NOT;
+    # rules with a condition (jersey), without one (chest protector) and with one kept inline (cleats); two teams.
+    f = 'lab/structure/Characters.mac.phyre'
+    if not os.path.exists(f):
+        raise Skip('no lab copy of Characters.mac')
+    from smb4 import charrules as R, clusterwrite as W
+    from smb4.charmac import CharMac
+    b = open(f, 'rb').read()
+    m = 'assets/characters/baseball/Bodies/maps/Player_'
+    jersey, chest, shoe = (m + n + '_%s.png.mt.stream' for n in ('Male_Average_Jersey_Classic_Style_01_Col3',
+                                                                 'CatchersGear_ChestProtector_Col1', 'Cleats_LowCut_01_Leather'))
+    moose = dict(JerseyStyle=0, PantPattern=0, SockPattern=3, Stirrups=0)
+    away = dict(moose, PantPattern=1)
+    d = W.decode(b)
+    for stock in (jersey, chest, shoe):
+        assert R.team_picture(d, stock % 'MSK', stock % 'T01', moose) == 1
+    assert R.team_picture(d, chest % 'MSK', chest % 'T02', away) == 1
+    for bad in ((chest % 'nope', chest % 'T03', moose), (chest % 'MSK', chest % 'T01', moose),
+                (chest % 'MSK', chest % 'T03', dict(moose, PantPattern=99))):
+        try:
+            R.team_picture(d, *bad)
+            assert False, bad
+        except ValueError:
+            pass
+    was = [tuple(r.values()) for r in CharMac(b).rules()]
+    now = [tuple(r.values()) for r in CharMac(W.write(d)).rules()]
+    text = lambda p, j=1: ('(((JerseyStyle=ClassicStyle01 AND PantPattern=Style0%d) AND SockPattern=Style03) AND Stirrups=None)' % p)
+    new = {r[3].rsplit('_', 1)[0][-22:] + r[3][-17:-14]: r[4] for r in now if r not in was}
+    rows = {r[3]: r[4] for r in now if r[0].startswith('Texture2D')}
+    own = '(JerseyStyle=ClassicStyle01 AND Body=MaleAverage)'
+    assert rows[jersey % 'T01'] == f'({own} AND {text(1)})' and rows[jersey % 'MSK'] == f'({own} AND NOT({text(1)}))', new
+    assert rows[shoe % 'T01'] == f'(Cleats=LowCut_01 AND {text(1)})', rows[shoe % 'T01']
+    assert rows[shoe % 'MSK'] == f'(Cleats=LowCut_01 AND NOT({text(1)}))'
+    assert rows[chest % 'T01'] == text(1) and rows[chest % 'T02'] == f'(NOT({text(1)}) AND {text(2)})'
+    assert rows[chest % 'MSK'] == f'(NOT({text(1)}) AND NOT({text(2)}))'
+    assert len(now) == len(was) + 4 and len(set(was) - set(now)) == 3, 'only the three stock rules changed'
+
+@test
+def modmgr_team_picture():
+    # smb4mm 'team_picture' on a copy: a blank jersey layer and a chest protector for one uniform -> new files that
+    # carry their own name and picture, rules that point at them, stock files untouched; restore = every byte back.
+    import json, shutil, tempfile, mtarchive, phyretex
+    from smb4.modmgr import Manager, ModError, looks_only, load_mod, parse_index
+    from smb4 import charrules as R
+    from smb4.charmac import CharMac
+    import site; sys.path.append(site.getusersitepackages())
+    from PIL import Image
+    need_game()
+    A = os.path.join(smb4.GAME, 'D3D12', 'assets')
+    m = 'characters/baseball/Bodies/maps/Player_%s_MSK.png.mt.stream'
+    blank, like, chest = (m % n for n in ('Male_Average_Jersey_Classic_Style_01_Col1',
+                                          'Male_Average_Jersey_Classic_Style_01_Col3', 'CatchersGear_ChestProtector_Col1'))
+    tmp = tempfile.mkdtemp(prefix='smb4mm_team_')
+    try:
+        fake, home, mod = (os.path.join(tmp, n) for n in ('assets', 'home', 'mod'))
+        os.makedirs(os.path.join(fake, os.path.dirname(blank))); os.makedirs(mod)
+        idx = 'FrontEndShared.mt.index'
+        names = parse_index(open(os.path.join(A, idx), 'rb').read())
+        for rel in [idx] + names + [blank, like, chest]:
+            shutil.copyfile(os.path.join(A, rel), os.path.join(fake, rel))
+        snap = lambda: {os.path.relpath(os.path.join(d, f), fake).replace(os.sep, '/'): open(os.path.join(d, f), 'rb').read()
+                        for d, _, fs in os.walk(fake) for f in fs}
+        pristine = snap()
+        Image.new('L', (1024, 1024), 255).save(os.path.join(mod, 'patch.png'))
+        uni = dict(JerseyStyle=0, PantPattern=0, SockPattern=3, Stirrups=0)
+        ops = [{'op': 'team_picture', 'path': blank, 'like': like, 'uniform': uni, 'edit': [{'overlay': 'patch.png'}]},
+               {'op': 'team_picture', 'path': chest, 'uniform': uni, 'edit': [{'fill': [255, 255, 255]}]}]
+        def put(o):
+            json.dump({'id': 't-team', 'name': 't', 'version': '0', 'ops': o}, open(os.path.join(mod, 'mod.json'), 'w'))
+        for bad in (dict(ops[1], uniform={'JerseyStyle': 0}), dict(ops[1], path='../x_MSK.png.mt.stream')):
+            put([bad])
+            try:
+                load_mod(mod); assert False, bad
+            except ModError:
+                pass
+        put(ops)
+        assert not looks_only(load_mod(mod)), 'offline only until the user decides'
+        mm = Manager(home=home, assets=fake, check_running=False)
+        mm.add(mod); mm.enable('t-team'); mm.apply()
+        now = snap()
+        new = sorted(r for r in now if r not in pristine and r.startswith('characters/'))
+        assert len(new) == 2 and all(now[r] == pristine[r] for r in (blank, like, chest))
+        for rel, size in zip(new, (512, 1024)):
+            t = phyretex.parse(phyretex.inflate(now[rel]))
+            assert (t['name'], t['width']) == ('assets/' + rel[:-len('.mt.stream')], size), t['name']
+            assert phyretex.to_image(t).convert('L').getextrema() == (255, 255)
+        blob = mtarchive.inflate_archive('FrontEndShared', fake)
+        o, n = next((o, n) for o, n, nm in mtarchive.clusters(blob) if nm == R.ASSET)
+        files = {r['extra']: r['condition'] for r in CharMac(blob[o:o + n]).rules() if r['list'].startswith('Texture2D')}
+        assert all('PantPattern=Style01' in files['assets/' + r] for r in new)
+        mm.apply()
+        assert snap() == now, 'a second apply changes nothing'
+        mm.restore()
+        assert snap() == pristine
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def sleeve_logo_bake_and_rules():
+    # A PNG on a sleeve (in game 2026-12-21): one upright, readable patch per arm on every body, nothing elsewhere; the
+    # jersey's free layer 8 gets the see-through picture for one uniform; bad ops are refused.
+    import json, tempfile
+    from smb4 import sleeves, charrules as R, clusterwrite as W
+    from smb4.charmac import CharMac
+    from smb4.modmgr import load_mod, ModError, looks_only
+    import numpy as np
+    from PIL import Image
+    need_game()
+    f = 'lab/structure/Characters.mac.phyre'
+    if not os.path.exists(f):
+        raise Skip('no lab copy of Characters.mac')
+    uni = dict(JerseyStyle=4, PantPattern=1, SockPattern=2, Stirrups=0)
+    with tempfile.TemporaryDirectory() as tmp:
+        png = os.path.join(tmp, 'logo.png')
+        a = np.zeros((200, 200, 4), np.uint8); a[...] = (255, 0, 0, 255); a[100:] = (0, 0, 255, 255)   # red over blue
+        Image.fromarray(a, 'RGBA').save(png)
+        for body in sleeves.BODIES:
+            for side in sleeves.SIDES:
+                im = np.asarray(sleeves.bake([dict(side=side, png=png)], body), np.int16)
+                on = im[..., 3] > 128
+                assert 800 < on.sum() < 20000, (body, side, int(on.sum()))
+                P, UV, tri = sleeves.sleeve(body, side)
+                down = sleeves._frame(P, tri, side)[1]
+                px = np.minimum((np.c_[1 - UV[:, 1], UV[:, 0]] * 1024).astype(int), 1023)[tri].mean(1).astype(int)
+                c, h = im[px[:, 0], px[:, 1]], P[tri].mean(1) @ down
+                red, blue = (c[:, 3] > 200) & (c[:, 0] > 200), (c[:, 3] > 200) & (c[:, 2] > 200)
+                assert red.any() and blue.any() and h[red].mean() < h[blue].mean(), (body, side, 'upright')
+        d = W.decode(open(f, 'rb').read())
+        new = 'assets/characters/baseball/Bodies/maps/SleeveLogo_%s_T1_ALB.png.mt.stream'
+        R.sleeve_layer(d, {b: new % b for b in sleeves.BODIES}, uni)
+        rows = {r['extra']: r for r in CharMac(W.write(d)).rules() if 'SleeveLogo' in str(r['extra'])}
+        assert len(rows) == 7 and all(r['name'] == 'JerseyMesh' for r in rows.values())
+        assert rows[new % 'MaleRipped']['condition'].startswith('(Body=MaleRipped AND (((JerseyStyle=ClassicStyle03')
+        good = {'op': 'sleeve_logo', 'side': 'left', 'png': 'logo.png', 'uniform': uni}
+        for op, ok in ((good, 1), (dict(good, side='top'), 0), (dict(good, size=9), 0), (dict(good, turn='x'), 0)):
+            json.dump({'id': 't', 'name': 't', 'version': '0', 'ops': [op]}, open(os.path.join(tmp, 'mod.json'), 'w'))
+            try:
+                m = load_mod(tmp)
+                assert ok and not looks_only(m), op
+            except ModError:
+                assert not ok, op
+
+@test
+def gear3d_places():
+    # Equipment 3D (2026-12-21): every piece has shapes with UVs in the picture, Y up, facing +z (needs the game files).
+    need_game()
+    from smb4 import gear, gear3d
+    for g in gear.GEAR:
+        pl = gear3d.places(g)
+        assert pl and all(len(t) and t.max() < len(p) == len(uv) for p, uv, t in pl), g['key']
+        for p, uv, t in pl:
+            assert uv.min() > -0.05 and uv.max() < 1.05, (g['key'], uv.min(), uv.max())
+    p = gear3d.places(gear.ITEMS['chest_protector'])[0][0]
+    assert 0.8 < p[:, 1].min() and p[:, 1].max() < 1.8 and p[:, 2].max() > 0.05, 'chest height, in front of the player'
+    r, l = gear3d.places(gear.ITEMS['batting_glove_01'])
+    assert r[0][:, 0].max() < 0 < l[0][:, 0].min() and abs(r[0][:, 0]).min() > 0.5, 'hands only, right first'
+    pos, tri = gear3d.body(gear.ITEMS['chest_protector'])
+    assert tri.max() < len(pos) and pos[:, 1].max() > 1.6 and gear3d.body(gear.ITEMS['ball']) is None
+
+@test
 def gear_zones_and_pack():
     # Task 10 (2026-12-11): equipment packs. Paint colours -> zone masks; gear items save loose ops (+ flatten steps);
     # the ball is a plain texture op. Applies on a fake copy of the loose files and restores byte-identical.
@@ -5007,6 +5168,10 @@ def texapi_equipment_flow():
         pc = api.select_gear(k)['ok']
         assert pc['preview'].startswith('data:image/png') and pc['hint'] and [z['colour'] for z in pc['zones']][0] == 'red'
         assert 'error' in api.put_picture(k, [0, 0, 4, 4], 'fit', __file__) and 'error' in api.blank_piece(k)
+        g3 = api.gear3d(k)['ok']                                  # the 3D tab: shapes once, then only the picture
+        assert g3['image'].startswith('data:image/png') and len(g3['places']) == 1 and g3['body']['tri'], g3.keys()
+        assert set(api.gear3d(k, False)['ok']) == {'key', 'image'} and 'error' in api.gear3d('nope')
+        before3d = g3['image']
         work = api.edit_outside(k)['ok']
         from PIL import Image
         im = Image.open(work).convert('RGBA'); w, h = im.size
@@ -5014,6 +5179,8 @@ def texapi_equipment_flow():
         api._poll_editor()
         up = [d for kk, d in ev if kk == 'piece_updated'][-1]
         assert up['key'] == k and api.select_gear(k)['ok']['modified'], up
+        assert api.gear3d(k, False)['ok']['image'] != before3d    # painted: the 3D picture follows
+        assert api.gear3d('ball')['ok']['body'] is None
         two = [g['key'] for g in gear.GEAR if g['guides'] == 2]
         if two:
             assert api.select_gear(two[0], 1)['ok']['which'] == 1
@@ -5035,6 +5202,225 @@ def texapi_equipment_flow():
         T.open_in_editor = old_editor
         if old_env is None: os.environ.pop('SMB4_TEXTURE_PACKS', None)
         else: os.environ['SMB4_TEXTURE_PACKS'] = old_env
+        shutil.rmtree(tmp, ignore_errors=True)
+
+def _fake_league(folder, name='Test League', extra=()):
+    """A league save with made-up teams: Reds (home + away, away sleeveless), Blues (home = Reds' home, alternate 1)."""
+    import sqlite3, zlib
+    os.makedirs(folder, exist_ok=True)
+    c = sqlite3.connect(':memory:')
+    c.executescript('create table t_leagues(name text); create table t_teams(GUID blob, teamName text);'
+                    'create table t_team_local_ids(localID integer, GUID blob);'
+                    'create table t_team_attributes(teamLocalID, optionKey, optionValueInt);')
+    c.execute('insert into t_leagues values(?)', (name,))
+    rows = [('Reds', {23: 4, 33: 1, 34: 2, 77: 4, 80: 1, 81: 2, 76: 1}), ('Blues', {23: 4, 33: 1, 34: 2, 35: 0, 116: 8, 117: 3}), *extra]
+    for i, (team, opts) in enumerate(rows, 1):
+        c.execute('insert into t_teams values(?, ?)', (bytes([i] * 16), team))
+        c.execute('insert into t_team_local_ids values(?, ?)', (i, bytes([i] * 16)))
+        c.executemany('insert into t_team_attributes values(?, ?, ?)', [(i, k, v) for k, v in opts.items()])
+    c.commit()
+    p = os.path.join(folder, f'league-{name}.sav')
+    with open(p, 'wb') as f:
+        f.write(zlib.compress(c.serialize(), 1))
+    return p
+
+@test
+def teams_from_saves():
+    # Teams and uniforms from a league save (G3 2026-12-21): home / away / alternates, the look-alike warnings, a file
+    # that isn't a league is left out, and reading changes nothing on disk.
+    import tempfile
+    from smb4 import teams
+    with tempfile.TemporaryDirectory() as tmp:
+        p = _fake_league(tmp)
+        open(os.path.join(tmp, 'league-broken.sav'), 'wb').write(b'nope')
+        before = (os.listdir(tmp), open(p, 'rb').read(), os.stat(p).st_mtime_ns)
+        lg = teams.read(tmp)
+        assert before == (os.listdir(tmp), open(p, 'rb').read(), os.stat(p).st_mtime_ns)
+        assert [g['name'] for g in lg] == ['Test League'] and teams.read(os.path.join(tmp, 'none')) == []
+        blues, reds = lg[0]['teams']
+        assert [u['name'] for u in reds['uniforms']] == ['Home', 'Away'] and [u['name'] for u in blues['uniforms']] == ['Home', 'Alternate 1']
+        assert reds['uniforms'][1] == {'name': 'Away', 'sleeveless': True,
+                                       'values': dict(JerseyStyle=4, PantPattern=0, SockPattern=1, Stirrups=2)}
+        t = lambda team, i, **kw: dict({'league': lg[0]['id'], 'team_id': team['id'], 'team': team['name'],
+                                        'uniforms': [team['uniforms'][i]]}, **kw)
+        w = teams.warnings(lg, t(reds, 0))
+        assert len(w) == 1 and 'Blues (Home)' in w[0], w
+        assert teams.warnings(lg, t(blues, 1), True) == [] and 'sleeveless' in teams.warnings(lg, t(reds, 1), True)[0]
+        assert 'not in your leagues' in teams.warnings(lg, t(reds, 1, team_id=None, league=None))[0]
+        _fake_league(tmp, 'Another', [('Golds', {23: 4, 79: 0, 80: 1, 81: 2, 33: 0, 34: 1, 35: 2})])
+        lg = teams.read(tmp)
+        w = teams.warnings(lg, dict(t(reds, 1), league=lg[1]['id']))
+        assert len(w) == 1 and 'other leagues' in w[0] and 'Golds (Home)' in w[0], w
+        import shutil
+        shutil.copyfile(p, os.path.join(tmp, 'league-copy.sav'))           # a franchise copy adds nothing ...
+        assert [g['name'] for g in teams.read(tmp)] == ['Another', 'Test League']
+        os.replace(_fake_league(tmp, 'Another', [('Greens', {23: 1})]), os.path.join(tmp, 'league-other.sav'))
+        shutil.copyfile(_fake_league(tmp, 'Another'), os.path.join(tmp, 'league-x.sav'))
+        assert [g['name'] for g in teams.read(tmp)] == ['Another', 'Another (2)', 'Test League']     # ... a changed one is numbered
+
+@test
+def sleeve_records_round_trip():
+    # A sleeve logo record -> sleeve_logo ops -> the same record: both sleeves mirrored, several uniforms, a single
+    # sleeve, look-alike uniforms written once; hand-made ops that don't pair up become one logo per sleeve.
+    from smb4 import sleeves as SL
+    uni = lambda i: dict(JerseyStyle=i, PantPattern=0, SockPattern=0, Stirrups=0)
+    rec = lambda **k: dict(dict(size=.12, up=.01, front=.02, turn=15.0, sides=['left', 'right'],
+                                target={'team': 'Reds', 'uniforms': [{'name': 'Home', 'values': uni(1)}, {'name': 'Away', 'values': uni(2)}]}), **k)
+    a, b = rec(), rec(sides=['right'], front=-.03, turn=0.0)
+    ops = SL.ops(a, 'a.png') + SL.ops(b, 'b.png')
+    assert len(ops) == 6 and [(o['side'], o['across'], o['turn']) for o in ops[:2]] == [('left', -.02, 15.0), ('right', .02, -15.0)]
+    back = SL.records(ops, lambda p: p)
+    assert back == [dict(a, n=1, picture='a.png'), dict(b, n=2, picture='b.png')], back
+    twins = rec(target={'team': 'Reds', 'uniforms': [{'name': 'Home', 'values': uni(1)}, {'name': 'Alternate 1', 'values': uni(1)}]})
+    assert len(SL.ops(twins, 'a.png')) == 2
+    odd = [dict(op='sleeve_logo', side=s, png='x.png', uniform=uni(3), up=u) for s, u in (('left', 0), ('right', .05))]
+    assert [(r['sides'], r['up'], r['size'], r['target']['team']) for r in SL.records(odd, lambda p: p)] == \
+        [(['left'], 0, SL.LOGO, 'One team'), (['right'], .05, SL.LOGO, 'One team')]
+
+@test
+def texapi_team_gear_and_sleeves():
+    # G3 (2026-12-21): the Equipment Pack page. A piece for one team next to the one for everyone (moved / copied
+    # paint, team from the saves), sleeve logos (add, numbers, 3D on every body, undo), what stops a save, the saved
+    # ops, a texture pack that is not looks-only, the pack opened again, and applied + restored on a copy.
+    import json, shutil, tempfile
+    from smb4 import gear, packs, sleeves as SL, texturetool as T, edits   # noqa: F401  (user site for PIL)
+    from smb4.modmgr import Manager, looks_only, is_texture_pack, load_mod, parse_index
+    import smb4texture_api as A
+    from PIL import Image
+    need_game()
+    tmp = tempfile.mkdtemp(prefix='texapi_team_')
+    env = {k: os.environ.get(k) for k in ('SMB4_TEXTURE_PACKS', 'SMB4_SAVES')}
+    os.environ['SMB4_TEXTURE_PACKS'], os.environ['SMB4_SAVES'] = os.path.join(tmp, 'packs'), os.path.join(tmp, 'saves')
+    old_editor, T.open_in_editor = T.open_in_editor, lambda p: None
+    lid = os.path.basename(_fake_league(os.path.join(tmp, 'saves')))
+    reds, blues = (bytes([i] * 16).hex() for i in (1, 2))
+    def make():
+        api, ev = A.TextureApi(home=os.path.join(tmp, 'home'), game=os.path.dirname(os.path.dirname(smb4paths.ASSETS))), []
+        api._emit = lambda k, d=None: ev.append((k, d))
+        return api, ev
+    def refused():
+        try:
+            _texapi_wait(api, ev)
+        except AssertionError:
+            return
+        assert False, 'saved'
+    def paint(api, k, colour):
+        work = api.edit_outside(k)['ok']
+        im = Image.open(work).convert('RGBA'); w, h = im.size
+        im.paste(colour, (w // 4, h // 4, w // 2, h // 2)); im.save(work)
+        os.utime(work, ns=(time.time_ns(), time.time_ns() + 10**9))
+        api._poll_editor()
+    try:
+        api, ev = make()
+        api.set_mode('equipment')
+        assert [t['name'] for t in api.list_teams()['ok'][0]['teams']] == ['Blues', 'Reds']
+        # one team: the paint moves there, a second version keeps its own
+        k = 'chest_protector'
+        pc = api.select_gear(k)['ok']
+        assert pc['target'] is None and [v['key'] for v in pc['versions']] == [k]
+        paint(api, k, (255, 0, 0, 255))
+        assert api.gear_for_team(k)['ok']['ask'] == 'paint'
+        v = api.gear_for_team(k, 'move')['ok']
+        assert v['key'] == k + '@1' and v['modified'] and v['target'] is None and not api.select_gear(k)['ok']['modified']
+        assert 'pick the team' in api.save_pack('x')['error']
+        v = api.set_gear_team(k + '@1', lid, reds, ['Home', 'Away'])['ok']
+        assert v['label'] == 'Chest protector - Reds' and 'Blues (Home)' in v['target']['warn'][0], v['target']
+        assert api.gear_for_team(k + '@1', 'copy')['ok']['key'] == k + '@2'
+        api.set_gear_team(k + '@2', lid, blues, ['Home'])
+        paint(api, k + '@2', (0, 255, 0, 255))
+        assert 'error' in api.gear_for_team('ball') and 'error' in api.select_gear(k + '@9') and 'error' in api.set_gear_team(k, lid, reds, ['Home'])
+        # Blues' home looks like Reds' home to the game: two versions for one uniform can't be saved
+        n0 = len(ev)
+        assert api.save_pack('Team pack') == {'ok': True}
+        refused()
+        assert any(kk == 'error' and 'two versions of the chest protector' in d for kk, d in ev[n0:]), ev[n0:]
+        api.set_gear_team(k + '@2', lid, blues, ['Alternate 1'])
+        g = 'batting_glove_01'                               # a style piece with flatten steps, everyone + one team
+        api.select_gear(g); paint(api, g, (0, 0, 255, 255))
+        api.gear_for_team(g, 'copy'); api.set_gear_team(g + '@1', lid, reds, ['Away'])
+        # sleeve logos
+        png = os.path.join(tmp, 'logo.png')
+        im = Image.new('RGBA', (300, 200), (0, 0, 0, 0)); im.paste((200, 30, 30, 255), (50, 50, 250, 150)); im.save(png)
+        st = api.add_sleeve(png)['ok']
+        s = st['sleeves'][0]
+        assert (s['n'], s['sides'], s['size'], s['target']) == (1, ['left', 'right'], SL.LOGO, None)
+        assert api._slv[0]['picture'].size == (200, 100), 'see-through edges are cut off'
+        blank = os.path.join(tmp, 'blank.png'); Image.new('RGBA', (9, 9), (0, 0, 0, 0)).save(blank)
+        assert 'see-through' in api.add_sleeve(blank)['error'] and "Can't use" in api.add_sleeve(__file__)['error']
+        assert 'pick the team' in api.save_pack('Team pack')['error']
+        assert 'sleeveless' in ' '.join(api.set_sleeve_team(1, lid, reds, ['Home', 'Away'])['ok']['sleeves'][0]['target']['warn'])
+        assert 'tick at least one' in (api.set_sleeve_team(1, lid, reds, []) and api.save_pack('Team pack')['error'])
+        api.undo_sleeve()
+        for bad in ({'size': 5}, {'up': float('nan')}, {'turn': 'x'}, {'sides': []}):
+            assert 'error' in api.update_sleeve(1, bad), bad
+        s = api.update_sleeve(1, {'size': .12, 'front': .02, 'turn': 10})['ok']['sleeves'][0]
+        assert (s['size'], s['front'], s['turn'], s['up']) == (.12, .02, 10, 0)
+        seen = set()
+        for body in SL.BODIES:
+            d = api.sleeve3d(1, body)['ok']
+            assert len(d['places']) == 3 and d['body']['tri'] and all(p['tri'] for p in d['places'])
+            seen.add(d['image'])
+        assert len(seen) == 7 and 'error' in api.sleeve3d(1, 'Robot') and 'error' in api.sleeve3d(9, SL.BODIES[0])
+        tried = api.sleeve3d(1, SL.BODIES[0], False, {'size': .2})['ok']
+        assert set(tried) == {'image'} and tried['image'] not in seen and api._slv[0]['size'] == .12
+        api.add_sleeve(png); api.update_sleeve(2, {'sides': ['right']}); api.set_sleeve_team(2, lid, blues, ['Home'])
+        n0 = len(ev)
+        api.save_pack('Team pack'); refused()
+        assert any(kk == 'error' and 'two logos on the right sleeve' in d for kk, d in ev[n0:]), ev[n0:]
+        api.set_sleeve_team(2, lid, blues, ['Alternate 1'])
+        assert api.has_changes()['ok'] and api.save_pack('Team pack', 'me') == {'ok': True}
+        _texapi_wait(api, ev)
+        sv = [d for kk, d in ev if kk == 'saved'][-1]
+        assert A.OFFLINE in sv['warn'] and not api.has_changes()['ok'], sv
+        # the pack: a texture pack for the folder and the Packs window, not looks-only
+        folder = packs.extract(sv['zip'], os.path.join(tmp, 'x'))
+        m = load_mod(folder)
+        assert is_texture_pack(m) and not looks_only(m)
+        kinds = [(o['op'], o.get('team')) for o in m['ops']]
+        assert kinds.count(('sleeve_logo', 'Reds')) == 4 and kinds.count(('sleeve_logo', 'Blues')) == 1
+        chest = [o for o in m['ops'] if 'ChestProtector' in o.get('path', '')]
+        assert {o['op'] for o in chest} == {'team_picture'} and {(o['team'], o['wears']) for o in chest} == \
+            {('Reds', 'Home'), ('Reds', 'Away'), ('Blues', 'Alternate 1')}
+        assert {o['op'] for o in m['ops'] if 'Glove' in o.get('path', '')} == {'loose', 'team_picture'}
+        assert [r['file'] for r in packs.scan() if r['ok']] == [sv['zip']]
+        # open it again: same pieces, teams, numbers
+        api2, ev2 = make()
+        api2.open_pack(sv['zip']); _texapi_wait(api2, ev2)
+        op = [d for kk, d in ev2 if kk == 'opened'][-1]
+        assert set(op['state']['changed']) == {k + '@1', k + '@2', g, g + '@1'}, op['state']['changed']
+        got = {(r['target']['team'], tuple(r['target']['uniforms']), tuple(r['sides']), r['size'], r['front'], r['turn'], r['target']['team_id'])
+               for r in op['state']['sleeves']}
+        assert got == {('Reds', ('Home', 'Away'), ('left', 'right'), .12, .02, 10.0, reds),
+                       ('Blues', ('Alternate 1',), ('right',), SL.LOGO, 0.0, 0.0, blues)}, got
+        labels = {api2.select_gear(x)['ok']['label'] for x in (k + '@1', k + '@2', g + '@1')}
+        assert labels == {'Chest protector - Reds', 'Chest protector - Blues', 'Batting glove style 1 - Reds'}, labels
+        assert api2.has_changes()['ok'] is False
+        api2.remove_sleeve(1); assert api2.has_changes()['ok'] and api2.undo_sleeve()['ok'] and not api2.has_changes()['ok']
+        # installs through smb4mm and comes off byte-identical
+        fake, real = os.path.join(tmp, 'assets'), smb4paths.ASSETS
+        rels = {o['path'] for o in m['ops'] if 'path' in o} | {'characters/baseball/Heads/maps/Head_Male_InnerMouth.png.mt.stream',
+                                                               'FrontEndShared.mt.index'}
+        rels |= set(parse_index(open(os.path.join(real, 'FrontEndShared.mt.index'), 'rb').read()))
+        from smb4.gearuv import BODY
+        rels |= {BODY + f for f in os.listdir(os.path.join(real, BODY))
+                 if 'Jersey_Classic' in f}
+        rels |= {f for f in os.listdir(real) if f.startswith('StaticAssetsCharacterShared.')}    # some jerseys are in here
+        for rel in rels:
+            os.makedirs(os.path.dirname(os.path.join(fake, rel)), exist_ok=True)
+            shutil.copyfile(os.path.join(real, rel), os.path.join(fake, rel))
+        snap = lambda: {os.path.relpath(os.path.join(d, f), fake): open(os.path.join(d, f), 'rb').read()
+                        for d, _, fs in os.walk(fake) for f in fs}
+        pristine = snap()
+        mm = Manager(home=os.path.join(tmp, 'mmhome'), assets=fake, check_running=False)
+        mid = mm.add(sv['zip'], texture_pack=True); mm.enable(mid); mm.apply()
+        new = [r for r in snap() if r not in pristine and 'maps' in r]
+        assert len([r for r in new if 'SleeveLogo' in r]) == 21 and mm.online_state() == 'offline', new     # 3 uniforms x 7 bodies
+        mm.restore()
+        assert snap() == pristine
+    finally:
+        T.open_in_editor = old_editor
+        for kk, v0 in env.items():
+            os.environ.pop(kk, None) if v0 is None else os.environ.__setitem__(kk, v0)
         shutil.rmtree(tmp, ignore_errors=True)
 
 @test
@@ -6455,6 +6841,9 @@ def sound_index_rebuilds():
 
 if __name__ == '__main__':
     pat = sys.argv[1] if len(sys.argv) > 1 else ''
+    if pat.startswith('--part='):                  # --part=2/4: every 4th test, for parallel runs
+        k, n = map(int, pat[7:].split('/'))
+        TESTS, pat = TESTS[k - 1::n], ''
     ok = bad = skip = 0
     for t in TESTS:
         if pat not in t.__name__: continue

@@ -224,6 +224,7 @@
 
   /* Right: Inspector & Actions */
   .aside-body { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 9px; }
+  .aside-body > * { flex: none; }
   .divider { height: 1px; background: var(--line); margin: 2px 0; }
   .seg-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
   .seg-3 .chip { justify-content: center; padding: 0 6px; font-size: 12px; height: 28px; }
@@ -278,6 +279,15 @@
   .num-grid input, .turn-row input[type=number] { width: 100%; }
   .turn-row { display: grid; grid-template-columns: 1fr 64px; gap: 8px; align-items: center; }
   .small-note { font-size: 11.5px; line-height: 1.4; }
+  /* Who wears it (one-team gear, sleeve logos) */
+  .stack { display: flex; flex-direction: column; gap: 6px; }
+  .stack select { width: 100%; }
+  .wear-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .wear-chips .chip { height: 27px; padding: 0 9px; font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .wear-chips .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green2); margin-right: 5px; flex: none; }
+  .slide-row { display: grid; grid-template-columns: 1fr 64px; gap: 2px 8px; align-items: center; }
+  .slide-row label { grid-column: 1 / -1; font-size: 11.5px; color: var(--muted); }
+  .slide-row input { width: 100%; }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -402,7 +412,7 @@
             <span id="startGearIcon"></span>
             <div>
               <div class="stitle">Equipment Pack</div>
-              <div class="sdesc">Bats, batting gloves, cleats, catcher's gear, and the ball</div>
+              <div class="sdesc">Bats, gloves, cleats, catcher's gear, the ball, and logos on jersey sleeves</div>
             </div>
           </button>
           <button class="start-card" id="startOpen">
@@ -538,11 +548,51 @@
       <button class="btn block danger" id="stkRemoveBtn">Remove Sticker</button>
     </div>
 
+    <!-- Sleeve Logo Actions (a logo picked in the Sleeve logos group) -->
+    <div class="aside-body hidden" id="sleeveActions">
+      <div class="stk-head">
+        <div class="piece-thumb"><img id="slvThumb" alt=""></div>
+        <div style="min-width:0;">
+          <div style="font-weight:700; font-size:14px;" id="slvName"></div>
+          <div class="muted small-note" id="slvWhere"></div>
+        </div>
+      </div>
+      <button class="btn block" id="slvPicBtn">Choose Another .png...</button>
+      <div class="label">Who Wears It</div>
+      <div class="stack" id="slvTeam"></div>
+      <div class="divider"></div>
+      <div class="label">Sleeve</div>
+      <div class="seg-3" role="group" aria-label="Which sleeve">
+        <button class="chip" data-side="left" title="The player's left arm">Left</button>
+        <button class="chip" data-side="right" title="The player's right arm">Right</button>
+        <button class="chip" data-side="both">Both</button>
+      </div>
+      <div class="slide-row"><label for="slv_size">Size (cm)</label>
+        <input type="range" id="slv_size" min="2" max="30" step="0.5"><input type="number" id="slv_size_n" min="1" max="30" step="0.5" aria-label="Size in cm"></div>
+      <div class="slide-row"><label for="slv_up">Down / up the sleeve (cm)</label>
+        <input type="range" id="slv_up" min="-15" max="15" step="0.5"><input type="number" id="slv_up_n" min="-20" max="20" step="0.5" aria-label="Up in cm"></div>
+      <div class="slide-row"><label for="slv_front">To the back / front (cm)</label>
+        <input type="range" id="slv_front" min="-15" max="15" step="0.5"><input type="number" id="slv_front_n" min="-20" max="20" step="0.5" aria-label="To the front in cm"></div>
+      <div class="slide-row"><label for="slv_turn">Turn (degrees)</label>
+        <input type="range" id="slv_turn" min="-180" max="180" step="1"><input type="number" id="slv_turn_n" min="-360" max="360" step="1" aria-label="Turn in degrees"></div>
+      <div class="divider"></div>
+      <div class="stack">
+        <label class="label" for="slvBody">Show It On</label>
+        <select id="slvBody"></select>
+        <div class="muted small-note">The logo is made for all 7 player bodies. The preview jersey is plain; in the game your logo sits on the team's own jersey.</div>
+      </div>
+      <div class="divider"></div>
+      <button class="btn block" id="slvUndoBtn">Undo Last</button>
+      <button class="btn block danger" id="slvRemoveBtn">Remove Sleeve Logo</button>
+    </div>
+
     <!-- Equipment Actions & Legend -->
     <div class="aside-body hidden" id="gearActions">
       <div style="font-weight:700; font-size:14px;" id="gearItemName"></div>
       <div class="muted" style="font-size:12px; line-height:1.35;" id="gearScopeNote"></div>
       <div class="warn-box hidden" id="gearMirrorNote"></div>
+      <div class="stack" id="gearWear"></div>
+      <div class="divider"></div>
 
       <div id="gearLegendBox" style="display:flex; flex-direction:column; gap:4px;"></div>
 

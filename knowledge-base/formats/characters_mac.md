@@ -73,3 +73,13 @@ need listing (histogram of `code`), for example NOT / OR / TRUE.
    (for example `Physique=Skinny AND Pants=Knee Cut → Player_Male_Skinny_Pants_KneeCut.DAE`).
 6. Modding uses after decoding: re-point a part mesh path (same-length string, in place); swap which option shows
    which mesh; later (with the cluster writer) add rules.
+
+## Adding rules: one team's own pictures ✅ (2026-12-21)
+- `tools/smb4/charrules.py`: `team_picture` (copy of a stock picture rule + the uniform, stock rule gets NOT) and
+  `sleeve_layer` (a see-through full-colour picture on jersey layer 8).
+- AND (3) / OR (4) have exactly two children, NOT (5) one; nest pairs. One-node conditions are stored in the object.
+- A uniform is known by JerseyStyle + PantPattern + SockPattern + Stirrups (away and alternate uniforms use the same
+  options ✅ in game 2026-12-22). There is no team id in the rules. In the saves: `tools/smb4/teams.py` (READ ONLY).
+- One picture for several uniforms = one rule each, and the stock rule gets one NOT per uniform. Conditions that long
+  work: 1, 2 and 3 uniforms (up to 28 nodes; stock rules have 11 at most) all ✅ in game 2026-12-21 on the home uniform.
+- smb4mm ops: `team_picture`, `sleeve_logo` (new loose files + FrontEndShared; restored like any other op).

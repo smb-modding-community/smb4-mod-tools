@@ -116,7 +116,7 @@ def _copy_checks(m, folder, mm, r):
                 continue
             if op["op"] == "texture_add":   # a new picture must not be a copy of its template (a game texture)
                 op = dict(op, asset=op["template"])
-            if op["op"] in ("texture", "loose", "texture_add"):
+            if op["op"] in ("texture", "loose", "texture_add", "team_picture"):
                 orig = phyretex.to_image(_orig_texture(mm, op, cache))
                 if "png" in op:
                     s = edits.similarity(Image.open(os.path.join(folder, op["png"])), orig)
@@ -221,7 +221,7 @@ def _orig_asset(mm, a, asset, cache):
 def _orig_texture(mm, op, cache):
     import mtarchive
     import phyretex
-    if op["op"] == "loose":
+    if op["op"] in ("loose", "team_picture"):
         return phyretex.parse(phyretex.inflate(mm.original_readonly(op["path"])))
     a = op["archive"]
     if a not in cache:

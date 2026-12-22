@@ -3,6 +3,23 @@
 From 2.2.0 on, each release is one program: `SMB4ModManager.exe` (Mod Manager, Texture Tool and Logo Tool in one)
 plus `SHA256SUMS.txt`. (2.1.0 was `SMB4ModTools-<version>.zip` with three programs.)
 
+## 2.11.0 (2026-12-22): sleeve logos, gear for one team, gear in 3D
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **Texture Tool, sleeve logos (new, offline only):** in an equipment pack, **Add a Sleeve Logo...** puts your own PNG
+  in full colour on one team's jersey sleeves. Pick the league, team and uniforms from your own leagues (the tool only
+  reads your saves), left, right or both sleeves, and set the size, place and turn while the 3D view shows it on any of
+  the 7 body types.
+- **Texture Tool, gear for one team (new, offline only):** under **Who wears it**, any piece except the ball can have
+  its own version for one team.
+- **Texture Tool, gear in 3D:** equipment pieces have a **3D** tab like stadium pieces.
+- **Offline only:** a pack with a sleeve logo or one-team gear adds rules to the game's list of what teams wear. The
+  tool shows an amber strip, and the mod manager's bar turns red while it is installed. Other equipment packs stay
+  looks-only.
+- Two teams whose jersey style, pants, socks and stirrups are all the same look the same to the game, so both get the
+  picture; the tool warns you when that happens.
+- Seen in game on home, away and alternate uniforms, in day and night games. Not tested online.
+
 ## 2.10.1 (2026-12-21): clearer sound names
 - Sound Tool: groups are named by where the game uses them. Bat hits show "Sweetspot" / "other" / "Bunt" and
   "layer 1-7" (the sounds that play together on one hit, shortest first); ball and bat sounds show the surface (Dirt,
