@@ -31,12 +31,15 @@ def need_game():
     if not smb4paths.ASSETS or not os.path.isdir(smb4paths.ASSETS):
         raise Skip('game not found (set SMB4_GAME)')
 def stock_index(name):
-    """The game's own .mt.index of an archive, also while the player has a mod on it (their real smb4mm state, only read)."""
+    """The game's own .mt.index of an archive, also while the player has a mod on it."""
+    return stock_file(name + '.mt.index')
+def stock_file(rel):
+    """The game's own copy of any asset file, also while the player has a mod on it (their real smb4mm state, only read)."""
     from smb4.modmgr import Manager
     home = os.path.join(os.path.expanduser('~'), 'SMB4 Mod Manager', 'state')
     if not os.path.isfile(os.path.join(home, 'state.json')):
-        return os.path.join(smb4paths.ASSETS, name + '.mt.index')
-    return Manager(home=home, assets=smb4paths.ASSETS, check_running=False, on_log=None, saves=False).original_path(name + '.mt.index')
+        return os.path.join(smb4paths.ASSETS, rel)
+    return Manager(home=home, assets=smb4paths.ASSETS, check_running=False, on_log=None, saves=False).original_path(rel)
 def test_league():
     f = smb4paths.find_test_league()
     if not f:
@@ -538,7 +541,7 @@ def modmgr_reports_extras_next_to_exe():
 def modmgr_online_safety_by_op():
     # Texture packs T1: looks-only mods (textures, sounds, text, logos) get the online-OK state; anything else, or
     # any file next to the exe, stays offline-only.
-    import tempfile, shutil, json
+    import tempfile, shutil, json, smb4mm_api
     from smb4 import modmgr as M
     tmp = tempfile.mkdtemp(prefix='smb4mm_online_')
     try:
@@ -570,12 +573,15 @@ def modmgr_online_safety_by_op():
         mm.compose = lambda targets: ({}, {})        # no stadium in this fake game: compose nothing, keep the flow
         mm.state['enabled'][:] = ['tex', 'fence']
         mm.apply()
-        assert mm.state['applied_looks'] is False and mm.online_state() == 'offline'
+        assert mm.state['applied_looks'] is False and mm.online_state() == 'offline' and not mm.looks_outdated()
         json.dump({'id': 'fence', 'name': 'fence', 'version': '2', 'ops': [ops['tex']]},
                   open(os.path.join(home, 'mods', 'fence', 'mod.json'), 'w'))
         assert M.looks_only(M.load_mod(mm.mod_dir('fence')))
         assert mm.online_state() == 'offline', 'library edited after apply must not turn the bar green'
         assert M.Manager(home=home, assets=a, check_running=False, on_log=lambda s: None).online_state() == 'offline'
+        assert mm.looks_outdated() and smb4mm_api.status_of(mm)[0::2] == ('offline', True), 'red, but Apply is offered'
+        mm.apply()
+        assert mm.online_state() == 'looks' and not mm.looks_outdated() and not smb4mm_api.status_of(mm)[2]
         mm.state['enabled'][:] = ['tex', 'logo']
         mm.apply()
         assert mm.state['applied_looks'] is True and mm.online_state() == 'looks'
@@ -3561,9 +3567,9 @@ def modmgr_gear_style():
         idx, mask = 'FrontEndShared.mt.index', GS.PIECES['catcher_mask']
         shapes = GS.files('catcher_mask', 'hockey')
         for rel in [idx, 'characters/baseball/Heads/maps/Head_Male_InnerMouth.png.mt.stream', mask['detail']] + shapes + \
-                parse_index(open(os.path.join(A, idx), 'rb').read()) + [p for p in mask['parts'].values() if isinstance(p, str)]:
+                parse_index(open(stock_file(idx), 'rb').read()) + [p for p in mask['parts'].values() if isinstance(p, str)]:
             os.makedirs(os.path.dirname(os.path.join(fake, rel)), exist_ok=True)
-            shutil.copyfile(os.path.join(A, rel), os.path.join(fake, rel))
+            shutil.copyfile(stock_file(rel), os.path.join(fake, rel))
         os.makedirs(os.path.join(fake, 'characters/baseball/Bodies/maps'))
         snap = lambda: {os.path.relpath(os.path.join(d, f), fake).replace(os.sep, '/'): open(os.path.join(d, f), 'rb').read()
                         for d, _, fs in os.walk(fake) for f in fs}
@@ -3576,7 +3582,7 @@ def modmgr_gear_style():
             open(os.path.join(mod, 'mod.json'), 'w'))
         t = phyretex.parse(phyretex.inflate(open(os.path.join(A, mask['detail']), 'rb').read()))
         phyretex.to_image(t).save(os.path.join(mod, 'a.png'))
-        assert not looks_only(load_mod(mod)), 'offline only until the user decides'
+        assert looks_only(load_mod(mod)), 'fine online (user, 2026-12-23)'
         mm = Manager(home=home, assets=fake, check_running=False)
         mm.add(mod); mm.enable('t-gear'); mm.apply()
         now = snap()
@@ -3621,9 +3627,9 @@ def gear_one_player():
         idx = 'FrontEndShared.mt.index'
         pics = [p for k in ('catcher_mask', 'elbow_guard') for p in [GS.PIECES[k]['detail'], *GS.PIECES[k]['parts'].values()] if isinstance(p, str)]
         for rel in [idx, 'characters/baseball/Heads/maps/Head_Male_InnerMouth.png.mt.stream'] + pics + \
-                GS.files('catcher_mask', 'hockey') + GS.files('elbow_guard', 'shell') + parse_index(open(os.path.join(A, idx), 'rb').read()):
+                GS.files('catcher_mask', 'hockey') + GS.files('elbow_guard', 'shell') + parse_index(open(stock_file(idx), 'rb').read()):
             os.makedirs(os.path.dirname(os.path.join(fake, rel)), exist_ok=True)
-            shutil.copyfile(os.path.join(A, rel), os.path.join(fake, rel))
+            shutil.copyfile(stock_file(rel), os.path.join(fake, rel))
         os.makedirs(os.path.join(fake, 'characters/baseball/Bodies/maps'), exist_ok=True)
         uni = dict(JerseyStyle=0, PantPattern=0, SockPattern=3, Stirrups=0)
         one = dict(uni, Gender=0, HeadShape=25, HairStyle=18, FacialHairStyle=2, Body=5)
@@ -3701,9 +3707,9 @@ def modmgr_team_picture():
         fake, home, mod = (os.path.join(tmp, n) for n in ('assets', 'home', 'mod'))
         os.makedirs(os.path.join(fake, os.path.dirname(blank))); os.makedirs(mod)
         idx = 'FrontEndShared.mt.index'
-        names = parse_index(open(os.path.join(A, idx), 'rb').read())
+        names = parse_index(open(stock_file(idx), 'rb').read())
         for rel in [idx] + names + [blank, like, chest]:
-            shutil.copyfile(os.path.join(A, rel), os.path.join(fake, rel))
+            shutil.copyfile(stock_file(rel), os.path.join(fake, rel))
         snap = lambda: {os.path.relpath(os.path.join(d, f), fake).replace(os.sep, '/'): open(os.path.join(d, f), 'rb').read()
                         for d, _, fs in os.walk(fake) for f in fs}
         pristine = snap()
@@ -3720,7 +3726,7 @@ def modmgr_team_picture():
             except ModError:
                 pass
         put(ops)
-        assert not looks_only(load_mod(mod)), 'offline only until the user decides'
+        assert looks_only(load_mod(mod)), 'fine online (user, 2026-12-23)'
         mm = Manager(home=home, assets=fake, check_running=False)
         mm.add(mod); mm.enable('t-team'); mm.apply()
         now = snap()
@@ -3782,7 +3788,7 @@ def sleeve_logo_bake_and_rules():
             json.dump({'id': 't', 'name': 't', 'version': '0', 'ops': [op]}, open(os.path.join(tmp, 'mod.json'), 'w'))
             try:
                 m = load_mod(tmp)
-                assert ok and not looks_only(m), op
+                assert ok and looks_only(m), op
             except ModError:
                 assert not ok, op
 
@@ -5530,6 +5536,26 @@ def teams_from_saves():
         assert [g['name'] for g in teams.read(tmp)] == ['Another', 'Another (2)', 'Test League']     # ... a changed one is numbered
 
 @test
+def teams_tell_apart():
+    # Look-alike uniforms of a team (GS10 2026-12-23): advice for every one, all different from each other afterwards; hidden
+    # sock stripes only where they can't be seen; the warning names the uniform and what to do.
+    from smb4 import teams as T
+    v = lambda **k: {**dict(JerseyStyle=0, PantPattern=0, SockPattern=0, Stirrups=1, JerseyLabelFont=7, JerseyLabelOutlineStyle=3), **k}
+    team = lambda *vs: [{'name': n, 'values': x, 'sleeveless': False} for n, x in zip(T.SLOTS, vs)]
+    got = T.tell_apart(team(v(), v(), v(), v()), ['Away', 'Alternate 1', 'Alternate 2'])
+    assert [x.split(' with')[0] for x in got.values()] == ['Stripes 1', 'Stripes 2', 'Stripes 3'] and 'stirrup colour' in got['Away'], got
+    assert 'sock colour' in T.tell_apart(team(v(Stirrups=0), v(Stirrups=0)), ['Away'])['Away']
+    for x, start in ((v(Stirrups=2), 'Text Outline Style 5'), (v(SockPattern=2), 'Text Outline Style 5'), (v(SockPattern=2, PantPattern=3), 'Pants 5')):
+        assert T.tell_apart(team(x, x), ['Away'])['Away'].startswith(start)
+    eight = team(*[v()] * 8)
+    got = T.tell_apart(eight, list(T.SLOTS)[1:])
+    assert None not in got.values() and len(set(got.values())) == 7, got
+    assert T.tell_apart(team(*[v(SockPattern=2)] * 3), ['Away', 'Alternate 1'])['Alternate 1'] is None       # one way only: says "any small change"
+    lg = [{'id': 'l', 'name': 'L', 'teams': [{'id': 't', 'name': 'Reds', 'uniforms': team(v(), v(), v(JerseyStyle=4))}]}]
+    w = T.warnings(lg, {'league': 'l', 'team_id': 't', 'team': 'Reds', 'uniforms': eight[:1]})
+    assert len(w) == 1 and w[0].splitlines()[1].startswith('Away: Stripes 1 with') and 'Alternate 1' not in w[0], w
+
+@test
 def sleeve_records_round_trip():
     # A sleeve logo record -> sleeve_logo ops -> the same record: both sleeves mirrored, several uniforms, a single
     # sleeve, look-alike uniforms written once; hand-made ops that don't pair up become one logo per sleeve.
@@ -5575,7 +5601,7 @@ def gear_look_records():
         def mod(o):
             json.dump({'id': 'x', 'name': 'x', 'version': '1', 'ops': o}, open(os.path.join(tmp, 'mod.json'), 'w'))
             return load_mod(tmp)
-        assert is_texture_pack(mod(ops)) and not looks_only(mod(ops))
+        assert is_texture_pack(mod(ops)) and looks_only(mod(ops))
         for bad in (dict(ops[0], style='../x'), dict(ops[0], piece='hat'), dict(ops[0], piece=['a']), dict(ops[-1], colours=['base']),
                     dict(ops[-1], colours={'base': 'red'}), dict(ops[-1], colours={'cage': '#112233'}), dict(ops[-1], colours={'base': 3})):
             try:
@@ -5664,7 +5690,7 @@ def texapi_gear_looks():
         assert api.has_changes()['ok'] and api.save_pack('Looks', 'me') == {'ok': True}
         _texapi_wait(api, ev)
         sv = [d for k, d in ev if k == 'saved'][-1]
-        assert A.OFFLINE in sv['warn'] and not api.has_changes()['ok']
+        assert not sv['warn'] and not api.has_changes()['ok'], sv
         m = load_mod(packs.extract(sv['zip'], os.path.join(tmp, 'x')))
         assert [(o['op'], o.get('player')) for o in m['ops']] == [('gear_style', None), ('gear_colour', None), ('gear_style', 'Cy Test'), ('gear_colour', 'Cy Test')]
         api2, ev2 = make()
@@ -5773,11 +5799,11 @@ def texapi_team_gear_and_sleeves():
         assert api.has_changes()['ok'] and api.save_pack('Team pack', 'me') == {'ok': True}
         _texapi_wait(api, ev)
         sv = [d for kk, d in ev if kk == 'saved'][-1]
-        assert A.OFFLINE in sv['warn'] and not api.has_changes()['ok'], sv
-        # the pack: a texture pack for the folder and the Packs window, not looks-only
+        assert not sv['warn'] and not api.has_changes()['ok'], sv
+        # the pack: a texture pack for the folder and the Packs window, looks-only
         folder = packs.extract(sv['zip'], os.path.join(tmp, 'x'))
         m = load_mod(folder)
-        assert is_texture_pack(m) and not looks_only(m)
+        assert is_texture_pack(m) and looks_only(m)
         kinds = [(o['op'], o.get('team')) for o in m['ops']]
         assert kinds.count(('sleeve_logo', 'Reds')) == 4 and kinds.count(('sleeve_logo', 'Blues')) == 1
         chest = [o for o in m['ops'] if 'ChestProtector' in o.get('path', '')]
@@ -5816,7 +5842,7 @@ def texapi_team_gear_and_sleeves():
         mm = Manager(home=os.path.join(tmp, 'mmhome'), assets=fake, check_running=False)
         mid = mm.add(sv['zip'], texture_pack=True); mm.enable(mid); mm.apply()
         new = [r for r in snap() if r not in pristine and 'maps' in r]
-        assert len([r for r in new if 'SleeveLogo' in r]) == 21 and mm.online_state() == 'offline', new     # 3 uniforms x 7 bodies
+        assert len([r for r in new if 'SleeveLogo' in r]) == 21 and mm.online_state() == 'looks', new     # 3 uniforms x 7 bodies
         mm.restore()
         assert snap() == pristine
     finally:

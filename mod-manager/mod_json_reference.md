@@ -508,17 +508,20 @@ that mix in a low-passed game hit (corr 0.30-0.84; pure synth <= 0.05); its othe
   has only looks-only ops, nothing next to the exe: green bar "Mods are installed: All mods are suitable for online
   play"), `offline` (anything else: red bar). `apply()` records `state["applied_looks"]` (False if any applied mod
   is not looks-only or doesn't load) and the bar trusts it, so editing the library after applying can't turn it green;
+  a red record that would be looks-only today (`looks_outdated()`) only makes the window offer Apply;
   `restore()` clears it; states without it fall back to reading the applied mods. Looks-only ops: `texture`, `loose`, `logo`, `logo_slot`,
   `logo_component`, `strings`, `wwise`, `stream`. Decision by the user 2026-12-11: looks-only mods are fine online.
   🔬 Stickers (user's narrow rule, 2026-12-18; `looks_only(mod)` reads the whole mod): also looks-only are
   `texture_add`, `sticker_wall`, and `mesh_add` / `mesh` / `mesh_bounds` / `mesh_hide` of a `<x>_Sticker<n>` mesh the
   same mod adds with `mesh_add` (never on `*_Physics*.DAE`). Hiding or reshaping the park's own pieces stays not
   looks-only. `is_texture_pack` accepts the same sticker ops (sticker packs stay in the Texture packs window).
-  `team_picture` and `sleeve_logo` are texture-pack ops too (pack folder, Packs window) but **not** looks-only: offline
-  only (user, 2026-12-21). Their extra keys `team` and `wears` are for the Texture Tool only.
+  `team_picture` and `sleeve_logo` are texture-pack ops too (pack folder, Packs window) and looks-only since 2026-12-23
+  (user; before that offline only). Their extra keys `team` and `wears` are for the Texture Tool only.
   `gear_style` (`piece` catcher_mask: `hockey`; elbow_guard / ankle_guard: `shell`; `uniform`) and `gear_colour` (`piece`,
-  `colours` {part: "#RRGGBB"}, `uniform`) are the same kind: texture-pack ops, offline only. A `uniform` may also hold one
+  `colours` {part: "#RRGGBB"}, `uniform`) are the same kind: texture-pack ops, looks-only. A `uniform` may also hold one
   player's options (`charrules.PLAYER`; extra key `player` = the name shown); a player's look wins over the team's. 🔬
+  Online: ✅ the user reports it works (2026-12-23; pack with `gear_style` hockey, `gear_colour`, `sleeve_logo`; mode not noted).
+  Not covered: `shell` guards, one-player looks, `team_picture`.
   Test `sticker_looks_only_rule`.
 - **Tool windows (2.2.0, 2026-12-14):** one exe. The window's **Make a texture pack...** / logo buttons
   (`MmApi.open_tool`) open the Texture Tool / Logo Tool as more pywebview windows of the same process, each with its

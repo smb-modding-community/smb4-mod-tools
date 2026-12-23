@@ -20,7 +20,7 @@ from smb4 import modmgr, selfupdate  # noqa: E402
 from smb4.modmgr import FILTER_OF, Manager, ModError, is_pack, is_sound_pack, load_mod, mod_category, mod_parks  # noqa: E402
 from smb4.uiapi import Bridge  # noqa: E402
 
-VERSION = "2.12.0"
+VERSION = "2.13.0"
 TITLE = f"SMB4 Mod Manager {VERSION}"
 STEAM_URL = f"steam://run/{modmgr.APPID}"
 FILTERS = ("All", "Stadiums", "Uniforms & Logos", "Gameplay", "Packs")
@@ -87,7 +87,7 @@ def make_manager(home, game, on_log=None):
 
 def status_of(mm):
     """(banner, text, pending) for the top bar: banner 'looks' (green), 'offline' (red) or 'original' (grey);
-    pending = Apply has something to do (list changed or the game replaced modded files)."""
+    pending = Apply has something to do (list changed, the game replaced modded files, or an outdated online verdict)."""
     en, applied = mm.state["enabled"], mm.state.get("applied", [])
     st = mm.status()
     changed = [r for r, s in st if s != "original"]
@@ -100,6 +100,9 @@ def status_of(mm):
         text = f"Game build {build}: original game files. Mods turned on here are installed when you click 'Apply Changes'."
     elif en != applied:
         text = f"Game build {build}: your list changed since the last install - click 'Apply Changes'."
+    elif mm.looks_outdated():
+        pending = True
+        text = f"Game build {build}: the installed mods now count as looks-only - click 'Apply Changes' to update."
     elif applied and changed:
         text = f"Game build {build}: {len(applied)} mod(s) installed."
     else:

@@ -71,7 +71,7 @@ Not in Characters.mac (gameplay/text, not appearance): 48, 49, 51 (stance ✅), 
 | 94, 95, 121, 129, 137, 145, 153, 161 | JerseyLabelOutlineStyle (7) | 🔬 |
 | 96, 97, 122, 130, 138, 146, 154, 162 | FrontNumberLoc (None, Left, Right) | 🔬 |
 | 86, 91, 120, 128, 136, 144, 152, 160 | JerseyLabelFont (10 fonts, ids 0-19 sparse) | ✅ **86 = home uniform, Torso "Text Font"** (B2): editor 8 = id 12, editor 9 = id 13. Ids used: 0,2,3,4,5,7,9,12,13,19; editor number = 1-based rank in that list fits both points 🔬. Others 🔬 (91 away, 120-160 alternates likely). Saving the uniform editor also adds keys 163 = 0 / 164 = 1 (type 5, Away/Home TeamUniform) if missing |
-| 33, 79, 117, 125, 133, 141, 149, 157 | PantPattern (10) | 🔬 |
+| 33, 79, 117, 125, 133, 141, 149, 157 | PantPattern (10) | 🔬 value + 1 = editor number; picture style = value + 1 except **5 = Style07, 6 = Style06** (Characters.mac, seen in the editor 2026-12-23) |
 | 34, 80, 118, 126, 134, 142, 150, 158 | SockPattern (6) | 🔬 |
 | 35, 81, 119, 127, 135, 143, 151, 159 | Stirrups (None, AnkleCut, ShinCut) | 🔬 |
 | 108 / 109 / 110 | Team SFX: strikeout / stolen base / run scored | 🔬 |

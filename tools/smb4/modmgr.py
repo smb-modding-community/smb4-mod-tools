@@ -278,7 +278,8 @@ OPS = {"texture": ("archive", "asset"), "loose": ("path",), "wwise": ("bank", "m
        "gear_style": ("piece", "style", "uniform"), "gear_colour": ("piece", "colours", "uniform")}
 # Ops that only change how the game looks or sounds (no gameplay data): mods made of these only are fine online.
 LOOKS_ONLY = frozenset({"texture", "loose", "logo", "logo_slot", "logo_component", "strings", "wwise", "stream",
-                        "gui_colour"})
+                        "gui_colour",
+                        "team_picture", "sleeve_logo", "gear_style", "gear_colour"})   # user, 2026-12-23: worked online
 LOGO_ARCHIVE = "FrontEndShared"
 LOGO_LABEL = "LogoEditor/LogoComponent/*/"   # + component name: resolved to its Mascot/Prop/Shape text key
 LOGO_LABEL_ALIAS = {"Baloon": "Balloon"}      # component names whose text key is spelled differently
@@ -297,7 +298,7 @@ class Cancelled(ModError):
     """Apply was cancelled before anything was written to the game."""
 
 
-# What the Texture Tool writes: pictures, tints, one team's pictures, sleeve logos and gear looks (from team_picture on NOT looks-only)
+# What the Texture Tool writes: pictures, tints, one team's pictures, sleeve logos and gear looks
 TEXTURE_PACK_OPS = frozenset({"texture", "loose", "gui_colour", "team_picture", "sleeve_logo", "gear_style", "gear_colour"})
 SOUND_PACK_OPS = frozenset({"wwise", "stream"})                     # what the Sound Tool writes
 SOUND_MADE_WITH = "SMB4 Sound Tool"
@@ -322,7 +323,7 @@ def _own_stickers(mod):
 
 def is_texture_pack(mod):
     """True when the loaded mod only swaps or edits pictures (TEXTURE_PACK_OPS) and adds stickers, like Texture Tool
-    packs. Not the same as looks_only: packs with one-team pictures or sleeve logos are offline only."""
+    packs."""
     own = _own_stickers(mod)
     return bool(mod["ops"]) and all(op.get("op") in TEXTURE_PACK_OPS or _sticker_op(op, own) for op in mod["ops"])
 
@@ -2149,6 +2150,12 @@ class Manager:
             return all(looks_only(load_mod(self.mod_dir(mid))) for mid in mids)
         except (ModError, OSError, ValueError, KeyError):
             return False
+
+    def looks_outdated(self):
+        """True when the last apply() recorded 'not looks-only' but the same mods count as looks-only now (the rule was
+        widened, or the library changed): applying again brings the bar up to date."""
+        applied = self.state.get("applied", [])
+        return bool(applied) and self.state.get("applied_looks") is False and self._all_looks_only(applied)
 
     def online_state(self):
         """'original' (nothing installed), 'looks' (only looks-only mods, nothing next to the exe) or 'offline'.

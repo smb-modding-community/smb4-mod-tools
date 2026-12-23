@@ -83,11 +83,18 @@ need listing (histogram of `code`), for example NOT / OR / TRUE.
   83 nodes too (4 different uniforms with ten values each ✅ 2026-12-22, chest protector).
 - **One team only** ✅ in game 2026-12-22: rules can also name options no stock rule reads. The game answers JerseyLabelFont,
   JerseyLabelOutlineStyle (the away uniform's own value too), FrontNumberLoc, HomePark (the team's, whatever park is played
-  in), AudioStrikeout and AudioCrossingHome; wrong values showed nothing. HomeTeamUniform is not answered; AudioStolenBase
+  in), AudioStrikeout and AudioCrossingHome; wrong values showed nothing. HomeTeamUniform / AwayTeamUniform (0-7) are never
+  answered, and the per-slot options (`JerseyStyle_Alt_2`...) are always all answered, so nothing says which uniform is worn
+  (✅ in game 2026-12-23, `lab/gear/uniform_id/`). Uniforms of a team that differ in colours only can't be told apart; the way out is a
+  hidden difference (next point). AudioStolenBase
   not tried. With the uniform's four, that is ten values: no two different teams have them all the same (138 teams checked);
   only a copy of a team does. `charrules.TEAM`; optional, so packs with the four alone still load.
 - **One player only** ✅ in game 2026-12-23: the team's ten values + the player's own options (`charrules.PLAYER`: face, hair, body, hands).
   The game also answers JerseyNumber (stored value = shirt number + 1). The player rule must be excluded from the team rule (NOT).
+- **Hidden difference between two uniforms** (`teams.tell_apart`; looks ✅ in the editor 2026-12-23, not yet tried with a pack): sock stripes 1-5
+  are only colour masks, so in the sock's colour they can't be seen; on AnkleCut stirrups stripes 1-3 lie all on the stirrup (use its colour),
+  4-5 leave a faint line, ShinCut holds none whole. Pants styles 04, 05, 06 are one cut and differ in colour masks only. Text outline: 1 thin,
+  2 medium, 3 thick, 4 thin + thin, 5 medium + thin, 6 thin + medium; an outline in the jersey's colour can't be seen.
 - One picture for several uniforms = one rule each, and the stock rule gets one NOT per uniform. Conditions that long
   work: 1, 2 and 3 uniforms (up to 28 nodes; stock rules have 11 at most) all ✅ in game 2026-12-21 on the home uniform.
 - smb4mm ops: `team_picture`, `sleeve_logo` (new loose files + FrontEndShared; restored like any other op).

@@ -9,6 +9,7 @@ a team has them all the same. A pack made with 2.11.0 has the uniform's four alo
 Keys: knowledge-base/data/option_keys.md.
 """
 import glob
+import itertools
 import os
 import sqlite3
 import zlib
@@ -118,6 +119,47 @@ def _names(rows):
     return ", ".join(n[:5]) + (f" and {len(n) - 5} more" if len(n) > 5 else "")
 
 
+def _changes(v):
+    """Changes to a uniform that nobody sees but that make it another uniform to the game, per option: {option: [(new
+    value, what to do in the team editor)]}. Seen in the editor 2026-12-23: stripes are only colour on the sock (or, 1-3, on
+    an ankle-cut stirrup), pants 4, 5 and 7 are one cut, outlines are thin, medium, thick, thin + thin, medium + thin, thin + medium."""
+    out = {"SockPattern": [], "PantPattern": [], "JerseyLabelOutlineStyle": []}
+    if v["SockPattern"] == 0 and v["Stirrups"] < 2:        # a shin-cut stirrup doesn't hold any stripe whole
+        on, last = (("the stirrup colour (second box)", 3) if v["Stirrups"] else ("the sock colour (first box)", 5))
+        out["SockPattern"] = [(k, f"Stripes {k} with the last two Socks boxes in {on}") for k in range(1, last + 1)]
+    if v["PantPattern"] == 3:
+        out["PantPattern"] = [(4, "Pants 5 with the third Pants box in the pants colour (first box)"),
+                              (6, "Pants 7 with the second and third Pants boxes in the pants colour (first box)")]
+    hide = "with the {} Text box in the jersey colour"
+    out["JerseyLabelOutlineStyle"] = [(k, f"Text Outline Style {k} {how}") for k, how in {
+        0: [(k, hide.format("second")) for k in (1, 2, 3)], 1: [(k, hide.format("third")) for k in (4, 6)],
+        2: [(5, hide.format("third"))], 3: [(5, "with the third Text box in the colour of the second")],
+        4: [(5, "(a hair thicker)")], 5: [(4, "(a hair thinner)")], 6: [(4, "(a hair thinner)")],
+    }.get(v.get("JerseyLabelOutlineStyle"), [])]
+    return out
+
+
+def tell_apart(uniforms, names):
+    """{name: what to do in the game's team editor, or None} so that each of these uniforms of a team becomes its own to the
+    game and still looks the same."""
+    taken, out = [u["values"] for u in uniforms], {}
+    for u in uniforms:
+        if u["name"] not in names:
+            continue
+        ways = _changes(u["values"])
+        # stripes and pants before the outline: that one can cover a pinstripe, or is only hard to see
+        sets = sorted(itertools.product(*([None, *w] for w in ways.values())),
+                      key=lambda s: (s[2] is not None, sum(x is not None for x in s), s[0] is None))
+        out[u["name"]] = None
+        for s in sets:
+            new = {**u["values"], **{o: x[0] for o, x in zip(ways, s) if x}}
+            if new not in taken:
+                taken.append(new)
+                out[u["name"]] = " and ".join(x[1] for x in s if x)
+                break
+    return out
+
+
 def warnings(leagues, target, sleeves=False):
     """What a player should know about a target {"league", "team_id", "team", "uniforms": [{"name", "values"}]}."""
     if not target:
@@ -142,8 +184,11 @@ def warnings(leagues, target, sleeves=False):
         out.append(f"Also shows on: {_names(same)}. To the game that is the same team: same uniform, name font, number "
                    "side, home park and sounds. Change one of those in the team editor, then pick the team again here.")
     if own:
-        out.append(f"Also shows on this team's {', '.join(h[2]['name'] for h in own)} uniform: it looks the "
-                   "same to the game.")
+        names = [h[2]["name"] for h in own]
+        how = "\n".join(f"{n}: {x or 'any small change to it'}." for n, x in tell_apart(own[0][1]["uniforms"], names).items())
+        out.append(f"Also shows on this team's {', '.join(names)} uniform: the game can't see colours, and the rest is the "
+                   "same. To keep them apart, make this change in the game's team editor (Edit Uniforms) and save it, then tick "
+                   f"your uniforms here again. The uniform looks the same, or nearly.\n{how}")
     if far:
         out.append(f"In your other leagues it also shows on: {_names(far)}.")
     if sleeves and bare:

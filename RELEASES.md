@@ -3,8 +3,19 @@
 From 2.2.0 on, each release is one program: `SMB4ModManager.exe` (Mod Manager, Texture Tool and Logo Tool in one)
 plus `SHA256SUMS.txt`. (2.1.0 was `SMB4ModTools-<version>.zip` with three programs.)
 
+## 2.13.0 (2026-12-23): sleeve logos and gear looks are fine online
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **Sleeve logos, one-team gear and gear looks now count as looks-only:** the mod manager's bar is green for them and the
+  Texture Tool no longer says "play offline only". Tried in an online game: the hockey mask, gear colours and sleeve
+  logos. Not tried online yet: the moulded guards, gear for one player and pictures for one team. As with every mod, EA's
+  terms are unchanged and the risk sits with your own account.
+- **Red bar after updating?** Click **Apply Changes** once and it turns green.
+- **Two uniforms that look the same to the game:** under **Who wears it**, the tool now names a small change you can make in
+  the game's team editor (sock stripes in the sock's colour, for example) so each uniform can have its own gear. Not tried in a match yet.
+
 ## 2.12.0 (2026-12-23): new gear shapes, exact gear colours, gear for one player
-Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows). Test version (pre-release).
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 
 - **Texture Tool, gear looks (new, offline only):** in an equipment pack, **Add a Gear Look...** changes the catcher's
   mask, chest protector, shin guards, elbow guard or ankle guard without a picture. Pick exact colours for each part

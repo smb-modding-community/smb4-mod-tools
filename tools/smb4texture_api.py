@@ -28,7 +28,7 @@ from smb4 import teams  # noqa: E402
 from smb4.modmgr import ModError  # noqa: E402
 from smb4.uiapi import Bridge  # noqa: E402
 
-VERSION = "2.12.0"
+VERSION = "2.13.0"
 TITLE = f"SMB4 Texture Tool {VERSION}"
 THUMB = 48
 GEAR_TILE = 92
@@ -36,8 +36,6 @@ PREVIEW = 256
 MAX_SLEEVES = 60
 MAX_LOOKS = 40
 CLOTH = (176, 186, 204, 255)                     # the plain jersey of the sleeve logo preview
-OFFLINE = ("Play offline only with this pack: it has sleeve logos, gear looks or pieces for one team. Restore the original files in the "
-           "mod manager before you play online.")
 GEAR_GROUPS = [("Catcher's gear and guards", lambda k: k in ("chest_protector", "shin_guards", "elbow_guard",
                                                              "ankle_guard")),
                ("Batting gloves", lambda k: k.startswith("batting_glove")),
@@ -1032,9 +1030,7 @@ class TextureApi(Bridge):
         def save(say):
             say("Saving the pack (each changed piece is compared with the game's own)...")
             warn, clashes, added, prof = [], [], False, None
-            mod = T.save_pack(pack, out, assets=a, home=home, zip_path=z, replaces=replaces)
-            if not modmgr.looks_only(mod):
-                warn.append(OFFLINE)
+            T.save_pack(pack, out, assets=a, home=home, zip_path=z, replaces=replaces)
             if on_saved:
                 on_saved()
             if replaces and not add:                 # an opened pack that is on stays on, new pictures

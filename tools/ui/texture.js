@@ -193,10 +193,9 @@
 
   function renderStatus() {
     if (!S) return;
-    const offline = S.mode === "equipment" && (sleeves().length || looks().length || (S.changed || []).some((k) => k.includes("@")));
-    $("status").classList.toggle("warn", !!stripMsg || !!offline);
-    $("statusLabel").textContent = stripMsg ? "CAN'T DO THAT:" : offline ? "PLAY OFFLINE ONLY:" : "LOOKS-ONLY MOD:";
-    $("statusIcon").style.visibility = stripMsg || offline ? "hidden" : "";
+    $("status").classList.toggle("warn", !!stripMsg);
+    $("statusLabel").textContent = stripMsg ? "CAN'T DO THAT:" : "LOOKS-ONLY MOD:";
+    $("statusIcon").style.visibility = stripMsg ? "hidden" : "";
     let sub = "Texture packs only change looks — fine for online play.";
     const st = selSticker();
     if (stripMsg) {

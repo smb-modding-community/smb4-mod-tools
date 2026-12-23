@@ -18,9 +18,10 @@ play"**. If the bar is **red**, something installed changes how the game plays (
 file sits next to the game's program: restore the originals before going online.
 (Green is this project's judgement for looks-only mods; EA's terms themselves are unchanged.)
 
-**Exception: sleeve logos and gear for one team are offline only.** They add rules to the game's own list of what each
-team wears. The Texture Tool shows an amber **"PLAY OFFLINE ONLY"** strip as soon as a pack has one, and the mod
-manager's bar turns red while it is installed.
+**Sleeve logos, gear for one team and gear looks count as looks-only too** (from 2.13.0; 2.12.0 and older show a
+red bar for them). They add rules to the game's own list of what each team wears. Tried in an online game: the hockey
+mask, gear colours and sleeve logos. Not tried online yet: the moulded guards, gear for one player and pictures for one team.
+Red bar after updating the program? Click **Apply Changes** once.
 
 ## 1. A stadium pack
 
@@ -109,16 +110,19 @@ mirrored. That is how the game builds its gear.
 ### Gear for one team only
 ![The Texture Tool with a chest protector for one team: league, team and uniforms under Who wears it (made-up teams and pictures)](img/texture_tool_one_team.png)
 
-Every piece except the ball can have its own version for one team (offline only):
+Every piece except the ball can have its own version for one team:
 1. Open the piece and click **+ One team** under **Who wears it**. If you had painted it already, choose **Move it to
    one team** or **Keep it for everyone too**.
 2. Pick the league and the team, and tick the uniforms (home, away, alternates). The lists come from your own leagues;
    the tool only reads them.
+   - If a yellow box says it **also shows on** another uniform of that team, the two are the same to the game: it can't see
+     colours. The box tells you a small change to make in the game's team editor (for example sock stripes in the sock's
+     own colour) so the game can tell them apart. Make it, save, and tick your uniforms again.
 3. Paint that version as usual. **+ Another team** adds a version for a second team; the buttons at the top switch
    between them.
 
 ### Gear looks: a new shape or exact colours
-*From 2.12.0.* For the catcher's gear and the batter's elbow and ankle guards (offline only):
+*From 2.12.0.* For the catcher's gear and the batter's elbow and ankle guards:
 1. Click **Add a Gear Look...** and choose the piece.
 2. Pick the league, the team and its uniforms. To give it to one player only, pick the player too; that player's look
    wins over the team's.
