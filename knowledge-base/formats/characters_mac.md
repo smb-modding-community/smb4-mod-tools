@@ -86,6 +86,8 @@ need listing (histogram of `code`), for example NOT / OR / TRUE.
   in), AudioStrikeout and AudioCrossingHome; wrong values showed nothing. HomeTeamUniform is not answered; AudioStolenBase
   not tried. With the uniform's four, that is ten values: no two different teams have them all the same (138 teams checked);
   only a copy of a team does. `charrules.TEAM`; optional, so packs with the four alone still load.
+- **One player only** ✅ in game 2026-12-23: the team's ten values + the player's own options (`charrules.PLAYER`: face, hair, body, hands).
+  The game also answers JerseyNumber (stored value = shirt number + 1). The player rule must be excluded from the team rule (NOT).
 - One picture for several uniforms = one rule each, and the stock rule gets one NOT per uniform. Conditions that long
   work: 1, 2 and 3 uniforms (up to 28 nodes; stock rules have 11 at most) all ✅ in game 2026-12-21 on the home uniform.
 - smb4mm ops: `team_picture`, `sleeve_logo` (new loose files + FrontEndShared; restored like any other op).

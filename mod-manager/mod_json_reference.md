@@ -516,6 +516,9 @@ that mix in a low-passed game hit (corr 0.30-0.84; pure synth <= 0.05); its othe
   looks-only. `is_texture_pack` accepts the same sticker ops (sticker packs stay in the Texture packs window).
   `team_picture` and `sleeve_logo` are texture-pack ops too (pack folder, Packs window) but **not** looks-only: offline
   only (user, 2026-12-21). Their extra keys `team` and `wears` are for the Texture Tool only.
+  `gear_style` (`piece` catcher_mask: `hockey`; elbow_guard / ankle_guard: `shell`; `uniform`) and `gear_colour` (`piece`,
+  `colours` {part: "#RRGGBB"}, `uniform`) are the same kind: texture-pack ops, offline only. A `uniform` may also hold one
+  player's options (`charrules.PLAYER`; extra key `player` = the name shown); a player's look wins over the team's. 🔬
   Test `sticker_looks_only_rule`.
 - **Tool windows (2.2.0, 2026-12-14):** one exe. The window's **Make a texture pack...** / logo buttons
   (`MmApi.open_tool`) open the Texture Tool / Logo Tool as more pywebview windows of the same process, each with its

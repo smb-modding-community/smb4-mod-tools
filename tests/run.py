@@ -30,6 +30,13 @@ def lab_pkg(p):
 def need_game():
     if not smb4paths.ASSETS or not os.path.isdir(smb4paths.ASSETS):
         raise Skip('game not found (set SMB4_GAME)')
+def stock_index(name):
+    """The game's own .mt.index of an archive, also while the player has a mod on it (their real smb4mm state, only read)."""
+    from smb4.modmgr import Manager
+    home = os.path.join(os.path.expanduser('~'), 'SMB4 Mod Manager', 'state')
+    if not os.path.isfile(os.path.join(home, 'state.json')):
+        return os.path.join(smb4paths.ASSETS, name + '.mt.index')
+    return Manager(home=home, assets=smb4paths.ASSETS, check_running=False, on_log=None, saves=False).original_path(name + '.mt.index')
 def test_league():
     f = smb4paths.find_test_league()
     if not f:
@@ -2636,7 +2643,7 @@ def sticker_peril_point_turf():
     from smb4 import clustergraph as G, stadiumvis as SV
     import numpy as np
     need_game()
-    blob = mtarchive.inflate_archive('Stadium21')
+    blob = mtarchive.inflate_archive('Stadium21', index=stock_index('Stadium21'))
     get = lambda s: [bytes(blob[o:o + n]) for o, n, nm in mtarchive.clusters(blob) if nm.endswith(s)][0]
     dae = get('Stadium21/export/Stadium21.DAE')
     assert G.add_mesh(dae, 'HomeBaseDecal', 'T_S', light_from='FieldGrass')[1]['light'] == (136, 299)
@@ -3464,6 +3471,215 @@ def charrules_team_picture():
     assert rows[chest % 'T01'] == text(1) and rows[chest % 'T02'] == f'(NOT({text(1)}) AND {text(2)})'
     assert rows[chest % 'MSK'] == f'(NOT({text(1)}) AND NOT({text(2)}))'
     assert len(now) == len(was) + 4 and len(set(was) - set(now)) == 3, 'only the three stock rules changed'
+
+@test
+def hockey_mask_fits():
+    # the hockey mask stays inside the point and triangle room of every head's own mask, on all 4 detail levels, and no
+    # head comes through its sides or back; a colour for one of its own areas stays in that area
+    import phyretex
+    from smb4 import gear3d, gearshape as GS
+    import numpy as np
+    from PIL import Image
+    need_game()
+    A = os.path.join(smb4.GAME, 'D3D12', 'assets')
+    for f, h in zip(GS.files('catcher_mask', 'hockey'), GS.REGULAR):
+        fit = GS.fit_to(gear3d._mesh(h + '_CatchersMask', A)[0], h)
+        for (n, icount, _, _), (P, N, UV, T) in zip(GS._levels(phyretex.inflate(open(os.path.join(A, f), 'rb').read())),
+                                                   [GS.hockey(fit, k) for k in range(4)]):
+            assert len(P) <= n and T.size <= icount, (h, len(P), n, len(T), icount // 3)
+            assert T.max() < len(P) and np.isfinite(P).all() and (np.abs(np.linalg.norm(N, axis=1) - 1) < .01).all(), h
+            assert UV.min() >= 0 and UV.max() <= 1, h
+        d = (gear3d._mesh(h, A)[0] - [0, fit[3], fit[4]]) / fit[:3] - GS.CENTRE
+        r, psi = np.linalg.norm(d, axis=1), np.arctan2(d[:, 1], d[:, 0])
+        a, e = np.arccos(d[:, 2] / r), np.degrees(np.arcsin(np.sin(psi)))
+        side = (e > -50) & (a > GS._port(psi)) & (a < GS._back(psi))
+        gap = np.linalg.norm(GS._shell(psi, a) - GS.CENTRE, axis=1) - r
+        assert gap[side].min() > .006, (h, gap[side].min())
+        q = (d + GS.CENTRE) * 1000                                       # and the back plate stays behind the head
+        q = q[(np.abs(q[:, 0]) < 90) & (q[:, 1] > 1700) & (q[:, 1] < 1935) & (q[:, 2] < 0)]
+        assert (q[:, 2] / 1000 - GS._plate(q[:, 0], q[:, 1])[:, 2]).min() > .007, h
+        c = d + GS.CENTRE                                                # and the chin does not hang out below
+        c = c[(np.abs(c[:, 0]) < .012) & (c[:, 1] > 1.45) & (c[:, 1] < 1.72)]
+        assert c[c[:, 2] > c[:, 2].max() - .03][:, 1].min() > 1.594, h
+    read = lambda rel: Image.new('L', (1024, 1024), 128)
+    a = np.asarray(GS.colour_picture(GS.PIECES['catcher_mask'], {'plate': '#00FF00'}, read))
+    u0, u1, v0, v1 = (int(1024 * x) for x in GS.PLATE)
+    assert (a[v0:v1, u0:u1] == [0, 255, 0, 255]).all() and a[:v0 - 9, :, 3].max() == 0 and a[v1 + 9:, :, 3].max() == 0
+
+
+@test
+def moulded_guards_fit():
+    # the moulded elbow and leg guards fit the room of the game's own guard on every body and side: outside the limb, inside the
+    # jersey sleeve, their stiff plates follow one set of bones each, and every point keeps to its part's area of the picture
+    import phyretex
+    from smb4 import gearshape as GS, guardshape as G
+    import numpy as np
+    need_game()
+    A = os.path.join(smb4.GAME, 'D3D12', 'assets')
+    for piece in G.STYLES:
+        files, areas = GS.files(piece, 'shell'), list(G.AREAS[piece].values())
+        assert len(files) == 14
+        for f in files:
+            old = phyretex.inflate(open(os.path.join(A, f), 'rb').read())
+            new = GS.restyle(old, 'shell', f)
+            was, now = GS._levels(old), GS._levels(new)
+            assert len(new) == len(old) and was == now and len(now) == 3, f
+            for n, icount, ioff, at in now:
+                get = lambda b, k, t, c: np.frombuffer(b, t, c * n, at[k]).reshape(-1, c).astype(float)
+                p, w, uv, tri = get(new, 0, '<f4', 3), get(new, 4, '<f4', 4), get(new, 2, '<f2', 4)[:, :2], np.frombuffer(new, '<u2', icount, ioff).reshape(-1, 3)
+                assert np.isfinite(p).all() and tri.max() < n and np.abs(w.sum(1) - 1).max() < 1e-4, f
+                assert get(new, 5, 'u1', 4).max() <= get(old, 5, 'u1', 4).max(), f
+                q = get(old, 0, '<f4', 3)
+                assert (p.min(0) > q.min(0) - .02).all() and (p.max(0) < q.max(0) + .02).all(), (f, p.min(0) - q.min(0), p.max(0) - q.max(0))
+                assert np.any([(uv[:, 0] > a - .001) & (uv[:, 0] < b + .001) & (uv[:, 1] > c - .001) & (uv[:, 1] < d + .001) for a, b, c, d in areas], 0).all(), f
+    P, _, T = __import__('smb4.gear3d', fromlist=['x'])._mesh('Player_Male_Average_ElbowGuard_Left', A)
+    limb = G._Limb(np.float64(P), T, (.86, -.51, 0), (0, 0, -1), 1)
+    p = G.build('elbow_guard', 'shell', 'Male_Average', 'Left', A)[0][0]
+    f = (p @ limb.axis - limb.s0) / limb.len
+    q = p - limb.middle(f)
+    a = np.degrees(np.arctan2(q @ limb.side, q @ limb.front))
+    r = np.linalg.norm(q, axis=1)
+    assert (r - limb.radius(f, a)).min() > -.008                                # only the turned-in edges go below the sleeve
+    under = (f > .06) & (f < .33)
+    assert (r - limb.radius(f, a, limb.out))[under].max() < .006, (r - limb.radius(f, a, limb.out))[under].max()
+
+
+@test
+def modmgr_gear_style():
+    # smb4mm 'gear_style' + 'gear_colour' on a copy: a hockey mask per head and a colour picture for one uniform only, stock
+    # files untouched; every head's new file keeps its point counts and names itself; restore = every byte back.
+    import json, shutil, tempfile, mtarchive, phyretex
+    from smb4.modmgr import Manager, ModError, looks_only, load_mod, parse_index
+    from smb4 import charmesh, charrules as R, gearshape as GS
+    from smb4.charmac import CharMac
+    need_game()
+    A = os.path.join(smb4.GAME, 'D3D12', 'assets')
+    tmp = tempfile.mkdtemp(prefix='smb4mm_gear_')
+    try:
+        fake, home, mod = (os.path.join(tmp, n) for n in ('assets', 'home', 'mod'))
+        os.makedirs(mod)
+        idx, mask = 'FrontEndShared.mt.index', GS.PIECES['catcher_mask']
+        shapes = GS.files('catcher_mask', 'hockey')
+        for rel in [idx, 'characters/baseball/Heads/maps/Head_Male_InnerMouth.png.mt.stream', mask['detail']] + shapes + \
+                parse_index(open(os.path.join(A, idx), 'rb').read()) + [p for p in mask['parts'].values() if isinstance(p, str)]:
+            os.makedirs(os.path.dirname(os.path.join(fake, rel)), exist_ok=True)
+            shutil.copyfile(os.path.join(A, rel), os.path.join(fake, rel))
+        os.makedirs(os.path.join(fake, 'characters/baseball/Bodies/maps'))
+        snap = lambda: {os.path.relpath(os.path.join(d, f), fake).replace(os.sep, '/'): open(os.path.join(d, f), 'rb').read()
+                        for d, _, fs in os.walk(fake) for f in fs}
+        pristine = snap()
+        uni = dict(JerseyStyle=0, PantPattern=0, SockPattern=3, Stirrups=0)
+        json.dump({'id': 't-gear', 'name': 't', 'version': '0', 'ops': [
+            {'op': 'gear_style', 'piece': 'catcher_mask', 'style': 'hockey', 'uniform': uni},
+            {'op': 'gear_colour', 'piece': 'catcher_mask', 'colours': {'cap': '#FF6A00'}, 'uniform': uni},
+            {'op': 'team_picture', 'path': mask['detail'], 'png': 'a.png', 'uniform': uni}]},          # another kind of op beside them
+            open(os.path.join(mod, 'mod.json'), 'w'))
+        t = phyretex.parse(phyretex.inflate(open(os.path.join(A, mask['detail']), 'rb').read()))
+        phyretex.to_image(t).save(os.path.join(mod, 'a.png'))
+        assert not looks_only(load_mod(mod)), 'offline only until the user decides'
+        mm = Manager(home=home, assets=fake, check_running=False)
+        mm.add(mod); mm.enable('t-gear'); mm.apply()
+        now = snap()
+        new = sorted(r for r in now if r not in pristine and r.startswith('characters/'))
+        assert len(new) == len(shapes) + 2 and all(now[r] == pristine[r] for r in shapes)
+        blob = mtarchive.inflate_archive('FrontEndShared', fake)
+        o, n = next((o, n) for o, n, nm in mtarchive.clusters(blob) if nm == R.ASSET)
+        rule = {r['extra']: r['condition'] for r in CharMac(blob[o:o + n]).rules() if 'atcher' in r['extra']}
+        for stock in shapes:
+            own = next(r for r in new if r.startswith(stock[:stock.index('_CatchersMask') + 1]))
+            a, b = rule['assets/' + stock], rule['assets/' + own]
+            assert 'NOT(' in a and 'SockPattern=Style03' in a and 'SockPattern=Style03' in b and 'NOT(' not in b
+        # its catcher wears no hair under it; without a hat, and on heads that keep the game's mask, nothing changes
+        hair = {r['extra'].split('/')[-1]: r['condition'] for r in CharMac(blob[o:o + n]).rules() if '_Hair_' in r['extra'] and '.DAE' in r['extra']}
+        off = hair['Head_Male_02_Hair_13.DAE.mt.stream']
+        assert all(t in off for t in ('NOT(', 'HeadGear=DefensiveHeadGear', 'FieldingPosition=C', 'SockPattern=Style03')), off
+        for f, c in hair.items():
+            assert ('SockPattern' in c) == ('NoHat' not in f and 'Male_C' not in f), (f, c)
+        x, y = phyretex.inflate(pristine[stock]), phyretex.inflate(now[own])
+        assert len(x) == len(y) and own[:-len('.mt.stream')].encode() in y and b'CatchersMask.DAE' not in y
+        assert [len(l['P']) for l in charmesh.parse(x)] == [len(l['P']) for l in charmesh.parse(y)]
+        mm.restore()
+        assert snap() == pristine
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test
+def gear_one_player():
+    # gear for one player: worked out for people on both teams, everyone gets exactly one mask shape and one picture per piece:
+    # the player's own, else the team's, else the game's. The real Characters.mac, through smb4mm on a copy.
+    import json, re, shutil, tempfile, mtarchive
+    from smb4.modmgr import Manager, ModError, load_mod, parse_index
+    from smb4 import charrules as R, gearshape as GS
+    from smb4.charmac import CharMac
+    need_game()
+    A = os.path.join(smb4.GAME, 'D3D12', 'assets')
+    tmp = tempfile.mkdtemp(prefix='smb4mm_player_')
+    try:
+        fake, home, mod = (os.path.join(tmp, n) for n in ('assets', 'home', 'mod'))
+        os.makedirs(mod)
+        idx = 'FrontEndShared.mt.index'
+        pics = [p for k in ('catcher_mask', 'elbow_guard') for p in [GS.PIECES[k]['detail'], *GS.PIECES[k]['parts'].values()] if isinstance(p, str)]
+        for rel in [idx, 'characters/baseball/Heads/maps/Head_Male_InnerMouth.png.mt.stream'] + pics + \
+                GS.files('catcher_mask', 'hockey') + GS.files('elbow_guard', 'shell') + parse_index(open(os.path.join(A, idx), 'rb').read()):
+            os.makedirs(os.path.dirname(os.path.join(fake, rel)), exist_ok=True)
+            shutil.copyfile(os.path.join(A, rel), os.path.join(fake, rel))
+        os.makedirs(os.path.join(fake, 'characters/baseball/Bodies/maps'), exist_ok=True)
+        uni = dict(JerseyStyle=0, PantPattern=0, SockPattern=3, Stirrups=0)
+        one = dict(uni, Gender=0, HeadShape=25, HairStyle=18, FacialHairStyle=2, Body=5)
+        ops = [{'op': 'gear_style', 'piece': 'catcher_mask', 'style': 'hockey', 'uniform': uni},      # the team's first, on purpose
+               {'op': 'gear_style', 'piece': 'catcher_mask', 'style': 'hockey', 'uniform': one},
+               {'op': 'gear_style', 'piece': 'elbow_guard', 'style': 'shell', 'uniform': uni},
+               {'op': 'gear_style', 'piece': 'elbow_guard', 'style': 'shell', 'uniform': one}]
+        ops += [{'op': 'gear_colour', 'piece': p, 'colours': {c: v}, 'uniform': u} for p, c in (('catcher_mask', 'cap'), ('elbow_guard', 'base'))
+                for u, v in ((uni, '#FF6A00'), (one, '#00FF40'))]
+        write = lambda ops: json.dump({'id': 't-player', 'name': 't', 'version': '0', 'ops': ops}, open(os.path.join(mod, 'mod.json'), 'w'))
+        write([dict(ops[0], op='team_picture', path='characters/x/Y_ALB.png.mt.stream', png='x.png', uniform=one)])
+        try:
+            load_mod(mod)
+            raise AssertionError('only gear can be for one player')
+        except ModError:
+            pass
+        write(ops)
+        mm = Manager(home=home, assets=fake, check_running=False)
+        mm.add(mod); mm.enable('t-player'); mm.apply()
+        blob = mtarchive.inflate_archive('FrontEndShared', fake)
+        o, n = next((o, n) for o, n, nm in mtarchive.clusters(blob) if nm == R.ASSET)
+        rules = [r for r in CharMac(blob[o:o + n]).rules() if re.search(r'Head_Male_(26|03)_(Catchers|Hair_13\.DAE)|/Gear_|_ElbowG\w+\.DAE', r['extra'])]
+
+        def holds(cond, who):                                     # 'state:' leaves say what must NOT be so
+            s = re.sub(r'(state:)?(\w+)=([^\s()]+)', lambda m: f' {(who.get(m[2]) == m[3]) != bool(m[1])} ', cond).replace('AND', 'and').replace('OR', 'or')
+            return eval(s.replace('NOT', 'not '), {})
+        team = dict(JerseyStyle='', PantPattern='', SockPattern='Style03', Stirrups='')
+        opt = R.options(d := __import__('smb4.clusterwrite', fromlist=['x']).decode(bytes(blob[o:o + n])))
+        name = R._strings(d, R._list(d, 'Option'), 5)
+        words = lambda u: {c: name[opt[c, v]] for c, v in u.items()}
+        base = dict(HeadGear='DefensiveHeadGear', FieldingPosition='C')
+        me = dict(base, **words(one))
+        mate = dict(me, **words(dict(HairStyle=2)))                       # same face, other hair
+        other = dict(mate, **words(dict(HeadShape=2)))                    # another head
+        rival = dict(me, **words(dict(SockPattern=0)))                    # the same looks in another uniform
+        shows = lambda who, key: [r['extra'].rsplit('/', 1)[-1] for r in rules if key in r['extra'] and holds(r['condition'], who)]
+        got = {k: (shows(w, '_Catchers'), shows(w, 'Gear_catcher'), shows(w, 'Gear_elbow'), shows(w, '_Hair_'))
+               for k, w in dict(me=me, mate=mate, other=other, rival=rival).items()}
+        for k in ('me', 'mate', 'other', 'rival'):
+            shape, mask, elbow, hair = got[k]
+            assert len(shape) == 1 and (len(mask), len(elbow)) == ((0, 0) if k == 'rival' else (1, 2)), (k, got[k])   # two elbows, one picture
+            assert len(set(elbow)) <= 1 and (hair == []) == (k != 'rival'), (k, got[k])
+        assert got['rival'][0] == ['Head_Male_26_CatchersMask.DAE.mt.stream'] and got['other'][0][0].startswith('Head_Male_03_Catchers')
+        assert got['me'][0] != got['mate'][0] and 'Mask' not in got['me'][0][0] + got['mate'][0][0] + got['other'][0][0]
+        assert got['mate'][1:3] == got['other'][1:3] and not set(got['me'][1] + got['me'][2]) & set(got['mate'][1] + got['mate'][2])
+        # their elbow guards at bat: one shape each, of the own body; the rival keeps the game's
+        bat = dict(PlayerState='Offense_Batting', CurrentBattingHand='Right', ElbowGuard='Yes')
+        guard = {k: shows(dict(w, **bat), '_ElbowG') for k, w in dict(me=me, mate=mate, rival=rival, thin=dict(mate, **words(dict(Body=3)))).items()}
+        assert all(len(v) == 1 for v in guard.values()) and guard['rival'] == ['Player_Male_Beefy_ElbowGuard_Left.DAE.mt.stream'], guard
+        assert all('ElbowGuard' not in guard[k][0] for k in ('me', 'mate', 'thin')) and guard['me'] != guard['mate'], guard
+        assert 'Male_Beefy' in guard['me'][0] and 'Male_Beefy' in guard['mate'][0] and 'Male_Skinny' in guard['thin'][0], guard
+        assert sum('_ElbowG' in p for p in mm.state['added']) == 14 + 2
+        assert sum(re.search('_Catchers', p) is not None and not p.endswith('CatchersMask.DAE.mt.stream') for p in mm.state['added']) == 45
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
 
 @test
 def modmgr_team_picture():
@@ -5229,14 +5445,21 @@ def texapi_equipment_flow():
         else: os.environ['SMB4_TEXTURE_PACKS'] = old_env
         shutil.rmtree(tmp, ignore_errors=True)
 
-def _fake_league(folder, name='Test League', extra=()):
+def _fake_league(folder, name='Test League', extra=(), players=None):
     """A league save with made-up teams: Reds (home + away, away sleeveless), Blues (home = Reds' home, alternate 1)."""
     import sqlite3, zlib
     os.makedirs(folder, exist_ok=True)
     c = sqlite3.connect(':memory:')
     c.executescript('create table t_leagues(name text); create table t_teams(GUID blob, teamName text);'
                     'create table t_team_local_ids(localID integer, GUID blob);'
-                    'create table t_team_attributes(teamLocalID, optionKey, optionValueInt);')
+                    'create table t_team_attributes(teamLocalID, optionKey, optionValueInt);'
+                    'create table t_baseball_players(GUID blob, teamGUID blob);'
+                    'create table t_baseball_player_local_ids(localID integer, GUID blob);'
+                    'create table t_baseball_player_options(baseballPlayerLocalID, optionKey, optionValue);')
+    for k, (team, o) in enumerate([(t, o) for t, os_ in (players or {}).items() for o in os_], 1):     # {team 1..: [{key: value}]}
+        c.execute('insert into t_baseball_players values(?, ?)', (bytes([100 + k] * 16), bytes([team] * 16)))
+        c.execute('insert into t_baseball_player_local_ids values(?, ?)', (k, bytes([100 + k] * 16)))
+        c.executemany('insert into t_baseball_player_options values(?, ?, ?)', [(k, a, v) for a, v in o.items()])
     c.execute('insert into t_leagues values(?)', (name,))
     rows = [('Reds', {23: 4, 33: 1, 34: 2, 77: 4, 80: 1, 81: 2, 76: 1}), ('Blues', {23: 4, 33: 1, 34: 2, 35: 0, 116: 8, 117: 3}), *extra]
     for i, (team, opts) in enumerate(rows, 1):
@@ -5324,6 +5547,137 @@ def sleeve_records_round_trip():
     odd = [dict(op='sleeve_logo', side=s, png='x.png', uniform=uni(3), up=u) for s, u in (('left', 0), ('right', .05))]
     assert [(r['sides'], r['up'], r['size'], r['target']['team']) for r in SL.records(odd, lambda p: p)] == \
         [(['left'], 0, SL.LOGO, 'One team'), (['right'], .05, SL.LOGO, 'One team')]
+
+@test
+def gear_look_records():
+    # A gear look -> its ops -> the same look; a player's look always writes both ops (it keeps the team's off them);
+    # broken ops in a pack from somewhere else are refused when it is loaded.
+    import json, tempfile
+    from smb4 import gearlook as GL, gearshape as GS
+    from smb4.modmgr import ModError, is_texture_pack, load_mod, looks_only
+    assert {k: {x for x, _, _ in p['parts']} for k, p in GL.PIECES.items()} == {k: set(p['parts']) for k, p in GS.PIECES.items()}
+    for k, p in GL.PIECES.items():
+        for s, _ in p['styles']:
+            assert s == 'game' or GS.files(k, s)
+    uni = lambda i: dict(JerseyStyle=i, PantPattern=0, SockPattern=0, Stirrups=0, HomePark=2)
+    who = lambda head, sex=0: {'name': 'Al', 'values': dict({c: 1 for c in GL.WHO}, Gender=sex, HeadShape=head)}
+    team = {'team': 'Reds', 'uniforms': [{'name': 'Home', 'values': uni(1)}, {'name': 'Away', 'values': uni(2)}], 'player': None}
+    a = {'n': 1, 'piece': 'catcher_mask', 'style': 'hockey', 'colours': {'cap': '#FF6A00', 'plate': '#00D0FF'}, 'target': team}
+    b = {'n': 2, 'piece': 'catcher_mask', 'style': 'game', 'colours': {}, 'target': dict(team, player=who(3))}
+    c = {'n': 3, 'piece': 'elbow_guard', 'style': 'game', 'colours': {'base': '#112233'}, 'target': team}
+    ops = [o for r in (a, b, c) for o in GL.ops(r)]
+    assert [len(GL.ops(r)) for r in (a, b, c)] == [4, 4, 2] and GL.records(ops) == [a, b, c], GL.records(ops)
+    assert GL.ops(dict(a, style='game'))[0]['colours'] == {'cap': '#FF6A00'}          # no back plate on the game's own mask
+    assert GL.problem(a) is GL.problem(b, [a]) is None and 'pick a shape' in GL.problem(b) and 'pick a shape' in GL.problem(dict(b, target=team), [a])
+    assert 'special' in GL.problem(dict(b, style='hockey', target=dict(team, player=who(40)))) and GL.head(who(3, 1)) == 'Head_Female_04'
+    assert GL.head(who(12, 1)) is None and GL.head(who(31)) == 'Head_Male_32'
+    with tempfile.TemporaryDirectory() as tmp:
+        def mod(o):
+            json.dump({'id': 'x', 'name': 'x', 'version': '1', 'ops': o}, open(os.path.join(tmp, 'mod.json'), 'w'))
+            return load_mod(tmp)
+        assert is_texture_pack(mod(ops)) and not looks_only(mod(ops))
+        for bad in (dict(ops[0], style='../x'), dict(ops[0], piece='hat'), dict(ops[0], piece=['a']), dict(ops[-1], colours=['base']),
+                    dict(ops[-1], colours={'base': 'red'}), dict(ops[-1], colours={'cage': '#112233'}), dict(ops[-1], colours={'base': 3})):
+            try:
+                mod([bad])
+            except ModError:
+                continue
+            assert False, bad
+
+
+@test
+def texapi_gear_looks():
+    # The gear look pages: players from the saves, a team's look and one player's next to it, what stops a save, 3D of every
+    # piece and shape, the pack saved, opened again and applied on a copy with the player's look off the team's.
+    import json, shutil, tempfile
+    from smb4 import gearlook as GL, packs, teams
+    from smb4.modmgr import load_mod
+    import smb4texture_api as A
+    need_game()
+    tmp = tempfile.mkdtemp(prefix='texapi_look_')
+    env = {k: os.environ.get(k) for k in ('SMB4_TEXTURE_PACKS', 'SMB4_SAVES')}
+    os.environ['SMB4_TEXTURE_PACKS'], os.environ['SMB4_SAVES'] = os.path.join(tmp, 'packs'), os.path.join(tmp, 'saves')
+    P = lambda first, pos, n=0, **k: {66: first, 67: 'Test', 54: pos, 20: n, 0: 0, 12: 4, 15: 2, 16: 0, 14: 0, 22: 4, 4: 1, 5: 1, **{int(a[1:]): v for a, v in k.items()}}
+    save = _fake_league(os.path.join(tmp, 'saves'), players={1: [P('Bo', 3), P('Cy', 2, 15, k12=5), P('Di', 2, 1, k0=1, k12=2), P('Ed', 4, k12=40), P('Bob', 5, k25=1)]})
+    lid, reds = os.path.basename(save), (bytes([1]) * 16).hex()
+    def make():
+        api, ev = A.TextureApi(home=os.path.join(tmp, 'home'), game=os.path.dirname(os.path.dirname(smb4paths.ASSETS))), []
+        api._emit = lambda k, d=None: ev.append((k, d))
+        return api, ev
+    look = lambda r, n: next(x for x in r['ok']['looks'] if x['n'] == n)
+    try:
+        before = open(save, 'rb').read()
+        assert [(p['name'], p['number'], p['guards']) for p in teams.players(lid, reds)] == [
+            ('Cy Test', '14', []), ('Di Test', '0', []), ('Bo Test', '00', []), ('Ed Test', '00', []), ('Bob Test', '00', ['elbow_guard'])]
+        assert teams.players('league-none.sav', reds) == [] == teams.players('../x', reds) == teams.players(lid, 'zz') and open(save, 'rb').read() == before
+        api, ev = make()
+        assert 'error' in api.add_look()
+        api.set_mode('equipment')
+        r = look(api.add_look(), 1)
+        assert r['style'] == 'hockey' and r['target'] is None and 'plate' in [p['id'] for p in r['parts']]
+        assert 'pick the team' in api.save_pack('Looks')['error']
+        assert look(api.update_look(1, {'colours': {'cap': '#ff6a00'}}), 1)['colours'] == {'cap': '#FF6A00'}
+        for bad in ({'style': 'x'}, {'colours': {'cap': 'red'}}, {'colours': {'hat': '#112233'}}):
+            assert 'error' in api.update_look(1, bad), bad
+        assert 'error' in api.set_look_player(1, 'x')
+        api.set_look_team(1, lid, reds, ['Home'])
+        ids = {p['name'].split()[0]: p['id'] for p in api.list_players(lid, reds)['ok']}
+        # a second look starts with the same team; one player of it
+        r = look(api.add_look(), 2)
+        assert r['target']['team'] == 'Reds' and r['target']['player'] is None
+        n0 = len(ev)
+        api.save_pack('Looks')
+        try:
+            _texapi_wait(api, ev); assert False, 'saved'
+        except AssertionError:
+            assert any(k == 'error' and 'two gear looks' in d for k, d in ev[n0:]), ev[n0:]
+        r = look(api.set_look_player(2, ids['Cy']), 2)
+        assert r['target']['player'] == {'id': ids['Cy'], 'name': 'Cy Test'} and r['target']['warn'] == [], r['target']
+        assert 'special' in (api.set_look_player(2, ids['Ed']) and api.save_pack('Looks')['error'])
+        api.undo_look()
+        api.update_look(2, {'style': 'game'})
+        api.update_look(2, {'colours': {'cage': '#00FF40'}})
+        # guards: the two who look alike, and one who wears none
+        api.add_look('elbow_guard'); api.update_look(3, {'colours': {'base': '#112233'}, 'style': 'game'})
+        w = look(api.set_look_player(3, ids['Bo']), 3)['target']['warn']
+        assert len(w) == 1 and 'Bob Test' in w[0], w
+        w = look(api.set_look_player(3, ids['Cy']), 3)['target']['warn']
+        assert len(w) == 1 and 'wears no elbow guard' in w[0], w
+        assert [x['n'] for x in api.remove_look(3)['ok']['looks']] == [1, 2] and len(api.undo_look()['ok']['looks']) == 3
+        api.remove_look(3)
+        # 3D: every piece and shape draws, a tried colour changes nothing
+        pics = set()
+        for k, p in GL.PIECES.items():
+            n = max(x['n'] for x in api.add_look(k)['ok']['looks'])
+            for s, _ in p['styles']:
+                api.update_look(n, {'style': s})
+                d = api.look3d(n)['ok']
+                assert d['places'] and all(x['tri'] and x['uv'] for x in d['places']) and d['body']['tri'], (k, s)
+                pics.add((d['image'], d['places'][0]['pos']))
+            api.remove_look(n)
+        assert len(pics) == sum(len(p['styles']) for p in GL.PIECES.values())
+        api.set_look_player(1, ids['Di']); a = api.look3d(1)['ok']['places'][0]['pos']; api.undo_look()
+        assert a != api.look3d(1)['ok']['places'][0]['pos'], "the player's own head"
+        tried = api.look3d(1, False, {'colours': {'cap': '#00FF00'}})['ok']
+        assert set(tried) == {'image'} and tried['image'] != api.look3d(1, False)['ok']['image'] and api._looks[0]['colours'] == {'cap': '#FF6A00'}
+        # saved and opened again
+        assert api.has_changes()['ok'] and api.save_pack('Looks', 'me') == {'ok': True}
+        _texapi_wait(api, ev)
+        sv = [d for k, d in ev if k == 'saved'][-1]
+        assert A.OFFLINE in sv['warn'] and not api.has_changes()['ok']
+        m = load_mod(packs.extract(sv['zip'], os.path.join(tmp, 'x')))
+        assert [(o['op'], o.get('player')) for o in m['ops']] == [('gear_style', None), ('gear_colour', None), ('gear_style', 'Cy Test'), ('gear_colour', 'Cy Test')]
+        api2, ev2 = make()
+        api2.open_pack(sv['zip']); _texapi_wait(api2, ev2)
+        op = [d for k, d in ev2 if k == 'opened'][-1]
+        assert op['look'] == 1 and not api2.has_changes()['ok']
+        bare = lambda api: [dict(x, target=dict(x['target'], player=x['target']['player'] and x['target']['player']['name'])) for x in api.state()['ok']['looks']]
+        assert bare(api2) == bare(api), (bare(api2), bare(api))
+    finally:
+        for k, v in env.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+        shutil.rmtree(tmp, ignore_errors=True)
+
 
 @test
 def texapi_team_gear_and_sleeves():
@@ -5871,8 +6225,8 @@ def sticker_field_spot_checks():
         assert r and 'grass' in r, r                                    # outside the park: off the grass
         r = st.check_field_spot(5, spot(x=27.43, y=27.43, w=2, h=2), smb4paths.ASSETS, cache)
         assert r and 'base' in r, r                                      # second base
-        assert st.check_field_spot(21, dict(x=-8.84, y=-8.84, w=6, h=3, turn=0), smb4paths.ASSETS, cache) is None
-        assert abs(st.field_z(5, smb4paths.ASSETS, cache) - 0.09) < 1e-6 and abs(st.field_z(21, smb4paths.ASSETS, cache) - 0.09) < 1e-6
+        assert st.check_field_spot(21, dict(x=-8.84, y=-8.84, w=6, h=3, turn=0), smb4paths.ASSETS, cache, stock_index) is None
+        assert abs(st.field_z(5, smb4paths.ASSETS, cache) - 0.09) < 1e-6 and abs(st.field_z(21, smb4paths.ASSETS, cache, stock_index) - 0.09) < 1e-6
         im, t = st.field_map(5, smb4paths.ASSETS, cache)
         px, py = st.to_px(t, 12, -6.5)
         assert im.size == (1024, 1024) and im.getpixel((int(px), int(py))) == st._GRASS

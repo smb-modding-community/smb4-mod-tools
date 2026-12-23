@@ -208,8 +208,8 @@
 
   // Runtime state in mock
   let state = {
-    version: "2.11.1",
-    title: "SMB4 Texture Tool 2.11.1 (preview)",
+    version: "2.12.0",
+    title: "SMB4 Texture Tool 2.12.0 (preview)",
     game: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Super Mega Baseball 4",
     mode: "stadium",
     park: "Stadium05",
@@ -231,6 +231,17 @@
   let targets = {};  // "chest_protector@1" -> {league, team_id, team, uniforms, warn}
   let sleeves = [];
   let slvHist = [];
+  let looks = [], lookHist = [];
+  const LOOK_PIECES = [
+    { id: "catcher_mask", label: "Catcher's mask", note: "Shows while the player catches.", styles: [["game", "The game's own"], ["hockey", "Hockey style"]],
+      parts: [["cap", "Helmet"], ["bill", "Trim"], ["cage", "Cage"], ["pads", "Pads"]] },
+    { id: "elbow_guard", label: "Elbow guard", note: "Shows while batting, on players who wear one (player editor).", styles: [["game", "The game's own"], ["shell", "Moulded shell"]],
+      parts: [["shell", "Shell"], ["cap", "Elbow cap"], ["edge", "Edge"], ["straps", "Straps"]] }];
+  const PLAYERS = [["p1", "Al Harbor", "7", 2], ["p2", "Bo Pier", "22", 2], ["p3", "Cy Anchor", "31", 1], ["p4", "Di Wharf", "4", 6]]
+    .map(([id, name, number, position]) => ({ id, name, number, position }));
+  function lookChange(list) { lookHist.push(looks); looks = list; return ok(publicState()); }
+  const lookEdit = (n, f) => lookChange(looks.map((x) => (x.n === n ? Object.assign({}, x, f(x)) : x)));
+  const lookColours = (x, c) => { const all = Object.assign({}, x.colours, c); for (const k of Object.keys(all)) if (!all[k]) delete all[k]; else all[k] = all[k].toUpperCase(); return all; };
 
   // ---- one team's gear and sleeve logos (mock) ----
   const versionsOf = (key) => [key.split("@")[0]].concat(Object.keys(targets).filter((k) => k.split("@")[0] === key.split("@")[0]));
@@ -330,7 +341,7 @@
   }
 
   function publicState() {
-    return Object.assign({}, state, { changed: changedKeys(), stickers, sleeves });
+    return Object.assign({}, state, { changed: changedKeys(), stickers, sleeves, looks });
   }
 
   function piecePayload(key) {
@@ -478,6 +489,7 @@
       orig = {};
       targets = {};
       sleeves = [];
+      looks = [];
       slvHist = [];
       state.mode = mode;
       state.park = null;
@@ -788,7 +800,7 @@
 
     save_pack: (name, author, add, confirmed) => {
       const ch = changedKeys();
-      if (!ch.length && !sleeves.length) return err("Change at least one piece first.");
+      if (!ch.length && !sleeves.length && !looks.length) return err("Change at least one piece first.");
       if (add && !confirmed) {
         return ok({
           ask: "profile",
@@ -859,6 +871,40 @@
     set_gear_team: (key, league, team, uniforms) => {
       targets[key] = target(league, team, uniforms);
       return ok(gearPayload(key));
+    },
+    look_pieces: () => ok(LOOK_PIECES.map((p) => ({ id: p.id, label: p.label }))),
+    add_look: (piece) => {
+      const p = LOOK_PIECES.find((x) => x.id === piece), last = looks.map((x) => x.target).filter(Boolean).pop();
+      const pairs = (list) => list.map(([id, label]) => ({ id, label }));
+      return lookChange(looks.concat([{ n: Math.max(0, ...looks.map((x) => x.n)) + 1, piece, label: p.label, note: p.note, colours: {},
+        style: p.styles[p.styles.length - 1][0], styles: pairs(p.styles), parts: pairs(p.parts),
+        target: last ? Object.assign({}, last, { player: null }) : null }]));
+    },
+    update_look: (n, picks) => {
+      if (Object.values(picks.colours || {}).some((c) => c && !/^#[0-9a-f]{6}$/i.test(c))) return err("A colour looks like #FF6A00.");
+      return lookEdit(n, (x) => ({ style: picks.style || x.style, colours: lookColours(x, picks.colours) }));
+    },
+    set_look_team: (n, league, team, uniforms) => lookEdit(n, (x) => ({ target: Object.assign(target(league, team, uniforms),
+      { player: x.target && x.target.team_id === team ? x.target.player : null }) })),
+    list_players: () => ok(PLAYERS),
+    set_look_player: (n, id) => lookEdit(n, (x) => ({ target: Object.assign({}, x.target, { player: PLAYERS.find((p) => p.id === id) || null }) })),
+    remove_look: (n) => lookChange(looks.filter((x) => x.n !== n)),
+    undo_look: () => {
+      if (!lookHist.length) return err("Nothing to undo on the gear looks.");
+      looks = lookHist.pop();
+      return ok(publicState());
+    },
+    look3d: (n, shapes, picks) => {                    // plain blocks, never game geometry: a stripe per part
+      const x = looks.find((y) => y.n === n), c = lookColours(x, picks && picks.colours);
+      const out = { image: dataUrl(256, 256, (ctx, w, h) => x.parts.forEach((p, i) => {
+        ctx.fillStyle = c[p.id] || ["#1f2d5a", "#e6aa1e", "#8a8f96", "#2a2a2e"][i];
+        ctx.fillRect(0, i * h / x.parts.length, w, h / x.parts.length);
+      })) };
+      if (shapes !== false) {
+        out.places = [MOCK3D.pack(MOCK3D.tube([0, 1.85, 0], [0, 1.6, 0], x.style === "game" ? 0.13 : 0.1, 0.12, 1, 0), true)];
+        out.body = MOCK3D.pack(MOCK3D.tube([0, 1.55, 0], [0, 0.1, 0], 0.2, 0.12, 1, 0));
+      }
+      return ok(out);
     },
     add_sleeve: () => {
       const n = Math.max(0, ...sleeves.map((s) => s.n)) + 1;

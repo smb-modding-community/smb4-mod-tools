@@ -256,7 +256,7 @@
     },
     reset() {
       cur = -1;
-      frame(sphereOf(places.length ? places : outline.children));
+      frame(sphereOf(places.length ? places : outline.children), 0, places.length === 1 ? places[0].userData.view : undefined);
       if (placeCb) placeCb(-1, places.length);
     },
     onPlace(fn) { placeCb = fn; },

@@ -15,6 +15,7 @@ the jersey uses layers 0-7, layer 8 is free; the recipe is the stock Head_Male_I
     n = team_picture(d, "assets/characters/.../X_MSK.png.mt.stream", "assets/characters/.../X_7Q2.png.mt.stream", uniform)
     out = clusterwrite.write(d)
 """
+import re
 import struct
 
 from . import clustergraph as G
@@ -25,6 +26,9 @@ UNIFORM = ("JerseyStyle", "PantPattern", "SockPattern", "Stirrups")
 # Team options no stock rule reads, but the game answers them (in game 2026-12-22): with these a rule is for one team.
 # Optional, packs made with 2.11.0 don't have them. HomeTeamUniform is not answered; AudioStolenBase not tried.
 TEAM = ("JerseyLabelFont", "JerseyLabelOutlineStyle", "FrontNumberLoc", "HomePark", "AudioStrikeout", "AudioCrossingHome")
+# A player's own options, next to the team's: with these a rule is for one player. Stock rules read all but JerseyNumber.
+PLAYER = ("Gender", "HeadShape", "HairStyle", "FacialHairStyle", "EyebrowShape", "Body", "ThrowingHand", "BattingHand",
+          "JerseyNumber")
 ASSET = "assets/characters/baseball/Characters.mac"
 ARCHIVE = "FrontEndShared"
 STREAM = ".mt.stream"
@@ -133,13 +137,38 @@ def _set_text(d, li, obj, source, text):
 
 
 def _team(d, uniform):
-    if not set(UNIFORM) <= set(uniform) <= set(UNIFORM + TEAM):
+    if not set(UNIFORM) <= set(uniform) <= set(UNIFORM + TEAM + PLAYER):
         raise ValueError(f"a uniform needs {', '.join(UNIFORM)}")
     opt = options(d)
     try:
-        return _all([[(LEAF, 1, opt[c, int(uniform[c])])] for c in UNIFORM + TEAM if c in uniform])
+        return _all([[(LEAF, 1, opt[c, int(uniform[c])])] for c in UNIFORM + TEAM + PLAYER if c in uniform])
     except KeyError as e:
         raise ValueError(f"the game has no uniform option {e.args[0]}") from None
+
+
+def _without(d, team, but):
+    """The condition `team` for everybody but the uniforms in `but` (players of the team with a look of their own)."""
+    for own in but:
+        own = _team(d, own)
+        team = _all([team, [(NOT, 1 + len(own), None)] + own])
+    return team
+
+
+def head(d, uniform):
+    """The head a one-player uniform names (Head_Male_26), or None when it is for the whole team."""
+    if "HeadShape" not in uniform or "Gender" not in uniform:
+        return None
+    name, opt = _strings(d, _list(d, "Option"), 5), options(d)
+    sex, shape = (name[opt[c, uniform[c]]] for c in ("Gender", "HeadShape"))
+    return f"Head_{sex}_{shape.removeprefix('Shape')}"
+
+
+def body(d, uniform):
+    """The body a one-player uniform names (Player_Male_Average), or None when it is for the whole team."""
+    if "Body" not in uniform:
+        return None
+    name = _strings(d, _list(d, "Option"), 5)[options(d)["Body", uniform["Body"]]]           # MaleAverage
+    return "Player_" + name.replace("Male", "Male_").replace("Female", "Female_")
 
 
 def _params(d, li):
@@ -202,3 +231,132 @@ def team_picture(d, stock, new, uniform):
         _set_condition(d, nodes, rules, n, _all([have, team]))
         _set_condition(d, nodes, rules, k, _all([have, [(NOT, 1 + len(team), None)] + team]))
     return len(hits)
+
+
+PART_COND = 21                            # fixup source of a part mesh rule's condition (node count 4 bytes before it)
+LEVEL_NAMES = (7, 12)                     # ... of a part mesh rule: its detail levels' names (two runs in the text list)
+
+
+def picture_layer(d, mesh, picture, uniform, layer=6, but=()):
+    """Put a see-through full-colour picture over a part (like sleeve_layer, any part whose layer is free). but: uniforms
+    inside this one (a player of the team) that have a picture of their own."""
+    team, nodes = _without(d, _team(d, uniform), but), _Nodes(d)
+    p = f"Layer{layer}_"
+    _add_rule(d, nodes, "Texture2D", p + "AlbedoMap", mesh, team, file=picture)
+    for param, v in ((p + "UVSet", 1), (p + "BlendMode", 0), (f"_switchUseLayer{layer}", 1), (p + "LayerOptions", 257)):
+        _add_rule(d, nodes, "Int32", param, mesh, team, value=v)
+    _add_rule(d, nodes, "Float", p + "UOffset", mesh, team, value=0.0)
+
+
+def _append_copies(d, li, templates, fix):
+    """Copies of objects at the end of a list, their fixups placed in one pass (clustergraph.insert_object walks the
+    whole table per fixup: 16 s for one part mesh). fix(table, fixup, k) edits the copy of a fixup of templates[k].
+    Returns the first new index."""
+    l, size = d.lists[li], I.object_size(d, li)
+    n, even = l.count, I._even_objects(d, li)
+    del l.objects[n * size:]
+    for t in templates:
+        l.objects += l.objects[size * t:size * (t + 1)]
+    if even and len(l.objects) % 2:
+        l.objects += b"\0"
+    l.header[1] = n + len(templates)
+    slot = {}
+    for k, t in enumerate(templates):
+        slot.setdefault(t, []).append(k)
+    for table in I.TABLES:
+        fl, last, new = d.fixups[table][li], {}, {}
+        for i, f in enumerate(fl):
+            key = I._key(table, f)
+            last[key] = i
+            for k in slot.get(f["object"], ()):
+                g = dict(f, object=n + k)
+                fix(table, g, k)
+                new.setdefault(key, []).append(g)
+        after = {last[key]: sorted(gs, key=lambda g: (g["object"], g.get("array_index", 0))) for key, gs in new.items()}
+        fl[:] = [x for i, f in enumerate(fl) for x in [f] + after.get(i, [])]
+    return n
+
+
+def team_shapes(d, pairs, uniform, but=()):
+    """Give one team's uniform its own shape files (but: as in picture_layer). pairs: [(stock, new)], 'assets/....DAE.mt.stream' of the same length
+    (the detail levels' names start with the file's name, here and inside the new file)."""
+    team, li, ps, nodes = _without(d, _team(d, uniform), but), _list(d, "CharacterPartMesh"), _list(d, "PString"), _Nodes(d)
+    files, byfile, jobs = _strings(d, li, 2), {}, []
+    for k, f in files.items():
+        byfile.setdefault(f, []).append(k)
+    for stock, new in pairs:
+        if len(stock) != len(new):
+            raise ValueError("the new shape's name must be as long as the stock one")
+        if stock not in byfile or new in byfile:
+            raise ValueError(f"no player rule uses {stock}" if stock not in byfile else f"{new} is already used by a rule")
+        jobs += [(k, stock, new) for k in byfile[stock]]
+    rows = {k: {} for k, _, _ in jobs}
+    for f in d.fixups["pointer"][li]:
+        if f["object"] in rows and ((f["source"] in LEVEL_NAMES and f["list"] == ps) or
+                                    (f["source"] == PART_COND and f["list"] == nodes.li)):
+            rows[f["object"]][f["source"]] = f
+    # the detail levels' names
+    want = [(t, stock, new) for k, stock, new in jobs for s in LEVEL_NAMES
+            for t in range(rows[k][s]["target"], rows[k][s]["target"] + rows[k][s]["array_index"])]
+
+    def name(table, g, k):
+        _, stock, new = want[k]
+        a, b = stock[:-len(STREAM)].encode(), new[:-len(STREAM)].encode()
+        text = W.string_at(d, ps, g["offset"])
+        text = text.encode() if isinstance(text, str) else bytes(text)
+        if not text.startswith(a):
+            raise ValueError("a detail level's name doesn't start with its file")
+        g["offset"] = I.append_aligned(d, ps, b + text[len(a):] + b"\0")
+    at = _append_copies(d, ps, [t for t, _, _ in want], name)
+    first = {}
+    for k, _, _ in jobs:
+        for s in LEVEL_NAMES:
+            first[k, s], at = at, at + rows[k][s]["array_index"]
+    # the rules
+    copies = []
+
+    def part(table, g, i):
+        k, _, new = jobs[i]
+        if table == "array":
+            text = new.encode() if g["source"] == 2 else _strings_of(d, li, g)
+            g["offset"], g["count"] = I.append_aligned(d, li, text), len(text)
+        elif table == "pointer" and g["source"] in LEVEL_NAMES and g["list"] == ps:
+            g["target"] = first[k, g["source"]]
+        elif table == "pointer" and g["source"] == PART_COND and g["list"] == nodes.li:
+            copies.append((i, g))
+    n = _append_copies(d, li, [k for k, _, _ in jobs], part)
+    size = I.object_size(d, li)
+    for i, g in copies:
+        k = jobs[i][0]
+        f = rows[k][PART_COND]
+        have = nodes.read(f["target"], f["array_index"])
+        for obj, fx, cond in ((n + i, g, _all([have, team])), (k, f, _all([have, [(NOT, 1 + len(team), None)] + team]))):
+            fx["target"], fx["array_index"] = nodes.add(cond), len(cond)
+            struct.pack_into("<I", d.lists[li].objects, size * obj + PART_COND - 4, len(cond))
+    return len(jobs)
+
+
+def hide_hair(d, heads, uniform, but=()):
+    """No hair under the catcher's mask of one team's uniform: the game keeps each player's cap hair on there, and it comes
+    through a mask that fits closer than its own. heads: names (Head_Male_02). Returns the number of rules changed."""
+    team, li, nodes = _without(d, _team(d, uniform), but), _list(d, "CharacterPartMesh"), _Nodes(d)
+    files, cat = _strings(d, li, 2), _strings(d, _list(d, "Option"), 0)
+    rows = {f["object"]: f for f in d.fixups["pointer"][li] if f["source"] == PART_COND and f["list"] == nodes.li}
+    mask = next(k for k, f in files.items() if f.endswith("_CatchersMask.DAE" + STREAM))
+    worn = {cat[o]: [(LEAF, 1, o)] for _, _, o in nodes.read(rows[mask]["target"], rows[mask]["array_index"])
+            if o is not None and cat[o] in ("HeadGear", "FieldingPosition")}
+    if len(worn) != 2:
+        raise ValueError("the catcher's mask rule is not the known one")
+    off = _all([*worn.values(), team])
+    hair = re.compile(rf"/({'|'.join(heads)})_Hair_\d+\.DAE")
+    hit, size = [k for k, f in files.items() if hair.search(f)], I.object_size(d, li)
+    for k in hit:
+        f = rows[k]
+        cond = _all([nodes.read(f["target"], f["array_index"]), [(NOT, 1 + len(off), None)] + off])
+        f["target"], f["array_index"] = nodes.add(cond), len(cond)
+        struct.pack_into("<I", d.lists[li].objects, size * k + PART_COND - 4, len(cond))
+    return len(hit)
+
+
+def _strings_of(d, li, f):
+    return bytes(d.lists[li].arrays[f["offset"]:f["offset"] + f["count"]])

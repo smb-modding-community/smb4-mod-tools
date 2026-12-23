@@ -117,6 +117,18 @@ Every piece except the ball can have its own version for one team (offline only)
 3. Paint that version as usual. **+ Another team** adds a version for a second team; the buttons at the top switch
    between them.
 
+### Gear looks: a new shape or exact colours
+*From 2.12.0.* For the catcher's gear and the batter's elbow and ankle guards (offline only):
+1. Click **Add a Gear Look...** and choose the piece.
+2. Pick the league, the team and its uniforms. To give it to one player only, pick the player too; that player's look
+   wins over the team's.
+3. Pick a shape: the game's own, or ours (hockey-style mask, smooth moulded guards). The chest protector and shin guards keep the
+   game's shape.
+4. Pick a colour for each part, or type its hex code. A part left empty keeps the game's colour.
+
+Guards show only while batting, on players who wear one in the player editor. A player is recognised by face, hair, body and
+hands: if you change those in the player editor, open the pack, pick the player again and save it.
+
 ### Sleeve logos: your picture on a team's sleeves
 ![The Texture Tool showing a sleeve logo in 3D with its size, place and turn sliders (a made-up logo, teams and jersey)](img/texture_tool_sleeve.png)
 

@@ -728,9 +728,13 @@ def _one_each(ops):
     from smb4.modmgr import ModError, op_key
     seen = set()
     for o in ops:
-        if o["op"] not in ("team_picture", "sleeve_logo"):
+        if o["op"] not in ("team_picture", "sleeve_logo", "gear_style", "gear_colour"):
             continue
         k = op_key(o)
+        if k in seen and o["op"].startswith("gear_"):
+            from smb4.gearlook import PIECES
+            raise ModError("this pack has two gear looks for the %s of %s (%s, %s): keep one of them" % (
+                PIECES[o["piece"]]["label"].lower(), o.get("player") or "the whole team", o["team"], o["wears"]))
         if k in seen:
             what = "two logos on the %s sleeve" % o["side"] if o["op"] == "sleeve_logo" else \
                 "two versions of the %s" % gear.ITEMS[_gear_paths()[o["path"]][0]]["label"].lower()
@@ -810,6 +814,15 @@ def _build_pack(pack, items, pid, out_dir, assets):
             ops += sleeves.ops(r, rel)
             shown.append(r["picture"])
         names.append("%d sleeve logo%s" % (len(pack["sleeves"]), "" if len(pack["sleeves"]) == 1 else "s"))
+    if pack.get("looks"):
+        from smb4 import gearlook
+        read = lambda rel: gear_image(rel, assets)
+        for r in pack["looks"]:
+            ops += gearlook.ops(r)
+            shown.append(gearlook.picture(r, read, 512))
+            t = r["target"]
+            names.append("%s for %s" % (gearlook.PIECES[r["piece"]]["label"].lower(),
+                                        t["player"]["name"] if t.get("player") else "the " + t["team"]))
     if not ops:
         raise ValueError("nothing changed yet")
     _one_each(ops)
@@ -963,11 +976,17 @@ def _gear_paths():
     return out
 
 
+def gear_image(rel, assets=None):
+    """A loose player picture of the game as it is stored."""
+    from smb4 import gear
+    return gear._loose_image(rel, assets or smb4paths.ASSETS)
+
+
 def _is_gear_op(op):
     from smb4 import gear
     if op.get("op") in ("loose", "team_picture"):
         return op.get("path") in _gear_paths()
-    if op.get("op") == "sleeve_logo":
+    if op.get("op") in ("sleeve_logo", "gear_style", "gear_colour"):
         return True
     return op.get("op") == "texture" and op.get("asset") == gear.BALL_ASSET
 
@@ -997,7 +1016,7 @@ def _want(o):
 def read_pack(path, assets=None, cache_dir=None):
     """Open a texture pack (.zip or folder) for editing: {"file", "id", "name", "author", "version", "kind",
     "park", "advanced", "items"}. Stadium items {"ref", "image" (upright RGBA), "replace"}; equipment items
-    {"key", "paint", "target"} (gear.paint_from_pack; target = None or the team it is for) and "sleeves" (sleeves.records).
+    {"key", "paint", "target"} (gear.paint_from_pack; target = None or the team it is for) "sleeves" (sleeves.records) and "looks" (gearlook.records).
     Pieces are rebuilt from the game's originals plus the pack's ops, so
     they show what the game would. ValueError / ModError with a plain reason when the tool can't open it."""
     import shutil
@@ -1026,10 +1045,12 @@ def read_pack(path, assets=None, cache_dir=None):
             raise ValueError("this pack mixes stadium and equipment pieces; the Texture Tool edits one kind at a time")
         out = {"file": path, "id": m["id"], "name": m.get("name") or m["id"], "author": m.get("author") or "",
                "version": str(m.get("version") or ""), "park": None, "advanced": False, "items": [],
-               "stickers": [], "sleeves": []}
+               "stickers": [], "sleeves": [], "looks": []}
         if gear_ops:
-            from smb4 import sleeves
-            out.update(kind="equipment", items=_read_gear([o for o in m["ops"] if o["op"] != "sleeve_logo"], folder, assets),
+            from smb4 import gearlook, sleeves
+            looks = [o for o in m["ops"] if o["op"] in ("gear_style", "gear_colour")]
+            out.update(kind="equipment", items=_read_gear([o for o in m["ops"] if o["op"] != "sleeve_logo" and o not in looks],
+                                                          folder, assets), looks=gearlook.records(looks),
                        sleeves=sleeves.records([o for o in m["ops"] if o["op"] == "sleeve_logo"],
                                                lambda png: _open_rgba(os.path.join(folder, png))))
             return out

@@ -102,8 +102,9 @@ that piece: with the mod off they show the original piece again.
 ## Your own textures (SMB4 Texture Tool)
 
 The **SMB4 Texture Tool** (the mod manager's **Make a Texture Pack...** button opens it) makes a stadium pack or an equipment pack
-(gloves, cleats, bats, catcher's gear, the ball) from your own pictures. Texture packs only change looks, so they
-are fine for online play (the top bar turns green). Guide: [texture_packs.md](texture_packs.md).
+(gloves, cleats, bats, catcher's gear, the ball) from your own pictures. Most texture packs only change looks,
+so they are fine for online play (the top bar turns green). Packs with a sleeve logo, one-team gear or a gear look are for offline play
+only (the bar turns red). Guide: [texture_packs.md](texture_packs.md).
 
 ## 5. Restore before playing online
 

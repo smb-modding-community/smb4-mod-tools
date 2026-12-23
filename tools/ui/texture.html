@@ -285,6 +285,12 @@
   .wear-chips { display: flex; flex-wrap: wrap; gap: 5px; }
   .wear-chips .chip { height: 27px; padding: 0 9px; font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .wear-chips .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green2); margin-right: 5px; flex: none; }
+  .look-row { display: grid; grid-template-columns: 1fr 40px 92px; gap: 8px; align-items: center; font-size: 12.5px; }
+  .look-row input { width: 100%; height: 28px; }
+  .look-row input[type=color] { padding: 1px; cursor: pointer; }
+  .look-row input.unset { opacity: .35; }
+  .look-dots { flex-wrap: wrap; align-content: center; justify-content: center; gap: 4px; padding: 3px; }
+  .look-dots span { width: 13px; height: 13px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .5); }
   .slide-row { display: grid; grid-template-columns: 1fr 64px; gap: 2px 8px; align-items: center; }
   .slide-row label { grid-column: 1 / -1; font-size: 11.5px; color: var(--muted); }
   .slide-row input { width: 100%; }
@@ -546,6 +552,27 @@
       <div class="divider"></div>
       <button class="btn block" id="stkUndoBtn">Undo Last</button>
       <button class="btn block danger" id="stkRemoveBtn">Remove Sticker</button>
+    </div>
+
+    <!-- Gear Look Actions (a look picked in the Gear looks group) -->
+    <div class="aside-body hidden" id="lookActions">
+      <div>
+        <div style="font-weight:700; font-size:14px;" id="lookName"></div>
+        <div class="muted small-note" id="lookNote"></div>
+      </div>
+      <div class="label">Who Wears It</div>
+      <div class="stack" id="lookTeam"></div>
+      <div class="stack" id="lookPlayer"></div>
+      <div class="stack" id="lookStyleBlock">
+        <div class="label">Shape</div>
+        <div class="wear-chips" id="lookStyles" role="group" aria-label="Shape"></div>
+      </div>
+      <div class="label">Colours</div>
+      <div class="stack" id="lookColours"></div>
+      <div class="muted small-note">Pick a colour or type its hex code. Empty the box to get the game's own colour back.</div>
+      <div class="divider"></div>
+      <button class="btn block" id="lookUndoBtn">Undo Last</button>
+      <button class="btn block danger" id="lookRemoveBtn">Remove Gear Look</button>
     </div>
 
     <!-- Sleeve Logo Actions (a logo picked in the Sleeve logos group) -->

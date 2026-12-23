@@ -74,6 +74,40 @@ def read(saves=None):
     return out
 
 
+FIRST, LAST, NUMBER, POSITION, ELBOW, ANKLE = 66, 67, 20, 54, 25, 26          # keys in t_baseball_player_options
+WHO_KEYS = {"Gender": 0, "HeadShape": 12, "HairStyle": 15, "FacialHairStyle": 16, "EyebrowShape": 14, "Body": 22,
+            "ThrowingHand": 4, "BattingHand": 5}         # what gearlook.WHO tells a player by
+
+
+def players(league, team, saves=None):
+    """[{"id", "name", "number", "position" (1 pitcher, 2 catcher ... 9), "values",
+    "guards": the guard pieces the player wears}] of one team ("league-....sav", team id), catchers first. [] when the save can't be read."""
+    import smb4paths
+    path = os.path.join(saves or smb4paths.find_saves() or "", os.path.basename(league or ""))
+    c = sqlite3.connect(":memory:")
+    try:
+        with open(path, "rb") as f:
+            c.deserialize(zlib.decompress(f.read()))
+        opts = {}
+        for guid, k, v in c.execute(
+                "select l.GUID, o.optionKey, o.optionValue from t_baseball_player_options o join t_baseball_player_local_ids l "
+                "on l.localID = o.baseballPlayerLocalID join t_baseball_players p on p.GUID = l.GUID where p.teamGUID = ?",
+                (bytes.fromhex(team),)):
+            opts.setdefault(guid.hex(), {})[k] = v
+    except (OSError, zlib.error, sqlite3.Error, ValueError):
+        return []
+    finally:
+        c.close()
+    out = []
+    for guid, o in opts.items():
+        n = int(o.get(NUMBER) or 0)
+        out.append({"id": guid, "name": f"{o.get(FIRST) or ''} {o.get(LAST) or ''}".strip() or "No name",
+                    "number": "00" if n == 0 else str(n - 1), "position": int(o.get(POSITION) or 0),
+                    "guards": [p for p, k in (("elbow_guard", ELBOW), ("ankle_guard", ANKLE)) if o.get(k)],
+                    "values": {c: int(o.get(k) or 0) for c, k in WHO_KEYS.items()}})
+    return sorted(out, key=lambda p: (p["position"] != 2, p["position"], p["name"]))
+
+
 def wearers(leagues, values):
     """Everyone a rule with these values shows on."""
     return [(g, t, u) for g in leagues for t in g["teams"] for u in t["uniforms"] if values.items() <= u["values"].items()]
@@ -102,6 +136,8 @@ def warnings(leagues, target, sleeves=False):
     if target["uniforms"] and not target.get("team_id"):
         out.append(f"{target['team']}: this uniform is not in your leagues now (another league, or it was changed in the "
                    "team editor). The pack still works for the uniform it was made for; pick the team again to update it.")
+    if target.get("player"):                              # one player's own looks tell the teams apart
+        same = far = []
     if same:
         out.append(f"Also shows on: {_names(same)}. To the game that is the same team: same uniform, name font, number "
                    "side, home park and sounds. Change one of those in the team editor, then pick the team again here.")

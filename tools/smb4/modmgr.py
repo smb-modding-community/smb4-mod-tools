@@ -52,6 +52,10 @@ Ops (paths are relative to D3D12/assets, forward slashes):
    uniform only: a new file + rules, smb4/charrules.py; optional "like": another player picture whose size it takes)
   {"op": "sleeve_logo", "side": "left", "png": "logo.png", "uniform": {...}, "size": 0.1, "up": 0, "across": 0, "turn": 0}
    (your picture on that sleeve of one team's uniform, full colour, metres and degrees; baked for every body type at apply)
+  {"op": "gear_style", "piece": "catcher_mask", "style": "hockey", "uniform": {...}}   (a ready-made shape, smb4/gearshape.py)
+  {"op": "gear_colour", "piece": "catcher_mask", "colours": {"cap": "#FF6A00"}, "uniform": {...}}   (exact colours per part)
+   (both: player options (charrules.PLAYER) next to the team's values in "uniform" make it one player's; that one wins, and style
+   "game" / colours {} keep the game's own there)
       # UI text, any length (cluster writer); "set": {} re-packs the file unchanged through our writer
   {"op": "logo", "name": "My Logo", "type": "prop", "layers": [{"png": "tex/logo.png"}, {"texture": "assets/..."}]}
       # new logo-editor component in FrontEndShared (TeamLogoComponents.agx via the cluster writer); a png layer
@@ -270,7 +274,8 @@ OPS = {"texture": ("archive", "asset"), "loose": ("path",), "wwise": ("bank", "m
        "camera": ("stadium", "camera"), "mesh_place": ("archive", "asset", "mesh"),
        "gui_colour": ("archive", "asset", "node", "colour"), "texture_add": ("archive", "asset", "template", "png"),
        "sticker_wall": ("stadium", "mesh", "texture", "panel", "place", "picture"),
-       "team_picture": ("path", "uniform"), "sleeve_logo": ("side", "png", "uniform")}
+       "team_picture": ("path", "uniform"), "sleeve_logo": ("side", "png", "uniform"),
+       "gear_style": ("piece", "style", "uniform"), "gear_colour": ("piece", "colours", "uniform")}
 # Ops that only change how the game looks or sounds (no gameplay data): mods made of these only are fine online.
 LOOKS_ONLY = frozenset({"texture", "loose", "logo", "logo_slot", "logo_component", "strings", "wwise", "stream",
                         "gui_colour"})
@@ -292,8 +297,8 @@ class Cancelled(ModError):
     """Apply was cancelled before anything was written to the game."""
 
 
-# What the Texture Tool writes: pictures, tints, one team's pictures and sleeve logos (the last two are NOT looks-only)
-TEXTURE_PACK_OPS = frozenset({"texture", "loose", "gui_colour", "team_picture", "sleeve_logo"})
+# What the Texture Tool writes: pictures, tints, one team's pictures, sleeve logos and gear looks (from team_picture on NOT looks-only)
+TEXTURE_PACK_OPS = frozenset({"texture", "loose", "gui_colour", "team_picture", "sleeve_logo", "gear_style", "gear_colour"})
 SOUND_PACK_OPS = frozenset({"wwise", "stream"})                     # what the Sound Tool writes
 SOUND_MADE_WITH = "SMB4 Sound Tool"
 
@@ -385,8 +390,8 @@ def mod_category(mod, texture_pack=False):
         return "Logo"
     if kinds and kinds <= {"wwise", "stream"}:
         return "Sound"
-    if kinds & {"texture", "loose", "team_picture", "sleeve_logo"} and \
-            kinds <= {"texture", "loose", "team_picture", "sleeve_logo", "wwise", "stream"}:
+    gear = {"texture", "loose", "team_picture", "sleeve_logo", "gear_style", "gear_colour"}
+    if kinds & gear and kinds <= gear | {"wwise", "stream"}:
         return "Equipment"
     return "Other"
 
@@ -479,11 +484,17 @@ def load_mod(folder):
                 f = os.path.join(folder, safe_rel(op[k]))
                 if not os.path.isfile(f):
                     raise ModError(f"op {i}: file not in mod: {op[k]}")
-        if op["op"] in ("team_picture", "sleeve_logo"):
-            from .charrules import TEAM, UNIFORM
+        if op["op"] in ("team_picture", "sleeve_logo", "gear_style", "gear_colour"):
+            from .charrules import PLAYER, TEAM, UNIFORM
             u = op["uniform"]
-            if not (isinstance(u, dict) and set(UNIFORM) <= set(u) <= set(UNIFORM + TEAM) and all(type(v) is int and v >= 0 for v in u.values())):
+            may = set(UNIFORM + TEAM + (PLAYER if op["op"].startswith("gear_") else ()))
+            if not (isinstance(u, dict) and set(UNIFORM) <= set(u) <= may and all(type(v) is int and v >= 0 for v in u.values())):
                 raise ModError(f"op {i} ({op['op']}): 'uniform' must give a number for each of {', '.join(UNIFORM)}")
+            if op["op"].startswith("gear_"):
+                from . import gearlook
+                wrong = gearlook.check(op)
+                if wrong:
+                    raise ModError(f"op {i} ({op['op']}): {wrong}")
             if op["op"] == "sleeve_logo":
                 if op["side"] not in ("left", "right"):
                     raise ModError(f"op {i} (sleeve_logo): 'side' must be left or right")
@@ -791,6 +802,8 @@ def op_key(op):
         return ("archive", LOGO_ARCHIVE, f"team:{op['path']}:{json.dumps(op['uniform'], sort_keys=True)}")
     if op["op"] == "sleeve_logo":    # one logo per sleeve of a uniform
         return ("archive", LOGO_ARCHIVE, f"sleeve:{op['side']}:{json.dumps(op['uniform'], sort_keys=True)}")
+    if op["op"] in ("gear_style", "gear_colour"):      # one shape / one set of colours per piece of a uniform
+        return ("archive", LOGO_ARCHIVE, f"{op['op']}:{op['piece']}:{json.dumps(op['uniform'], sort_keys=True)}")
     if op["op"] == "logo":
         from .logoagx import ARCHIVE
         return ("archive", ARCHIVE, "logo:" + op["name"])
@@ -1575,6 +1588,7 @@ class Manager:
             raise ModError(f"{charrules.ASSET} found {len(hit)} times")
         o, n = hit[0]
         rules = clusterwrite.decode(edits[o][1] if o in edits else bytes(blob[o:o + n]))
+        shapes = {}                                    # (stock file, style) -> its new shape, the same for every uniform
         sleeve = {}                                    # uniform -> its logos (one layer holds both sleeves)
         for mid, op, d in ops:
             if op["op"] == "sleeve_logo":
@@ -1586,6 +1600,16 @@ class Manager:
         # wins; sleeve logos: the game picks one. Give sleeve_layer a NOT if anyone mixes such packs.
         for mid, op, d in sorted(ops, key=lambda o: -len(o[1]["uniform"])):
             self._cancel_point()
+            if op["op"] in ("gear_style", "gear_colour"):
+                try:
+                    own = [o["uniform"] for _, o, _ in ops if (o["op"], o.get("piece")) == (op["op"], op["piece"])
+                           and o["uniform"].items() > op["uniform"].items()]
+                    if op["op"] == "gear_style":
+                        self._gear_style(rules, op, mid, added, own, shapes)
+                    else:
+                        self._gear_colour(rules, op, mid, added, own)
+                except (KeyError, ValueError) as e:
+                    raise ModError(f"{mid}: {op['op']} {op['piece']}: {e}") from None
             if op["op"] != "team_picture":
                 continue
             tag = sha1(json.dumps([op["path"], op["uniform"]], sort_keys=True).encode())[:6]
@@ -1612,6 +1636,61 @@ class Manager:
             added[new] = phyretex.deflate(pic)
             self.say(f"{mid}: {op['path'].rsplit('/', 1)[-1]} for one team's uniform ({k} rule{'s' if k != 1 else ''})")
         return {o: (n, clusterwrite.write(rules))}
+
+    def _new_file(self, new, mid):
+        if os.path.exists(self.game(new)) and new not in self.state["added"]:
+            raise ModError(f"{mid}: {new} is already in the game folder and is not ours")
+        return new
+
+    def _gear_style(self, rules, op, mid, added, own, shapes):
+        """gear_style: the piece's own shape files with a ready-made shape in them, for one team's uniform. own: uniforms
+        inside it (a player) with a gear_style of their own; style "game" does nothing but be such an own."""
+        from . import charrules, gearshape
+        if op["style"] == "game":
+            return
+        tag = sha1(json.dumps([op["style"], op["uniform"]], sort_keys=True).encode())[:4].upper()
+        stocks, pairs, heads = gearshape.files(op["piece"], op["style"]), [], gearshape.REGULAR
+        mask = op["piece"] == "catcher_mask"
+        one = (charrules.head if mask else charrules.body)(rules, op["uniform"])
+        if one:                                        # one player: only that player's head or body
+            stocks, heads = [s for s in stocks if f"/{one}_" in s], [one]
+            if not stocks:
+                raise ValueError(f"{one} keeps the game's own shape")
+        for stock in stocks:
+            self._cancel_point()
+            new = self._new_file(gearshape.renamed(stock, tag), mid)
+            if (stock, op["style"]) not in shapes:
+                shapes[stock, op["style"]] = gearshape.restyle(phyretex.inflate(open(self.original_path(stock), "rb").read()), op["style"], stock)
+            blob = shapes[stock, op["style"]].replace(stock[:-len(charrules.STREAM)].encode(), new[:-len(charrules.STREAM)].encode())
+            pairs.append(("assets/" + stock, "assets/" + new))
+            added[new] = phyretex.deflate(blob)
+        charrules.team_shapes(rules, pairs, op["uniform"], own)
+        if mask:
+            charrules.hide_hair(rules, heads, op["uniform"], own)
+        self.say(f"{mid}: {op['piece']} style {op['style']} for {self._who(op)} ({len(stocks)} shapes)")
+
+    @staticmethod
+    def _who(op):
+        from .charrules import PLAYER
+        return "one player" if set(PLAYER) & set(op["uniform"]) else "one team's uniform"
+
+    def _gear_colour(self, rules, op, mid, added, own=()):
+        """gear_colour: exact colours for the parts of a piece, as a full-colour picture on a layer the game leaves free."""
+        from . import charrules, gearshape, logoagx
+        if not op["colours"]:                          # a player who keeps the game's colours: only the team's look skips them
+            return
+        read = lambda rel: phyretex.inflate(open(self.original_path(rel), "rb").read())
+        piece = gearshape.PIECES[op["piece"]]
+        img = gearshape.colour_picture(piece, op["colours"], lambda rel: phyretex.to_image(phyretex.parse(read(rel))))
+        tpl = read("characters/baseball/Heads/maps/Head_Male_InnerMouth.png.mt.stream")   # a see-through 1024 picture
+        t = phyretex.parse(tpl)
+        tag = sha1(json.dumps(op["uniform"], sort_keys=True).encode())[:6]
+        new = self._new_file(f"characters/baseball/Bodies/maps/Gear_{op['piece']}_T{tag}_ALB.png.mt.stream", mid)
+        added[new] = phyretex.deflate(logoagx.texture_cluster(tpl, "assets/" + new[:-len(charrules.STREAM)],
+                                                              self._pixels(t, img, mid)))
+        for mesh in piece["meshes"]:
+            charrules.picture_layer(rules, mesh, "assets/" + new, op["uniform"], piece["layer"], own)
+        self.say(f"{mid}: {op['piece']} colours for {self._who(op)}")
 
     def _sleeve_logos(self, rules, uni, logos, added):
         from . import charrules, logoagx, sleeves
@@ -1838,7 +1917,7 @@ class Manager:
             if op["op"] == "texture_add":
                 tex_adds.append((mid, op, d))
                 continue
-            if op["op"] in ("team_picture", "sleeve_logo"):
+            if op["op"] in ("team_picture", "sleeve_logo", "gear_style", "gear_colour"):
                 team_ops.append((mid, op, d))
                 continue
             if op["op"] in ("mesh", "mesh_bounds", "lightmap", "mesh_hide", "mesh_cut", "mesh_place"):

@@ -3,6 +3,22 @@
 From 2.2.0 on, each release is one program: `SMB4ModManager.exe` (Mod Manager, Texture Tool and Logo Tool in one)
 plus `SHA256SUMS.txt`. (2.1.0 was `SMB4ModTools-<version>.zip` with three programs.)
 
+## 2.12.0 (2026-12-23): new gear shapes, exact gear colours, gear for one player
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows). Test version (pre-release).
+
+- **Texture Tool, gear looks (new, offline only):** in an equipment pack, **Add a Gear Look...** changes the catcher's
+  mask, chest protector, shin guards, elbow guard or ankle guard without a picture. Pick exact colours for each part
+  (or type the hex codes) and see them on the gear in 3D.
+- **New shapes:** a hockey-style catcher's mask, and smooth moulded elbow and ankle guards. They fit every body type.
+- **For a team or for one player:** pick the league, team and uniforms from your own leagues (the tool only reads your
+  saves). Pick a player too, and only that player gets it; a player's look wins over the team's.
+- Guards show only while batting, on players who wear one in the player editor. The mask, chest protector and shin guards
+  show while the player catches.
+- **Changed a player's face, hair, body or hands in the player editor?** Pick the player again in the tool, then save and apply.
+- **Offline only,** like sleeve logos and one-team gear: restore the original files before you play online.
+- Seen in game in day games: the mask, both guards, one-player looks, two teams in one pack, together with a sleeve logo.
+  Not seen yet: exact colours on the shin guards, the back of the mask up close, night games.
+
 ## 2.11.1 (2026-12-22): sleeve logos and gear for exactly one team
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 
