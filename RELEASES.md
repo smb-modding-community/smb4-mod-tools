@@ -3,6 +3,13 @@
 From 2.2.0 on, each release is one program: `SMB4ModManager.exe` (Mod Manager, Texture Tool and Logo Tool in one)
 plus `SHA256SUMS.txt`. (2.1.0 was `SMB4ModTools-<version>.zip` with three programs.)
 
+## 2.15.1 (2026-12-27): jerseys without buttons stay closed in the pictures
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **Fixed (Texture Tool, Jersey buttons):** the pictures ("One piece" and "On a player") showed a pullover jersey with open buttons too. It stays closed
+  there now, and the tool says at once that the jersey has no buttons, not only when you save. Packs you already made are fine: pullovers were always
+  left out of them.
+
 ## 2.15.0 (2026-12-27): open jersey buttons, necklaces over or under the jersey
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 

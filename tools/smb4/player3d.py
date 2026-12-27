@@ -529,7 +529,7 @@ def changes(st, paints=(), looks=(), logos=(), patches=(), read=None):
     worn += [(_fits(r["target"], st), dict({k: r[k] for k in P.KEYS}, op="patch", png=r["picture"])) for r in patches]
     own = {P.place(o) for fit, o in worn if fit == 3}
     worn = [o for fit, o in worn if fit in (1, 2) and P.place(o) not in own] + [o for fit, o in worn if fit == 3]
-    return {"pictures": pictures, "styles": styles, "extra": extra, "clothes": {p: r for p, r in clothes.items() if r["style"] != "game"},
+    return {"pictures": pictures, "styles": styles, "extra": extra, "clothes": {p: r for p, r in clothes.items() if r["style"] != "game" and (p != "jersey" or C.buttons(st))},
             "patches": [(json.dumps([tag(o["png"]), {k: v for k, v in o.items() if k != "png"}], sort_keys=True), o) for o in worn]}
 
 

@@ -71,6 +71,14 @@ def texapi_clothes_and_patches():
                 assert d['body']['tri'] and (d['places'] or s == 'game'), (piece, s)
                 seen.add(json.dumps(d['places']))
             assert len(seen) == len(CL.PIECES[piece]['styles']), piece
+        # a pullover stays closed in the picture, and it says so
+        mine, n = api._looks[-1], len(CL.PIECES)
+        api.update_look(n, {'style': 'open'})
+        shown = lambda style: (mine['target'].update(uniforms=[{'name': 'Home', 'values': dict(mine['target']['uniforms'][0]['values'], JerseyStyle=style)}]),
+                               json.dumps(api.look3d(n)['ok']))[1]
+        assert mine['piece'] == 'jersey' and shown(6) != shown(0) and shown(0) == shown(2)
+        shown(6)
+        assert look(api.state(), n)['closed'] and any('no buttons' in w for w in look(api.state(), n)['target']['warn'])
         assert list(CL.PIECES)[-1] == 'jersey' and 'error' not in api.remove_look(len(CL.PIECES))
         part = look(api.state(), 3)['parts'][0]['id']
         for bad in ({'style': 'shell'}, {'colours': {part: 'red'}}, {'colours': {'hat': '#112233'}}):
@@ -262,9 +270,11 @@ def open_buttons_need_a_buttoned_jersey():
     from smb4texture_api import NO_BUTTONS, TextureApi as Api
     u = lambda name, style: {'name': name, 'values': {'JerseyStyle': style}}
     r = lambda *us: {'n': 1, 'piece': 'jersey', 'style': 'open', 'colours': {}, 'target': {'team': 'T', 'player': None, 'uniforms': list(us)}}
-    me = type('A', (), {'_looks': [], '_players': lambda *a: []})()
+    me = type('A', (), {'_looks': [], '_players': lambda *a: [], '_pullover': staticmethod(Api._pullover)})()
     assert Api._look_problem(me, r(u('Home', 6))) == NO_BUTTONS and Api._look_problem(me, r(u('Home', 6), u('Away', 0))) is None
     assert 'Home' in Api._look_warnings(me, r(u('Home', 6), u('Away', 0)))[0] and not Api._look_warnings(me, r(u('Away', 0)))
+    assert Api._look_warnings(me, r(u('Home', 6))) == [NO_BUTTONS] and not Api._look_warnings(me, dict(r(u('Home', 6)), style='game'))
+    assert not Api._pullover(r()) and not Api._pullover(dict(r(), target=None))          # no uniform or team picked yet is another message
     assert CL.buttons({'JerseyStyle': '25'}) and not CL.buttons({'JerseyStyle': 22})
 
 
@@ -340,6 +350,9 @@ def player3d_wears_clothes_and_patches():
         assert new == {'pants': {'Pants', 'Socks'}, 'waistband': {'Pants'}, 'neck': {'HeadMesh'}, 'necklace': {'JerseyMesh'}, 'jersey': {'JerseyMesh'}}[piece], (piece, new)
         assert any(got[n]['image'] != plain.get(n, {}).get('image') for n in new), piece
     assert {n: p['id'] for n, p in wear(looks=[look('pants', 'short'), look('pants', 'game', me)]).items()} == {n: p['id'] for n, p in plain.items()}
+    pull = dict(st, JerseyStyle=6)                   # a pullover stays as it is in the picture too, before and after a team is picked
+    nobody = look('jersey', 'open', None)
+    assert D.changes(st, looks=[nobody])['clothes'] and not D.changes(pull, looks=[nobody])['clothes'] and not D.changes(pull, looks=[look('jersey', 'open')])['clothes']
     opened = [{p['name']: p['id'] for p in w.dress(dict(st, Undershirt=v), who['colours'], who['slot'], D.changes(st, looks=[look('jersey', 'open')]))}['JerseyMesh'] for v in (0, 4)]
     assert opened[0] != opened[1]                    # skin or the undershirt shows in the opening
     got = wear(patches=[patch('nape', (255, 0, 0, 255)), patch('cap_front', (255, 0, 0, 255)), patch('thigh_left', (255, 0, 0, 255))])

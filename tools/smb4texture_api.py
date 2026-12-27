@@ -32,7 +32,7 @@ from smb4 import teams  # noqa: E402
 from smb4.modmgr import ModError  # noqa: E402
 from smb4.uiapi import Bridge  # noqa: E402
 
-VERSION = "2.15.0"
+VERSION = "2.15.1"
 TITLE = f"SMB4 Texture Tool {VERSION}"
 THUMB = 48
 GEAR_TILE = 92
@@ -1845,7 +1845,7 @@ class TextureApi(Bridge):
             out.append({"n": r["n"], "piece": r["piece"], "label": p["label"], "note": p["note"], "style": r["style"],
                         "styles": [{"id": s, "label": x} for s, x in p["styles"]], "colours": r["colours"],
                         "parts": [{"id": k, "label": x, "usual": usual.get(k), "unset": "Sock colour" if k == "under" else None} for k, x, only in p["parts"] if only in (None, r["style"])],
-                        "clothes": r["piece"] in CL.PIECES, "team_only": bool(p.get("team_only")), "target": self._who_view(r)})
+                        "clothes": r["piece"] in CL.PIECES, "team_only": bool(p.get("team_only")), "closed": self._pullover(r), "target": self._who_view(r)})
         return out
 
     def _who_view(self, r, sleeves=False):
@@ -1867,11 +1867,17 @@ class TextureApi(Bridge):
                                     [{"name": u["name"], "values": u["values"]} for u in mine["uniforms"]])
         return last
 
+    @staticmethod
+    def _pullover(r):
+        """Open buttons for uniforms that all have none?"""
+        worn = (r["target"] or {}).get("uniforms")
+        return bool(r.get("piece") == "jersey" and r["style"] != "game" and worn and not any(CL.buttons(u["values"]) for u in worn))
+
     def _look_problem(self, r):
         """Why a look can't be saved yet, or None."""
         if LOOKS[r["piece"]].get("team_only") and (r["target"] or {}).get("player"):
             return WHOLE_TEAM % LOOKS[r["piece"]]["label"].lower()
-        if r["piece"] == "jersey" and r["style"] != "game" and r["target"] and not any(CL.buttons(u["values"]) for u in r["target"]["uniforms"]):
+        if self._pullover(r):
             return NO_BUTTONS
         same = [x for x in self._looks if x is not r and x["piece"] == r["piece"]]
         return GL.problem(r, same)
@@ -1911,7 +1917,9 @@ class TextureApi(Bridge):
         who, out = r["target"].get("player"), []
         if r.get("piece") == "jersey" and r["style"] != "game":
             none = [u["name"] for u in r["target"]["uniforms"] if not CL.buttons(u["values"])]
-            if none and len(none) < len(r["target"]["uniforms"]):
+            if self._pullover(r):
+                out.append(NO_BUTTONS)
+            elif none:
                 out.append("No buttons on the " + " and ".join(none) + " jersey: it stays as it is.")
         if not who or not r["target"].get("team_id"):
             return out
@@ -2041,6 +2049,8 @@ class TextureApi(Bridge):
                 if rel not in self._look_pics:
                     self._look_pics[rel] = T.gear_image(rel, a)
                 return self._look_pics[rel]
+            if self._pullover(r):          # a pullover stays closed in the picture too
+                r = dict(r, style="game")
             lib = T.look_library(r["piece"])
             out = {"image": png_url(lib.picture(r, read))}
             if shapes:

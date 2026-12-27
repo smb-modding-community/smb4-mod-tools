@@ -1313,7 +1313,7 @@
     if (!mounted3d) { View3D.mount($("stage3d")); View3D.onPlace(placeText); mounted3d = true; }
     View3D.resize();
     View3D.closeUp(true);
-    const id = ["look", x.piece, x.style, x.target && x.target.player ? x.target.player.name : ""].join("|"), my = ++token3d, fresh = shown3d !== id;
+    const id = ["look", x.piece, x.style, x.target && x.target.player ? x.target.player.name : "", x.closed].join("|"), my = ++token3d, fresh = shown3d !== id;
     if (fresh) { placeText(-1, 0); msg3d("Reading the gear in 3D..."); }
     const r = await quiet(pywebview.api.look3d(x.n, fresh, lookDraft && { colours: lookDraft }));
     if (my !== token3d) return;
@@ -1333,7 +1333,7 @@
     } else {
       View3D.setImage(r.ok.image);
     }
-    msg3d(fresh && !r.ok.places.length ? "The game has none of its own: pick another shape to see one." : "");
+    msg3d(x.closed ? "This jersey has no buttons, so it stays closed." : fresh && !r.ok.places.length ? "The game has none of its own: pick another shape to see one." : "");
   }
 
   const lookCall = async (promise) => { afterSleeves((await call(promise)) || undefined); };
