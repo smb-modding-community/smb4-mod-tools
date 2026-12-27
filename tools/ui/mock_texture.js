@@ -208,8 +208,8 @@
 
   // Runtime state in mock
   let state = {
-    version: "2.14.0",
-    title: "SMB4 Texture Tool 2.14.0 (preview)",
+    version: "2.14.1",
+    title: "SMB4 Texture Tool 2.14.1 (preview)",
     game: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Super Mega Baseball 4",
     mode: "stadium",
     park: "Stadium05",
@@ -239,7 +239,7 @@
       parts: [["shell", "Shell"], ["cap", "Elbow cap"], ["edge", "Edge"], ["straps", "Straps"]] },
     { id: "pants", label: "Pants", note: "For everyone on the team, whatever pants length they picked.", clothes: true, parts: [],
       styles: [["short", "Short pants"], ["game", "The game's own"]] },
-    { id: "waistband", label: "Waistband", note: "", clothes: true, styles: [["elastic", "Elastic band"], ["game", "The game's own"]],
+    { id: "waistband", label: "Waistband", note: "", clothes: true, team_only: true, styles: [["elastic", "Elastic band"], ["game", "The game's own"]],
       parts: [["band", "Band", "#F2F2F2"], ["stripe1", "Stripe 1", "#1F2D5A"], ["stripe2", "Stripe 2"]] },
     { id: "necklace", label: "Necklace", note: "", clothes: true, styles: [["chain", "Chain"], ["rope", "Rope"], ["game", "The game's own"]], parts: [["main", "Colour", "#D9B24A"]] }];
   let patches = [], patHist = [], tags = [], tagPlan = null;
@@ -253,6 +253,12 @@
     .map(([id, name, number, position]) => ({ id, name, number, position }));
   function lookChange(list) { lookHist.push(looks); looks = list; return ok(publicState()); }
   const lookEdit = (n, f) => lookChange(looks.map((x) => (x.n === n ? Object.assign({}, x, f(x)) : x)));
+  // a waistband goes uniform by uniform: the team's first one without a band
+  const nextUniform = (piece, n, t) => {
+    if (!t || !LOOK_PIECES.find((p) => p.id === piece).team_only) return t;
+    const has = looks.filter((x) => x.piece === piece && x.n !== n && x.target && x.target.team_id === t.team_id).flatMap((x) => x.target.uniforms);
+    return target(t.league, t.team_id, TEAMS.find((g) => g.id === t.league).teams.find((x) => x.id === t.team_id).uniforms.filter((u) => !has.includes(u)).slice(0, 1));
+  };
   const lookColours = (x, c) => { const all = Object.assign({}, x.colours, c); for (const k of Object.keys(all)) if (!all[k]) delete all[k]; else all[k] = all[k].toUpperCase(); return all; };
 
   // ---- one team's gear and sleeve logos (mock) ----
@@ -260,7 +266,8 @@
   function target(league, team, uniforms) {
     const t = TEAMS.find((g) => g.id === league).teams.find((x) => x.id === team);
     const twins = t.id === "t1" && !tags.length && uniforms.length && uniforms.length < 3 ? t.uniforms.filter((u) => !uniforms.includes(u)) : [];
-    return { league, team_id: team, team: t.name, uniforms, twins, warn: twins.length ?
+    const colours = [["#1F2D5A", "Team colour 1"], ["#E6AA1E", "Team colour 2"], ["#8A1C1C", "Team colour 3"], ["#FFFFFF", "Home cloth"], ["#7E7E7E", "Away cloth"]].map(([hex, name]) => ({ hex, name }));
+    return { league, team_id: team, team: t.name, uniforms, colours, twins, warn: twins.length ?
       ["Also shows on this team's " + twins.join(" and ") + " uniform: the game can't see colours, and the rest is the same."] : t.id === "t2" && uniforms.includes("Away") ?
       ["Also shows on: River Kings (Away). To the game that is the same team: same uniform, name font, number side, home park and sounds."] : [] };
   }
@@ -920,14 +927,14 @@
       const p = LOOK_PIECES.find((x) => x.id === piece), last = looks.map((x) => x.target).filter(Boolean).pop();
       const pairs = (list) => list.map(([id, label, usual]) => ({ id, label, usual }));
       return lookChange(looks.concat([{ n: Math.max(0, ...looks.map((x) => x.n)) + 1, piece, label: p.label, note: p.note, colours: {},
-        clothes: !!p.clothes, style: p.styles[p.clothes ? 0 : p.styles.length - 1][0], styles: pairs(p.styles), parts: pairs(p.parts),
-        target: last ? Object.assign({}, last, { player: null }) : null }]));
+        clothes: !!p.clothes, team_only: !!p.team_only, style: p.styles[p.clothes ? 0 : p.styles.length - 1][0], styles: pairs(p.styles), parts: pairs(p.parts),
+        target: last ? nextUniform(piece, 0, Object.assign({}, last, { player: null })) : null }]));
     },
     update_look: (n, picks) => {
       if (Object.values(picks.colours || {}).some((c) => c && !/^#[0-9a-f]{6}$/i.test(c))) return err("A colour looks like #FF6A00.");
       return lookEdit(n, (x) => ({ style: picks.style || x.style, colours: lookColours(x, picks.colours) }));
     },
-    set_look_team: (n, league, team, uniforms) => lookEdit(n, (x) => ({ target: Object.assign(target(league, team, uniforms),
+    set_look_team: (n, league, team, uniforms) => lookEdit(n, (x) => ({ target: Object.assign(x.target && x.target.team_id === team ? target(league, team, uniforms) : nextUniform(x.piece, n, target(league, team, uniforms)),
       { player: x.target && x.target.team_id === team ? x.target.player : null }) })),
     list_players: () => ok(PLAYERS),
     set_look_player: (n, id) => lookEdit(n, (x) => ({ target: Object.assign({}, x.target, { player: PLAYERS.find((p) => p.id === id) || null }) })),

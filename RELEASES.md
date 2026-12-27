@@ -3,6 +3,15 @@
 From 2.2.0 on, each release is one program: `SMB4ModManager.exe` (Mod Manager, Texture Tool and Logo Tool in one)
 plus `SHA256SUMS.txt`. (2.1.0 was `SMB4ModTools-<version>.zip` with three programs.)
 
+## 2.14.1 (2026-12-27): team colours to pick from, a waistband per uniform
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **Team colours (Texture Tool):** under every colour box for gear and clothes you can now click one of your team's own colours: the three team
+  colours, the home cloth and the away cloth. Picking your own colour or typing a hex code works as before.
+- **Waistband per uniform:** the elastic waistband belongs to the uniform now, for the whole team and not for one player. Each uniform can have its
+  own band and colours: add another waistband and it takes the team's next uniform.
+- **Made a waistband for one player with 2.14.0?** It keeps working. To save that pack again, set it to the whole team or remove it.
+
 ## 2.14.0 (2026-12-27): new look, much faster Apply, clothes, patches, whole-park and on-a-player 3D
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 

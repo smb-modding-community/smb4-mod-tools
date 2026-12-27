@@ -10,6 +10,7 @@ mod step), `tools/smb4/partmesh.py` (edit a player part), `charrules.add_rules` 
 `{"op": "clothes", "piece": ..., "style": ..., "colours": {...}, "uniform": {...}}`: per team uniform or per player, like
 `gear_style` (a player's own look replaces the team's; style `game` = he keeps the game's own). Pants and waistband live in
 the same shape file: a player with only one of them of his own keeps the team's other one.
+The tool makes waistbands per uniform for the whole team only (`team_only`, user 2026-12-27); a player's band in an older pack still installs.
 
 | piece | styles | colours | carried by |
 |---|---|---|---|

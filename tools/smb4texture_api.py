@@ -32,7 +32,7 @@ from smb4 import teams  # noqa: E402
 from smb4.modmgr import ModError  # noqa: E402
 from smb4.uiapi import Bridge  # noqa: E402
 
-VERSION = "2.14.0"
+VERSION = "2.14.1"
 TITLE = f"SMB4 Texture Tool {VERSION}"
 THUMB = 48
 GEAR_TILE = 92
@@ -41,6 +41,7 @@ MAX_SLEEVES = 60
 FIELD = {"Grass": "The grass", "Dirt": "The dirt"}      # the whole park's names for what isn't a piece of the list
 MAX_LOOKS = MAX_PATCHES = 40
 LOOKS = {**GL.PIECES, **CL.PIECES}               # everything a gear look can be made for
+WHOLE_TEAM = "A %s is part of the uniform: pick the whole team, not one player."
 # where the camera of the patch view stands: seen from -> (round the player, down from above)
 PATCH_VIEW = {P.FRONT: (0.15, 1.45), P.BACK: (3.3, 1.45), P.LEFT: (1.45, 1.35), P.RIGHT: (-1.45, 1.35), P.TOP: (0.2, 0.7)}
 CLOTH = (176, 186, 204, 255)                     # the plain jersey of the sleeve logo preview
@@ -1375,7 +1376,7 @@ class TextureApi(Bridge):
         if twins:                                    # how to do it by hand: the page has a button for that
             warn = [w.split(" To keep them apart, ")[0] for w in warn]
         return {"league": t["league"], "team_id": t["team_id"], "team": t["team"], "uniforms": [u["name"] for u in t["uniforms"]],
-                "warn": warn, "twins": twins}
+                "colours": mine["colours"] if mine else [], "warn": warn, "twins": twins}
 
     # ---------- uniforms the game can't tell apart (smb4/uniformtag.py): the only calls that write a save ----------
     def _manager(self):
@@ -1843,7 +1844,7 @@ class TextureApi(Bridge):
             out.append({"n": r["n"], "piece": r["piece"], "label": p["label"], "note": p["note"], "style": r["style"],
                         "styles": [{"id": s, "label": x} for s, x in p["styles"]], "colours": r["colours"],
                         "parts": [{"id": k, "label": x, "usual": usual.get(k), "unset": "Sock colour" if k == "under" else None} for k, x, only in p["parts"] if only in (None, r["style"])],
-                        "clothes": r["piece"] in CL.PIECES, "target": self._who_view(r)})
+                        "clothes": r["piece"] in CL.PIECES, "team_only": bool(p.get("team_only")), "target": self._who_view(r)})
         return out
 
     def _who_view(self, r, sleeves=False):
@@ -1855,11 +1856,20 @@ class TextureApi(Bridge):
 
     def _last_team(self):
         """Who the newest look, patch or logo with a team is for: most packs are for one team."""
-        last = next((r["target"] for rows in (self._looks, self._pat, self._slv) for r in reversed(rows) if r["target"]), None)
-        return last and dict(last, player=None)
+        rows = [r for rows in (self._looks, self._pat, self._slv) for r in reversed(rows) if r["target"]]
+        if not rows:
+            return None
+        last, one = dict(rows[0]["target"], player=None), lambda r: LOOKS.get(r.get("piece"), {}).get("team_only")
+        mine = self._team(last["league"], last["team_id"])
+        if mine and one(rows[0]):                    # a waistband has a uniform of its own: go by the team's other things, else all uniforms
+            last["uniforms"] = next((r["target"]["uniforms"] for r in rows if not one(r) and r["target"].get("team_id") == last["team_id"]),
+                                    [{"name": u["name"], "values": u["values"]} for u in mine["uniforms"]])
+        return last
 
     def _look_problem(self, r):
         """Why a look can't be saved yet, or None."""
+        if LOOKS[r["piece"]].get("team_only") and (r["target"] or {}).get("player"):
+            return WHOLE_TEAM % LOOKS[r["piece"]]["label"].lower()
         same = [x for x in self._looks if x is not r and x["piece"] == r["piece"]]
         if r["piece"] in CL.PIECES:                  # the same rules as for any gear without special cases; colours alone change nothing
             r, *same = [dict(x, piece="chest_protector", colours={}) for x in (r, *same)]
@@ -1872,7 +1882,18 @@ class TextureApi(Bridge):
         t["player"] = old.get("player") if old.get("team_id") == t["team_id"] else None
         return dict(r, target=t)
 
+    def _next_uniform(self, r, t):
+        """Target t for a piece that goes uniform by uniform: the team's first uniform without one in this pack."""
+        mine = t and self._team(t["league"], t["team_id"])
+        if not mine or not LOOKS[r["piece"]].get("team_only"):
+            return t
+        has = {u["name"] for x in self._looks if x is not r and x["piece"] == r["piece"] and x["target"] and x["target"].get("team_id") == t["team_id"]
+               for u in x["target"]["uniforms"]}
+        return dict(t, uniforms=[{"name": u["name"], "values": u["values"]} for u in mine["uniforms"] if u["name"] not in has][:1])
+
     def _for_player(self, r, player):
+        if player and LOOKS.get(r.get("piece"), {}).get("team_only"):
+            raise ModError(WHOLE_TEAM % LOOKS[r["piece"]]["label"].lower())
         if not r["target"]:
             raise ModError("Pick the team first.")
         p = next((p for p in self._players(r["target"]) if p["id"] == player), None)
@@ -1934,8 +1955,8 @@ class TextureApi(Bridge):
             if len(self._looks) >= MAX_LOOKS:
                 raise ModError(f"At most {MAX_LOOKS} pieces of gear and clothes in one pack.")
             n = next(i for i in range(1, MAX_LOOKS + 2) if all(r["n"] != i for r in self._looks))
-            return self._look_change(None, {"n": n, "piece": piece, "style": LOOKS[piece]["styles"][1 if piece in CL.PIECES else -1][0], "colours": {},
-                                            "target": self._last_team()})
+            r = {"n": n, "piece": piece, "style": LOOKS[piece]["styles"][1 if piece in CL.PIECES else -1][0], "colours": {}}
+            return self._look_change(None, dict(r, target=self._next_uniform(r, self._last_team())))
         return self._call(go)
 
     @staticmethod
@@ -1968,7 +1989,10 @@ class TextureApi(Bridge):
         """The team and uniforms; the picked player stays while the team does."""
         def go():
             r = self._look_ready(n)
-            return self._look_change(r, self._for_team(r, league, team, uniforms))
+            new = self._for_team(r, league, team, uniforms)
+            if (r["target"] or {}).get("team_id") != team and len(uniforms or []) == len(self._team(league, team)["uniforms"]):   # a team picked: the page sends all its uniforms
+                new["target"] = self._next_uniform(r, new["target"])
+            return self._look_change(r, new)
         return self._call(go)
 
     def list_players(self, league, team):

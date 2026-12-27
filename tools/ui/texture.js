@@ -1283,7 +1283,7 @@
       el("div", { cls: "piece-thumb look-dots" }, x.parts.map((p) => x.colours[p.id] || p.usual).filter(Boolean).slice(0, 4).map((c) => el("span", { style: { background: c } }))),
       el("div", { cls: "piece-meta" },
         el("div", { cls: "piece-title", text: lookWho(x) }),
-        el("div", { cls: "piece-sub", text: x.label + (x.style === "game" ? "" : " · " + shape.label) + (t && t.player ? " · " + t.team : "") }))));
+        el("div", { cls: "piece-sub", text: x.label + (x.style === "game" || x.team_only ? "" : " · " + shape.label) + (t && t.player ? " · " + t.team : t && x.team_only ? " · " + t.uniforms.join(", ") : "") }))));
     }
   }
 
@@ -1367,6 +1367,7 @@
     $("lookName").textContent = x.label;
     $("lookNote").textContent = x.note;
     teamPicker($("lookTeam"), x.target, (league, team, uniforms) => lookCall(pywebview.api.set_look_team(x.n, league, team, uniforms)));
+    $("lookPlayer").classList.toggle("hidden", x.team_only && !(x.target && x.target.player));
     playerPicker($("lookPlayer"), x, (id) => lookCall(pywebview.api.set_look_player(x.n, id)));
     const st = clear($("lookStyles"));
     $("lookStyleBlock").classList.toggle("hidden", x.styles.length < 2);
@@ -1376,7 +1377,8 @@
     }
     const box = clear($("lookColours"));
     $("lookColourBlock").classList.toggle("hidden", !x.parts.length || (x.clothes && x.style === "game"));
-    $("lookColourNote").textContent = "Pick a colour or type its hex code. Empty the box to get the " + (x.clothes ? "usual colour back." : "game's own colour back.");
+    const team = (x.target && x.target.colours) || [];
+    $("lookColourNote").textContent = (team.length ? "Click one of the team's colours, pick your own" : "Pick a colour") + " or type its hex code. Empty the box to get the " + (x.clothes ? "usual colour back." : "game's own colour back.");
     for (const p of x.parts) {
       const c = x.colours[p.id];
       const pick = el("input", { type: "color", value: (c || p.usual || "#808080").toLowerCase(), cls: c || p.usual ? "" : "unset", disabled: saving, "aria-label": p.label + " colour" });
@@ -1388,7 +1390,10 @@
         const v = hex.value.trim();
         lookColours({ [p.id]: v ? (v.startsWith("#") ? v : "#" + v) : null });
       });
-      box.appendChild(el("div", { cls: "look-row" }, el("span", { text: p.label }), pick, hex));
+      box.appendChild(el("div", { cls: "look-row" }, el("span", { text: p.label }), pick, hex,
+        team.length ? el("div", { cls: "team-dots", role: "group", "aria-label": p.label + ": team colours" }, team.map((o) =>
+          el("button", { type: "button", cls: c === o.hex ? "active" : "", disabled: saving, title: o.name + " (" + o.hex + ")", "aria-label": o.name,
+            "aria-pressed": String(c === o.hex), style: { background: o.hex }, onclick: () => lookColours({ [p.id]: o.hex }) }))) : null));
     }
     $("lookLogoBtn").classList.toggle("hidden", x.piece !== "neck" || x.style === "game");
     for (const id of ["lookUndoBtn", "lookRemoveBtn", "lookLogoBtn"]) $(id).disabled = saving;

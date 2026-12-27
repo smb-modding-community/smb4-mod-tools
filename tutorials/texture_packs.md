@@ -136,13 +136,17 @@ hands: if you change those in the player editor, open the pack, pick the player 
 *New in 2.14.0.* **Add gear or clothes...** also offers, under **Clothes**:
 - **Pants**: short pants, for men and women, with bare knees, compression underneath, or the socks pulled up to them. The compression has the team's sock colour unless you pick one. Everyone on the team then wears long socks, whatever pants
   length they picked.
-- **Waistband**: an elastic band in place of the belt, with a colour for the band and up to two stripes.
+- **Waistband**: an elastic band in place of the belt, with a colour for the band and up to two stripes. It is part of the uniform, so it is for the
+  whole team, never for one player. It starts with one uniform; add another waistband and it takes the team's next uniform, with its own colours.
 - **Undershirt collar**: a mock neck or a 1990s-style turtleneck, with a colour for the cloth and the edge. **Put a logo on it...**
   adds your own **.png** on the left, right, front or back of the neck.
 - **Necklace**: a thin chain, a thick rope chain, a braided cord or pearls.
 
-Pick the team, its uniforms and, if you like, one player, then a shape and colours, as for a gear look. An empty colour box shows the
-usual colour that is used. To take a team's necklace off one player, add a second one for him with the game's own shape.
+Pick the team, its uniforms and, if you like, one player (not for a waistband), then a shape and colours, as for a gear look. An empty colour box
+shows the usual colour that is used.
+
+*New in 2.14.1.* **Team colours:** under every colour box, for clothes and for gear, are the picked team's own colours from the team editor: its
+three team colours, the home cloth and the away cloth. Click one, or pick any other colour as before. To take a team's necklace off one player, add a second one for him with the game's own shape.
 
 ### Patches
 *New in 2.14.0.* A patch is your own **.png** on a jersey, cap, batting helmet, pants, or a turtleneck or mock neck:

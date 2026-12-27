@@ -1,7 +1,7 @@
 """Teams and their uniforms, read from the league saves. READ ONLY: the saves are opened for reading and unpacked in
 memory; nothing is ever written.
 
-    lg = read()                 # [{"id", "name", "teams": [{"id", "name", "uniforms": [{"name", "values", "sleeveless"}]}]}]
+    lg = read()                 # [{"id", "name", "teams": [{"id", "name", "colours", "uniforms": [{"name", "values", "sleeveless"}]}]}]
     wearers(lg, values)         # [(league, team, uniform)] that look the same to the game's picture rules
 
 "values" = the options the rules can see: the uniform's (smb4/charrules.py UNIFORM) and the team's (TEAM). Only a copy of
@@ -28,6 +28,7 @@ COLOURS = {"Home": dict(zip(_PARTS, (34, 92, 93, 42, 43, 44, 50, 51, 52, 53))),
            "Away": dict(zip(_PARTS, (38, 96, 97, 46, 47, 48, 54, 55, 56, 57)))}
 COLOURS.update({f"Alternate {k + 1}": dict(zip(_PARTS, (n + 21 * k for n in (112, 125, 126, 116, 117, 118, 120, 121, 122, 123))))
                 for k in range(6)})
+PALETTE = ("Team colour 1", "Team colour 2", "Team colour 3", "Home cloth", "Away cloth")     # colorKey 0 to 4, always exact colours
 SLEEVELESS = (1, 3, 5, 7, 15, 17, 21)     # JerseyStyle values the game names Sleeveless...; most saves have no jersey cut
 
 
@@ -35,6 +36,15 @@ def _values(o, keys):
     v = {c: int(o.get(k) or 0) for c, k in zip(UNIFORM, keys)}
     v.update({c: int(o[k]) for c, k in zip(TEAM, keys[4:7] + TEAM_KEYS) if o.get(k) is not None})
     return v
+
+
+def _palette(rows):
+    """[{"hex", "name"}] of a team's own colours, equal ones once. rows: (colorKey, ARGB in linear light)."""
+    light = lambda c: round(255 * (c * 12.92 if c <= .0031308 else 1.055 * c ** (1 / 2.4) - .055))
+    names = {}
+    for k, v in sorted(rows):
+        names.setdefault("#%02X%02X%02X" % tuple(light((v >> s & 255) / 255) for s in (16, 8, 0)), []).append(PALETTE[k])
+    return [{"hex": h, "name": ", ".join([n[0], *(x[0].lower() + x[1:] for x in n[1:])])} for h, n in names.items()]
 
 
 def _league(path):
@@ -48,11 +58,15 @@ def _league(path):
         for team, key, v in c.execute("select teamLocalID, optionKey, optionValueInt from t_team_attributes "
                                       "where optionKey is not null"):
             opts.setdefault(team, {})[key] = v
+        own = {}
+        for team, key, v in c.execute("select teamLocalID, colorKey, optionValueInt from t_team_attributes "
+                                      "where colorKey between 0 and 4 and optionType = 3"):
+            own.setdefault(team, []).append((key, v))
         teams = []
         for local, guid, team in c.execute("select l.localID, l.GUID, t.teamName from t_team_local_ids l "
                                            "join t_teams t on t.GUID = l.GUID order by t.teamName"):
             o = opts.get(local, {})
-            teams.append({"id": guid.hex(), "name": team, "uniforms": [
+            teams.append({"id": guid.hex(), "name": team, "colours": _palette(own.get(local, [])), "uniforms": [
                 {"name": n, "values": _values(o, keys), "sleeveless": o.get(keys[7]) == 1 or o.get(keys[0]) in SLEEVELESS}
                 for n, keys in SLOTS.items() if o.get(keys[0]) is not None]})
     finally:

@@ -5466,7 +5466,7 @@ def _fake_league(folder, name='Test League', extra=(), players=None):
     c = sqlite3.connect(':memory:')
     c.executescript('create table t_leagues(name text); create table t_teams(GUID blob, teamName text);'
                     'create table t_team_local_ids(localID integer, GUID blob);'
-                    'create table t_team_attributes(teamLocalID, optionKey, optionValueInt);'
+                    'create table t_team_attributes(teamLocalID, optionKey, optionValueInt, colorKey, optionType);'
                     'create table t_baseball_players(GUID blob, teamGUID blob);'
                     'create table t_baseball_player_local_ids(localID integer, GUID blob);'
                     'create table t_baseball_player_options(baseballPlayerLocalID, optionKey, optionValue);')
@@ -5479,7 +5479,9 @@ def _fake_league(folder, name='Test League', extra=(), players=None):
     for i, (team, opts) in enumerate(rows, 1):
         c.execute('insert into t_teams values(?, ?)', (bytes([i] * 16), team))
         c.execute('insert into t_team_local_ids values(?, ?)', (i, bytes([i] * 16)))
-        c.executemany('insert into t_team_attributes values(?, ?, ?)', [(i, k, v) for k, v in opts.items()])
+        c.executemany('insert into t_team_attributes values(?, ?, ?, null, 0)', [(i, k, v) for k, v in opts.items()])
+        c.executemany('insert into t_team_attributes values(?, null, ?, ?, 3)',       # colours as the game stores them: ARGB, linear, signed
+                      [(i, v - (1 << 32), k) for k, v in enumerate((0xFFFFFFFF, 0xFF001938, 0xFFFF7D00, 0xFFFFFFFF, 0xFF363636))])
     c.commit()
     p = os.path.join(folder, f'league-{name}.sav')
     with open(p, 'wb') as f:

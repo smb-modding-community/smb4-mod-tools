@@ -104,5 +104,6 @@ need listing (histogram of `code`), for example NOT / OR / TRUE.
   1 picture, 128 normal map, 256 the picture's own see-through, 512 mask, 2048 drawn by the game at run time (logo, name, number); 16 metalness
   value and 32 skinness map are guesses ❓. Mix: 0 on top, 1 overlay, 2 multiply. UV sets count from 1.
 - **Colours in the saves** (🔬 2026-12-27): a colour option has the same id as `colorKey`; type 1 = another colour id, 2 = one of the preset choices,
-  3 = an exact colour. Values are linear light.
+  3 = an exact colour. Values are linear light. `colorKey` 0 to 4 = the team's palette (team colours 1 to 3, home cloth, away cloth), exact in all
+  130 teams looked at (`teams._palette`).
 - smb4mm ops: `team_picture`, `sleeve_logo` (new loose files + FrontEndShared; restored like any other op).

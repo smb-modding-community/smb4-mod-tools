@@ -174,6 +174,37 @@ def _value_error(fn):
 
 
 @test
+def texapi_team_colours_and_waistband():
+    # the team's own five colours to pick from, for every look; a waistband goes uniform by uniform, never to one player
+    from smb4 import clothes as CL
+    need_game()
+    who = [{66: 'Bo', 67: 'Test', 54: 3, 20: 1, 0: 0, 12: 4, 15: 2, 16: 0, 14: 0, 22: 4, 4: 1, 5: 1}]
+    with _looks_api(lambda d: os.path.basename(_fake_league(d, players={1: who}))) as (make, tmp, lid):
+        reds, blues = (bytes([1]) * 16).hex(), (bytes([2]) * 16).hex()
+        api, ev = make()
+        api.set_mode('equipment')
+        new = lambda r: r['ok']['looks'][-1]
+        assert new(api.add_look('waistband'))['target'] is None
+        r = new(api.set_look_team(1, lid, reds, ['Home', 'Away']))           # a team picked: one uniform to begin with
+        assert r['target']['uniforms'] == ['Home'] and r['team_only'], r
+        assert r['target']['colours'] == [{'hex': '#FFFFFF', 'name': 'Team colour 1, home cloth'}, {'hex': '#005881', 'name': 'Team colour 2'},
+                                          {'hex': '#FFBA00', 'name': 'Team colour 3'}, {'hex': '#7F7F7F', 'name': 'Away cloth'}], r['target']['colours']
+        assert new(api.update_look(1, {'colours': {'band': r['target']['colours'][2]['hex']}}))['colours'] == {'band': '#FFBA00'}
+        assert new(api.add_look('waistband'))['target']['uniforms'] == ['Away']        # the next one: the next uniform
+        assert new(api.set_look_team(2, lid, reds, ['Home', 'Away']))['target']['uniforms'] == ['Home', 'Away']      # ticked by hand
+        api.remove_look(2)
+        bo = api.list_players(lid, reds)['ok'][0]['id']
+        assert 'whole team' in api.set_look_player(1, bo)['error'] and new(api.state())['target']['player'] is None
+        r = new(api.add_look('pants'))
+        assert not r['team_only'] and r['target']['uniforms'] == ['Home', 'Away'] and new(api.set_look_player(2, bo))['target']['player']['name'] == 'Bo Test'
+        # a pack from 2.14.0 with one player's band: shown as it is, not saved again until it is the team's
+        api._looks[0]['target']['player'] = api._looks[1]['target']['player']
+        assert 'whole team' in api.save_pack('x')['error']
+        assert api.set_look_player(1, None)['ok']['looks'][0]['target']['player'] is None
+        assert 'whole team' not in str(api.save_pack('x')); _texapi_wait(api, ev)
+
+
+@test
 def texapi_uniform_tag():
     # "Make them different for me": the question, the change to a made-up league, the pack and its undo steps follow, another pack is
     # updated, undo; franchises are refused in plain words
