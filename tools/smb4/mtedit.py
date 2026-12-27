@@ -10,13 +10,15 @@ inflated stream changes length (knowledge-base/formats/archives.md):
 
     r = rebuild(archive, names, raws, edits={offset: (old_len, new_bytes)}, append=[cluster bytes, ...])
     r.index (bytes of the new .mt.index), r.added {chunk name: deflated bytes}, r.blob (new inflated archive)
-Verified on every call: the new chunk list inflates to exactly the edited archive, and each new chunk's name
-matches its data.
+Verified on every call: every original chunk inflates on its own to the data it is named after (read_chunks), and so
+does every new one, so the new chunk list inflates to exactly the edited archive.
 """
 import base64
 import hashlib
 import zlib
 from dataclasses import dataclass
+
+from phyretex import POOL     # numpy and zlib work side by side in threads
 
 
 def chunk_name(archive, data):
@@ -42,6 +44,34 @@ def inflate_chunks(raws):
     return b''.join(parts) + tail, spans
 
 
+def _inflate_one(raw, last):
+    d = zlib.decompressobj(-15)
+    try:
+        x = d.decompress(raw)
+    except zlib.error as e:
+        raise ValueError(f'damaged data ({e})') from None
+    if d.eof != last or d.unused_data:
+        raise ValueError('deflate stream incomplete')
+    return x
+
+
+def read_chunks(archive, names, raws):
+    """-> (inflated archive, [(position, length)]). Each chunk is inflated by itself and checked against its name."""
+    def one(i):
+        try:
+            x = _inflate_one(raws[i], i == len(raws) - 1)
+        except ValueError as e:
+            raise ValueError(f'{archive}: chunk {names[i]}: {e}') from None
+        if names[i] != chunk_name(archive, x):
+            raise ValueError(f'{archive}: chunk {names[i]} does not match its name')
+        return x
+    parts, spans, pos = list(POOL.map(one, range(len(raws)))), [], 0
+    for x in parts:
+        spans.append((pos, len(x)))
+        pos += len(x)
+    return b''.join(parts), spans
+
+
 @dataclass
 class Rebuilt:
     names: list          # new chunk file names, in order
@@ -50,13 +80,10 @@ class Rebuilt:
     blob: bytes          # the new inflated archive
 
 
-def rebuild(archive, names, raws, edits=None, append=()):
+def rebuild(archive, names, raws, edits=None, append=(), read=None):
     """names/raws: the ORIGINAL chunk names and file bytes (index order). edits: {offset: (old_len, new_bytes)} of
-    non-overlapping ranges of the inflated archive; append: cluster bytes added at the end."""
-    blob, spans = inflate_chunks(raws)
-    for n, (p, ln) in zip(names, spans):
-        if n != chunk_name(archive, blob[p:p + ln]):
-            raise ValueError(f'{archive}: chunk {n} does not match its name')
+    non-overlapping ranges of the inflated archive; append: cluster bytes added at the end; read: read_chunks' answer if you have it."""
+    blob, spans = read or read_chunks(archive, names, raws)
     edits = dict(sorted((edits or {}).items()))
     prev = 0
     for o, (ln, _) in edits.items():
@@ -74,13 +101,11 @@ def rebuild(archive, names, raws, edits=None, append=()):
                 sh += len(new) - ln
         return q + sh
 
-    out = bytearray()
-    pos = 0
+    parts, pos, old = [], 0, memoryview(blob)
     for o, (ln, new) in edits.items():
-        out += blob[pos:o] + new
+        parts += [old[pos:o], new]
         pos = o + ln
-    out += blob[pos:] + tail
-    out = bytes(out)
+    out = b''.join(parts + [old[pos:], tail])
 
     bounds = [0]
     keep = []                           # (original chunk index range start..end) per new chunk
@@ -94,22 +119,20 @@ def rebuild(archive, names, raws, edits=None, append=()):
             continue                    # merge with the next chunk
         bounds.append(m); keep.append((start, i)); start = i + 1
 
-    new_names, added = [], {}
-    for k, (a, b) in enumerate(keep):
+    def chunk(k):                       # -> (name, deflated bytes or None: an original chunk)
+        a, b = keep[k]
         data = out[bounds[k]:bounds[k + 1]]
         last = k == len(keep) - 1
-        if a == b and data == blob[spans[a][0]:spans[a][0] + spans[a][1]] and not (last and tail):
-            new_names.append(names[a])
-            continue
+        if a == b and not (last and tail) and data == blob[spans[a][0]:spans[a][0] + spans[a][1]]:
+            return names[a], None
         raw = deflate_chunk(data, last)
-        n = chunk_name(archive, data)
-        if n not in names:
-            added[n] = raw
+        if _inflate_one(raw, last) != data:
+            raise ValueError(f'{archive}: rebuilt archive failed verification')
+        return chunk_name(archive, data), raw
+    new_names, added = [], {}
+    for n, raw in POOL.map(chunk, range(len(keep))):
         new_names.append(n)
-    # verify the whole new chunk list
-    src = dict(zip(names, raws)); src.update(added)
-    full, _ = inflate_chunks([src[n] for n in new_names])
-    if full != out:
-        raise ValueError(f'{archive}: rebuilt archive failed verification')
+        if raw is not None and n not in names:
+            added[n] = raw
     index = b''.join(bytes([len(e)]) + e for e in (f'assets\\{n}'.encode() for n in new_names))
     return Rebuilt(new_names, index, added, out)

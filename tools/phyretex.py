@@ -12,17 +12,21 @@ Usage (run with `python -I`):
   phyretex.py import  <orig.stream> <in.png> <out.stream>      # RGBA8 and BC4 only, same size
   phyretex.py check   <file.stream> ...                        # inflate -> deflate round trip
 """
+import os
 import re
 import site
 import struct
 import sys
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 if not getattr(sys, "frozen", False) and site.ENABLE_USER_SITE is False:  # -I drops user site-packages
     sys.path.append(site.getusersitepackages())
 
 import numpy as np  # noqa: E402
+
+POOL = ThreadPoolExecutor(min(8, os.cpu_count() or 1), "phyretex")    # numpy and zlib let other threads run
 
 FORMATS = {b"RGBA8_SRGB": 4, b"RGBA8": 4, b"BC4": 0.5, b"BC5": 1, b"BC7_SRGB": 1, b"BC7": 1, b"BC1": 0.5, b"BC1_SRGB": 0.5, b"BC3": 1, b"BC3_SRGB": 1,
            b"DXT5": 1, b"DXT1": 0.5}   # DXT5 = BC3, DXT1 = BC1 (older naming; Detroit field masks)
@@ -227,10 +231,20 @@ _BC7_W4 = np.array([0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64]
 
 
 def bc7_encode(rgba):
-    """BC7 mode 6 (one subset, RGBA 7.7.7.7 + p-bit endpoints, 4-bit indices). Good for smooth maps."""
+    """BC7 mode 6 (one subset, RGBA 7.7.7.7 + p-bit endpoints, 4-bit indices). Good for smooth maps. Each different
+    block is encoded once: see-through and flat areas repeat a lot."""
     h, w, _ = rgba.shape
-    t = rgba.reshape(h // 4, 4, w // 4, 4, 4).transpose(0, 2, 1, 3, 4).reshape(-1, 16, 4).astype(np.int32)
-    n = t.shape[0]
+    t = np.ascontiguousarray(rgba.reshape(h // 4, 4, w // 4, 4, 4).transpose(0, 2, 1, 3, 4)).reshape(-1, 16, 4)
+    _, first, back = np.unique(t.reshape(len(t), 64).view("V64").ravel(), return_index=True, return_inverse=True)
+    t = t[first]
+    out = np.concatenate(list(POOL.map(_bc7_blocks, [t[i:i + 4096] for i in range(0, len(t), 4096)])))
+    return out[back].tobytes()
+
+
+def _bc7_blocks(t):
+    """(n, 16, 4) uint8 pixels -> (n, 2) uint64, the 128-bit blocks."""
+    n = len(t)
+    t = t.astype(np.int32)
     mean = t.mean(1, keepdims=True)
     cen = t - mean
     # principal axis via a few power iterations on the covariance
@@ -244,45 +258,29 @@ def bc7_encode(rgba):
     hi = np.clip(np.rint(mean[:, 0] + proj.max(1)[:, None] * v), 0, 255)
 
     def quant(e):  # best 7-bit + shared p-bit per endpoint
-        best = None
-        for p in (0, 1):
-            q = np.clip(np.rint((e - p) / 2.0), 0, 127).astype(np.int32)
-            val = (q << 1) | p
-            err = ((val - e) ** 2).sum(1)
-            best = (q, np.full(n, p), val, err) if best is None else tuple(
-                np.where((err < best[3])[:, None], a, b) if a.ndim == 2 else np.where(err < best[3], a, b)
-                for a, b in zip((q, np.full(n, p), val, err), best))
-        return best[:3]
+        q = [np.clip(np.rint((e - p) / 2.0), 0, 127).astype(np.int32) for p in (0, 1)]
+        val = [(a << 1) | p for p, a in enumerate(q)]
+        one = ((val[1] - e) ** 2).sum(1) < ((val[0] - e) ** 2).sum(1)
+        return np.where(one[:, None], q[1], q[0]), one.astype(np.uint64), np.where(one[:, None], val[1], val[0])
 
     q0, p0, e0 = quant(lo)
     q1, p1, e1 = quant(hi)
-    pal = ((64 - _BC7_W4)[None, :, None] * e0[:, None, :] + _BC7_W4[None, :, None] * e1[:, None, :] + 32) >> 6
-    idx = ((t[:, :, None, :] - pal[:, None, :, :]) ** 2).sum(-1).argmin(-1)  # (n,16)
+    pal = (((64 - _BC7_W4)[None, :, None] * e0[:, None, :] + _BC7_W4[None, :, None] * e1[:, None, :] + 32) >> 6
+           ).astype(np.float32)
+    # nearest palette entry: |p|^2 - 2 t.p (whole numbers under 2^24, so float32 is exact)
+    idx = ((pal * pal).sum(-1)[:, None, :] - 2 * np.matmul(t.astype(np.float32), pal.transpose(0, 2, 1))).argmin(-1)
     swap = idx[:, 0] >= 8  # anchor index MSB must be 0
-    q0, q1 = np.where(swap[:, None], q1, q0), np.where(swap[:, None], q0, q1)
+    q0, q1 = (np.where(swap[:, None], a, b).astype(np.uint64) for a, b in ((q1, q0), (q0, q1)))
     p0, p1 = np.where(swap, p1, p0), np.where(swap, p0, p1)
-    idx = np.where(swap[:, None], 15 - idx, idx)
-    out = np.zeros((n, 16), np.uint8)
-    bits = []  # (value, width) LSB-first
-    fields = [(np.full(n, 64), 7)]
+    idx = np.where(swap[:, None], 15 - idx, idx).astype(np.uint64)
+    u = np.uint64
+    a = np.full(n, 64, u) | p0 << u(63)                      # low word: mode, 7-bit endpoint pairs, p-bit
     for ch in range(4):
-        fields += [(q0[:, ch], 7), (q1[:, ch], 7)]
-    fields += [(p0, 1), (p1, 1), (idx[:, 0], 3)] + [(idx[:, k], 4) for k in range(1, 16)]
-    acc = np.zeros((n, 2), np.uint64)  # 128 bits as two u64
-    pos = 0
-    for val, width in fields:
-        val = val.astype(np.uint64)
-        for b in range(width):
-            bit = (val >> np.uint64(b)) & np.uint64(1)
-            word, off = divmod(pos, 64)
-            acc[:, word] |= bit << np.uint64(off)
-            pos += 1
-    assert pos == 128
-    for k in range(16):
-        word, off = divmod(k * 8, 64)
-        out[:, k] = ((acc[:, word] >> np.uint64(off)) & np.uint64(0xFF)).astype(np.uint8)
-    del bits
-    return out.tobytes()
+        a |= q0[:, ch] << u(7 + 14 * ch) | q1[:, ch] << u(14 + 14 * ch)
+    b = p1 | idx[:, 0] << u(1)                               # high word: p-bit, 3-bit anchor index, 4-bit indices
+    for k in range(1, 16):
+        b |= idx[:, k] << u(4 * k)
+    return np.stack([a, b], 1).astype("<u8")
 
 
 def to_image(t):

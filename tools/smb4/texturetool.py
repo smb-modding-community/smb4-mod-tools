@@ -722,19 +722,44 @@ def _open_rgba(path):
         return im.convert("RGBA")
 
 
+LOOK_OPS = ("sleeve_logo", "patch", "gear_style", "gear_colour", "clothes")      # what the equipment page's records become
+
+
+def look_library(piece):
+    """The module of a look's piece: gearlook (guards, masks, pads) or clothes (pants, waistband, collar, necklace)."""
+    from smb4 import clothes, gearlook
+    return clothes if piece in clothes.PIECES else gearlook
+
+
+def _look_picture(r, read):
+    """A look in the pack's preview picture. Clothes: their own cloth, nothing of the game's."""
+    from smb4 import clothes, gearlook
+    if r["piece"] in gearlook.PIECES:
+        return gearlook.picture(r, read, 512)
+    c = clothes.colours(r)
+    if r["piece"] == "waistband":
+        return clothes.band_picture(c, (256, 256))
+    if r["piece"] == "neck":
+        return clothes.collar_picture(c, (256, 256))
+    return clothes.necklace_picture(r["style"], c, (256, 256)) if r["piece"] == "necklace" else swatch(0xE8E8E4)
+
+
 def _one_each(ops):
-    """A uniform takes one picture per piece and one logo per sleeve: refuse a pack that gives it two."""
+    """A uniform takes one picture per piece, one logo per sleeve and one patch per spot: refuse a pack that gives it two."""
     from smb4 import gear
     from smb4.modmgr import ModError, op_key
     seen = set()
     for o in ops:
-        if o["op"] not in ("team_picture", "sleeve_logo", "gear_style", "gear_colour"):
+        if o["op"] != "team_picture" and o["op"] not in LOOK_OPS:
             continue
         k = op_key(o)
-        if k in seen and o["op"].startswith("gear_"):
-            from smb4.gearlook import PIECES
-            raise ModError("this pack has two gear looks for the %s of %s (%s, %s): keep one of them" % (
-                PIECES[o["piece"]]["label"].lower(), o.get("player") or "the whole team", o["team"], o["wears"]))
+        if k in seen and "piece" in o:
+            raise ModError("this pack has two looks for the %s of %s (%s, %s): keep one of them" % (
+                look_library(o["piece"]).PIECES[o["piece"]]["label"].lower(), o.get("player") or "the whole team", o["team"], o["wears"]))
+        if k in seen and o["op"] == "patch":
+            from smb4.patches import PLACES
+            raise ModError("this pack has two patches on the same spot (%s) of %s (%s, %s): move or remove one of them" % (
+                PLACES[o["place"]][1].lower(), o.get("player") or "the whole team", o["team"], o["wears"]))
         if k in seen:
             what = "two logos on the %s sleeve" % o["side"] if o["op"] == "sleeve_logo" else \
                 "two versions of the %s" % gear.ITEMS[_gear_paths()[o["path"]][0]]["label"].lower()
@@ -814,14 +839,23 @@ def _build_pack(pack, items, pid, out_dir, assets):
             ops += sleeves.ops(r, rel)
             shown.append(r["picture"])
         names.append("%d sleeve logo%s" % (len(pack["sleeves"]), "" if len(pack["sleeves"]) == 1 else "s"))
+    if pack.get("patches"):
+        from smb4 import patches
+        os.makedirs(os.path.join(out_dir, "pics"), exist_ok=True)
+        for r in pack["patches"]:
+            rel = "pics/patch_%d.png" % r["n"]
+            r["picture"].save(os.path.join(out_dir, rel))
+            ops += patches.ops(r, rel)
+            shown.append(r["picture"])
+        names.append("%d patch%s" % (len(pack["patches"]), "" if len(pack["patches"]) == 1 else "es"))
     if pack.get("looks"):
         from smb4 import gearlook
         read = lambda rel: gear_image(rel, assets)
-        for r in pack["looks"]:
-            ops += gearlook.ops(r)
-            shown.append(gearlook.picture(r, read, 512))
+        for r in sorted(pack["looks"], key=lambda r: r["piece"] not in gearlook.PIECES):     # as read_pack gives them back
+            ops += look_library(r["piece"]).ops(r)
+            shown.append(_look_picture(r, read))
             t = r["target"]
-            names.append("%s for %s" % (gearlook.PIECES[r["piece"]]["label"].lower(),
+            names.append("%s for %s" % (look_library(r["piece"]).PIECES[r["piece"]]["label"].lower(),
                                         t["player"]["name"] if t.get("player") else "the " + t["team"]))
     if not ops:
         raise ValueError("nothing changed yet")
@@ -986,7 +1020,7 @@ def _is_gear_op(op):
     from smb4 import gear
     if op.get("op") in ("loose", "team_picture"):
         return op.get("path") in _gear_paths()
-    if op.get("op") in ("sleeve_logo", "gear_style", "gear_colour"):
+    if op.get("op") in LOOK_OPS:
         return True
     return op.get("op") == "texture" and op.get("asset") == gear.BALL_ASSET
 
@@ -1016,14 +1050,15 @@ def _want(o):
 def read_pack(path, assets=None, cache_dir=None):
     """Open a texture pack (.zip or folder) for editing: {"file", "id", "name", "author", "version", "kind",
     "park", "advanced", "items"}. Stadium items {"ref", "image" (upright RGBA), "replace"}; equipment items
-    {"key", "paint", "target"} (gear.paint_from_pack; target = None or the team it is for) "sleeves" (sleeves.records) and "looks" (gearlook.records).
+    {"key", "paint", "target"} (gear.paint_from_pack; target = None or the team it is for), "sleeves" (sleeves.records), "patches"
+    (patches.records) and "looks" (gearlook.records, then clothes.records).
     Pieces are rebuilt from the game's originals plus the pack's ops, so
     they show what the game would. ValueError / ModError with a plain reason when the tool can't open it."""
     import shutil
     import tempfile
     from PIL import Image
     from smb4 import edits, packs
-    from smb4.modmgr import ModError, is_texture_pack, load_mod
+    from smb4.modmgr import TEXTURE_PACK_OPS, ModError, is_texture_pack, load_mod
     assets = assets or smb4paths.ASSETS
     if not assets or not os.path.isdir(assets):
         raise ValueError("the game was not found (its own pictures are needed to open a pack)")
@@ -1040,19 +1075,27 @@ def read_pack(path, assets=None, cache_dir=None):
             raise ValueError("this is a sound pack: open it in the Sound Tool")
         if not is_texture_pack(m):
             raise ValueError("not a texture pack (it changes more than pictures): the Texture Tool can't edit it")
+        new = sorted({o["op"] for o in m["ops"]} & TEXTURE_PACK_OPS - {"texture", "loose", "gui_colour", "team_picture", *LOOK_OPS})
+        if new:
+            raise ValueError("this pack has something this version of the Texture Tool can't show yet (%s), and saving it here "
+                             "would lose it. Update the tool, then open it again" % ", ".join(new))
         gear_ops = [o for o in m["ops"] if _is_gear_op(o)]
         if gear_ops and len(gear_ops) != len(m["ops"]):
             raise ValueError("this pack mixes stadium and equipment pieces; the Texture Tool edits one kind at a time")
         out = {"file": path, "id": m["id"], "name": m.get("name") or m["id"], "author": m.get("author") or "",
                "version": str(m.get("version") or ""), "park": None, "advanced": False, "items": [],
-               "stickers": [], "sleeves": [], "looks": []}
+               "stickers": [], "sleeves": [], "patches": [], "looks": []}
         if gear_ops:
-            from smb4 import gearlook, sleeves
-            looks = [o for o in m["ops"] if o["op"] in ("gear_style", "gear_colour")]
-            out.update(kind="equipment", items=_read_gear([o for o in m["ops"] if o["op"] != "sleeve_logo" and o not in looks],
-                                                          folder, assets), looks=gearlook.records(looks),
-                       sleeves=sleeves.records([o for o in m["ops"] if o["op"] == "sleeve_logo"],
-                                               lambda png: _open_rgba(os.path.join(folder, png))))
+            from smb4 import clothes, gearlook, patches, sleeves
+            of = lambda *kinds: [o for o in m["ops"] if o["op"] in kinds]
+            picture = lambda png: _open_rgba(os.path.join(folder, png))
+            wear, stuck = clothes.records(of("clothes")), patches.records(of("patch"), lambda png: png)
+            _nothing_lost(of("clothes", "patch"), [o for r in wear for o in clothes.ops(r)] + [o for r in stuck for o in patches.ops(r, r["picture"])])
+            looks = gearlook.records(of("gear_style", "gear_colour")) + wear
+            out.update(kind="equipment", items=_read_gear([o for o in m["ops"] if o["op"] not in LOOK_OPS], folder, assets),
+                       looks=[dict(r, n=n) for n, r in enumerate(looks, 1)],
+                       patches=[dict(r, picture=picture(r["picture"])) for r in stuck],
+                       sleeves=sleeves.records(of("sleeve_logo"), picture))
             return out
         if any(o["op"] == "team_picture" for o in m["ops"]):
             raise ValueError("this pack changes a player picture the Texture Tool can't show")
@@ -1089,6 +1132,15 @@ def read_pack(path, assets=None, cache_dir=None):
         return out
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _nothing_lost(ops, again):
+    """Refuse a pack with a setting that its records would drop. again: the ops the records would be saved as."""
+    for o in ops:
+        want = {k: v for k, v in o.items() if v or k not in ("up", "across", "turn", "hide_logo", "colours")}       # left out = nothing
+        if not any(want.items() <= n.items() for n in again) and (o.get("style") != "game" or o.get("player")):
+            raise ValueError("this pack has a setting the Texture Tool can't show (%s for %s), and saving it here would lose it" % (
+                {"patch": "a patch", "clothes": "clothes"}[o["op"]], o.get("player") or o.get("team") or "a team"))
 
 
 def _read_gear(ops, folder, assets):

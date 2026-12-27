@@ -12,6 +12,13 @@ import re
 from .charrules import PLAYER
 
 CATCHING = "Shows while the player catches."
+
+
+def _pro(style, **cloth):
+    """The parts of a pro guard: its cloth pieces, then what they all have. A part of two styles stands here once per style."""
+    return [(k, x, style) for k, x in {**cloth, "edge": "Edge", "straps": "Straps", "tabs": "Strap tabs", "pad": "Inside"}.items()]
+
+
 # piece -> label, when it shows, its shapes [(style, label)], its parts [(part, label, the style that has it or None)]
 PIECES = {
     "catcher_mask": {"label": "Catcher's mask", "note": CATCHING, "styles": [("game", "The game's own"), ("hockey", "Hockey style")],
@@ -22,11 +29,15 @@ PIECES = {
     "shin_guards": {"label": "Shin guards", "note": CATCHING, "styles": [("game", "The game's own")],
                     "parts": [("part1", "Colour 1", None), ("part2", "Colour 2", None), ("part3", "Colour 3", None)]},
     "elbow_guard": {"label": "Elbow guard", "note": "Shows while batting, on players who wear one (player editor).",
-                    "styles": [("game", "The game's own"), ("shell", "Moulded shell")], "parts": [("base", "Sleeve", "game"), ("part1", "Pads and strap", "game"),
-                              ("shell", "Shell", "shell"), ("cap", "Elbow cap", "shell"), ("edge", "Edge", "shell"), ("straps", "Straps", "shell")]},
+                    "styles": [("game", "The game's own"), ("srz", "Pro moulded guard"), ("srz2", "Pro moulded guard, two-piece"), ("shell", "Moulded shell")],
+                    "parts": [("base", "Sleeve", "game"), ("part1", "Pads and strap", "game"),
+                              ("shell", "Shell", "shell"), ("cap", "Elbow cap", "shell"), ("edge", "Edge", "shell"), ("straps", "Straps", "shell"),
+                              *_pro("srz", cover="Shell", panel="Elbow panel"), *_pro("srz2", cover="Upper piece", panel="Elbow panel", lower="Forearm piece")]},
     "ankle_guard": {"label": "Ankle guard", "note": "Shows while batting, on players who wear one (player editor).",
-                    "styles": [("game", "The game's own"), ("shell", "Moulded shell")], "parts": [("base", "Straps and edge", "game"), ("part1", "Shield", "game"),
-                              ("shell", "Shell", "shell"), ("edge", "Edge", "shell"), ("straps", "Straps", "shell")]}}
+                    "styles": [("game", "The game's own"), ("srz", "Pro leg guard"), ("shell", "Moulded shell")],
+                    "parts": [("base", "Straps and edge", "game"), ("part1", "Shield", "game"),
+                              ("shell", "Shell", "shell"), ("edge", "Edge", "shell"), ("straps", "Straps", "shell"),
+                              *_pro("srz", cover="Shell", panel="Shin panel", foot="Foot piece")]}}
 # without JerseyNumber: not known yet if the game answers it (knowledge-base/formats/characters_mac.md)
 WHO = tuple(c for c in PLAYER if c != "JerseyNumber")
 REGULAR_HEADS = {0: 32, 1: 12}                             # Gender -> how many plain head shapes (after them: special heads)
@@ -114,7 +125,8 @@ def records(ops_):
 
 
 # ---------- the tool's 3D view ----------
-GUARD = {"base": "#3566B0", "part1": "#E6AA1E", "shell": "#3566B0", "cap": "#3566B0", "edge": "#1B1D22", "straps": "#24262C"}
+GUARD = {"base": "#3566B0", "part1": "#E6AA1E", "shell": "#3566B0", "cap": "#3566B0", "edge": "#1B1D22", "straps": "#24262C",
+         "cover": "#3566B0", "panel": "#3566B0", "lower": "#3566B0", "foot": "#3566B0", "tabs": "#E8E8E8", "pad": "#141416"}
 SAMPLE = {"catcher_mask": {"cap": "#3566B0", "bill": "#E6AA1E", "cage": "#8A8F96", "pads": "#2A2A2E", "straps": "#141416"},
           "chest_protector": {"part1": "#3566B0", "part2": "#E6AA1E", "part3": "#F2F2F2"},
           "shin_guards": {"part1": "#3566B0", "part2": "#E6AA1E", "part3": "#F2F2F2"},

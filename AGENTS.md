@@ -34,8 +34,10 @@ python -I tools/modcatalog.py check
 ```
 
 ## In-game checks
-If you can't see or drive the game, don't guess: give the player exact steps (`smb4mm apply`, what to open in
-game, what to look for, then `smb4mm restore` and `smb4mm status`) and ask what they saw. Only an in-game check
+If you can't see or drive the game, don't guess: give the player exact steps (test in a `lab-test` profile,
+`smb4mm apply`, what to open in game, what to look for, then back to their own profile and `smb4mm status` as before) and
+ask what they saw. `restore` alone takes the player's own mods out too; the full steps are in
+`knowledge-base/testing_in_game.md`. Only an in-game check
 earns ✅.
 
 ## Pull requests

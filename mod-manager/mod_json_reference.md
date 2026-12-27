@@ -517,12 +517,18 @@ that mix in a low-passed game hit (corr 0.30-0.84; pure synth <= 0.05); its othe
   looks-only. `is_texture_pack` accepts the same sticker ops (sticker packs stay in the Texture packs window).
   `team_picture` and `sleeve_logo` are texture-pack ops too (pack folder, Packs window) and looks-only since 2026-12-23
   (user; before that offline only). Their extra keys `team` and `wears` are for the Texture Tool only.
-  `gear_style` (`piece` catcher_mask: `hockey`; elbow_guard / ankle_guard: `shell`; `uniform`) and `gear_colour` (`piece`,
+  `patch` (`place`, `png`, `uniform`; optional `size`, `up`, `across`, `turn`, `hide_logo`): the player's picture on any part of the
+  jersey, cap, batting helmet or pants, `smb4/patches.py`, all places in [patches.md](../knowledge-base/formats/patches.md). Same kind of op as
+  `sleeve_logo` (texture-pack op, looks-only) and in one picture with it; `uniform` may name one player. 🔬 not seen in game yet.
+  `gear_style` (`piece` catcher_mask: `hockey`; elbow_guard: `shell`, `srz`, `srz2`; ankle_guard: `shell`, `srz`; `uniform`) and `gear_colour` (`piece`,
   `colours` {part: "#RRGGBB"}, `uniform`) are the same kind: texture-pack ops, looks-only. A `uniform` may also hold one
   player's options (`charrules.PLAYER`; extra key `player` = the name shown); a player's look wins over the team's. 🔬
   Online: ✅ the user reports it works (2026-12-23; pack with `gear_style` hockey, `gear_colour`, `sleeve_logo`; mode not noted).
-  Not covered: `shell` guards, one-player looks, `team_picture`.
+  Not covered: the guards, one-player looks, `team_picture`, `patch`, `clothes`.
   Test `sticker_looks_only_rule`.
+- **Clothing looks** (✅ in game 2026-12-27; compression, 90s turtleneck and its logos seen in the player editor): `clothes` (`piece`: `pants` short / short_tights / short_socks; `waistband` elastic; `neck`
+  mock / turtle; `necklace` chain / rope / cord / pearls; `style`, `colours`, `uniform`), per team or per player, `smb4/clothes.py`,
+  `knowledge-base/formats/clothes.md`. Looks-only.
 - **Tool windows (2.2.0, 2026-12-14):** one exe. The window's **Make a texture pack...** / logo buttons
   (`MmApi.open_tool`) open the Texture Tool / Logo Tool as more pywebview windows of the same process, each with its
   own API (`smb4texture_app.open_window` / `smb4logo_app.open_window`); the program ends when the last window closes.
@@ -552,7 +558,7 @@ that mix in a low-passed game hit (corr 0.30-0.84; pure synth <= 0.05); its othe
   installed game files, nothing is moved and it says to Restore with the old version first. The old folders are left
   as they were (versions 1.4 and older keep using them: don't mix). Test `modmgr_one_state_home`.
 - ✅ **Save snapshots** (S1-S2, 2026-11-27): `apply` and `restore` first zip the whole save folder (all accounts +
-  `Config.ini`) to `%USERPROFILE%\SMB4 Mod Manager\save-backups\` (newest 20 kept; `SMB4MM_SAVE_BACKUPS` overrides).
+  `Config.ini`) to `%USERPROFILE%\SMB4 Mod Manager\save-backups\` (newest 20 automatic ones kept, and 20 others such as `before-uniform-tag`; `SMB4MM_SAVE_BACKUPS` overrides).
   If the snapshot fails, nothing is changed. Not AppData (a Store Python's writes are virtualized) and not Documents
   (Defender Controlled Folder Access blocks unknown apps, seen as WinError 2). Restore = unzip into
   `%LOCALAPPDATA%\Metalhead\Super Mega Baseball 4\` with the game closed.
@@ -564,6 +570,14 @@ that mix in a low-passed game hit (corr 0.30-0.84; pure synth <= 0.05); its othe
 - Archives: rebuilt from the **original** index + original chunks (never modified; names are content md5s); only changed
   chunks are re-deflated and *added*; a new index points at them. Each chunk is checked against its name, and the new
   chunk list must inflate to exactly the patched data before anything is written.
+- **Quick second apply** 🔬 (2026-12-27, `smb4/applycache.py`, tests `t_speed.py`): each group (an archive, a loose picture, a
+  bank, a text file, a wall sticker) is remembered in `<state>\cache` with everything that was read to compose it, and is
+  composed again only when one of those files, its ops or the program changed. All the same = "nothing to do", no save backup.
+  The folder is safe to delete; at most 2 GB. File hashes are remembered by size, time and file id. A new op needs nothing
+  special as long as it reads files with Python's `open` or `original()` / `original_path()`; anything a module keeps in memory
+  between applies must be declared (see `_saw_shapes`).
+- `state.json` lists the files about to be written (`"writing"`) first, so a crash halfway never turns a modded file into the
+  "original" 🔬.
 - Everything is composed and verified in memory before the first write; writes go via temp file + rename + sha1 check.
 - Gotcha: a file changed by a *non-smb4mm* mod (old `BatMod.ps1`, `FenceMod.ps1`) when smb4mm first sees it would be
   backed up as "original". Uninstall those first (or Steam "Verify integrity") before the first `apply`.

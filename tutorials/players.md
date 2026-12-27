@@ -139,7 +139,7 @@ When the top bar says **"Game files are original"** (blue-grey), you're clear to
   and moves your old list there the first time it starts. If it says the old lists disagree about installed files,
   open your old version, click **Restore originals**, then start the new one again.
 - **Your saves** are snapshotted before every Apply and Restore, in `%USERPROFILE%\SMB4 Mod Manager\save-backups\`
-  (the last 20 are kept).
+  (the last 20 are kept, and 20 more you or the tools made by name).
 - **Removing a mod:** turn it off, click **Apply changes**, then **Remove mod**.
 - **Uninstalling the mod manager:** click **Restore originals**, close it, then delete the exe and the folder
   `%USERPROFILE%\SMB4 Mod Manager` (its list, file backups in `state`, and save snapshots). Version 1.4 and older

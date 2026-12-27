@@ -37,8 +37,9 @@ around it.
 2. **`python -I tools/smb4mm.py check <folder>` says it's valid and shareable.**
 3. **It composes against the player's own install without touching the game:**
    `python -I tools/smb4mm.py --home <scratch> add <folder>`, `enable <id>`, `build <scratch>\out` (all pass).
-4. **It installs and restores cleanly:** `add` the folder *and* its `.zip` in the real library, `enable`, `apply`,
-   then `restore` → `smb4mm status` shows nothing modded (the in-game check sits between apply and restore).
+4. **It installs and comes out cleanly:** `add` the folder *and* its `.zip` in the real library, `enable` + `apply` in a
+   `lab-test` profile, do the in-game check, then switch back to the player's profile → `smb4mm status` matches the one
+   saved before the test (steps: "Leave the game as you found it" in `knowledge-base/testing_in_game.md`).
 5. **Say which mod manager it needs.** `texture`, `loose`, `wwise`, `cluster`, `strings`, `logo`, `fence`,
    `logo_slot`, `stream` and `logo_component` work in mod manager 1.4.1 and newer (`layers` in `logo_component`:
    1.4.0). `mesh`, `mesh_bounds` and `lightmap` need **1.5.0 or newer**; older ones refuse them with "unknown op".
@@ -60,8 +61,9 @@ around it.
 logo-editor pieces crash the game, so replace existing ones (`logo_component`).
 
 ## Testing in the game
-`knowledge-base/testing_in_game.md`: game closed → `smb4mm apply` → launch → screenshot between menu steps → restore
-→ `smb4mm status` clean. If you have no way to see or drive the game, give the player exact steps and ask what they see.
+`knowledge-base/testing_in_game.md`: save `smb4mm status` → game closed → `lab-test` profile → `smb4mm apply` → launch
+→ screenshot between menu steps → game closed → the player's own profile back → `status` as before. Don't end on `restore`
+if the player had mods installed: it takes those out too. If you have no way to see or drive the game, give the player exact steps and ask what they see.
 
 ## Writing it down
 New facts go on the topic page in `knowledge-base/` with a status tag and date; a cheap regression test in

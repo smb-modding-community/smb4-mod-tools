@@ -285,18 +285,18 @@
     if (!s.game_ok) {
       bar.className = "warn";
       ico.appendChild(makeIcon("warn"));
-      $("statusLabel").textContent = "GAME NOT FOUND:";
-      $("statusText").textContent = "Super Mega Baseball 4 was not found. Click 'Change game folder...' below to pick it.";
+      $("statusLabel").textContent = "Game not found";
+      $("statusText").textContent = "Click 'Change game folder...' below to pick it.";
     } else if (!s.ready) {
       bar.className = "loading";
       ico.appendChild(makeIcon("wave"));
-      $("statusLabel").textContent = "LOADING:";
+      $("statusLabel").textContent = "Loading";
       $("statusText").textContent = loadingMsg || "Reading the game's sounds...";
     } else {
       bar.className = "";
-      ico.appendChild(makeIcon("okc"));
-      $("statusLabel").textContent = "LOOKS-ONLY MOD:";
-      $("statusText").textContent = "Sound packs only change sounds — fine for online play.";
+      ico.appendChild(makeIcon("shield"));
+      $("statusLabel").textContent = "Fine online: looks only";
+      $("statusText").textContent = "Sound packs only change sounds.";
     }
 
     const repText = s.replaced
@@ -601,7 +601,7 @@
     if (s.mine) {
       actionKids.push(el("button", {
         type: "button",
-        cls: "btn danger",
+        cls: "btn sm ghost danger",
         title: "Put the game's original sound back",
         onclick: (e) => { e.stopPropagation(); select(s.id, false); undo(s.id); },
       }, makeIcon("undo"), document.createTextNode("Undo")));
@@ -703,7 +703,7 @@
                           " in \"" + groupLabel + "\". " + skipped.length + " skipped:" }),
         el("div", { cls: "skip-list", text: skipped.join("\n") })
       );
-      ui.modal("Group Replaced", body, [{ text: "OK", value: true, cls: "primary", cancel: true }]);
+      ui.modal("Group replaced", body, [{ text: "OK", value: true, cls: "primary", cancel: true }]);
     } else {
       ui.toast(r.replaced + " sound" + (r.replaced === 1 ? "" : "s") + " replaced in \"" + groupLabel + "\".");
     }
@@ -839,10 +839,10 @@
       listBox
     );
 
-    const v = await ui.modal("Open a Sound Pack", body, [
+    const v = await ui.modal("Open a sound pack", body, [
       { text: "Browse for a .zip...", value: "browse" },
       { text: "Cancel", value: null, cancel: true },
-      { text: "Open Selected", value: "open", cls: "primary" },
+      { text: "Open selected", value: "open", cls: "primary" },
     ], {
       width: "680px",
       onOpen: (done) => {
@@ -881,7 +881,7 @@
       el("div", { style: { marginTop: "8px", fontWeight: 600 },
         text: "Open the mod manager's Packs... window to turn it on, then click Apply with the game closed." })
     );
-    ui.modal("Pack Saved", body, [{ text: "OK", value: true, cls: "primary", cancel: true }]);
+    ui.modal("Pack saved", body, [{ text: "OK", value: true, cls: "primary", cancel: true }]);
     status("Saved " + r.name + " v" + r.version + ".");
   }
 

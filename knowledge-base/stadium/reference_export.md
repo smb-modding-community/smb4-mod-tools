@@ -93,3 +93,8 @@ All 24 parks, exported 2026-12-10 (`--tex 1024`; 1.9 GB in all):
 | 21 | Peril Point | 745 (18) | 1,230,641 | 105 | 233 | 372 / 399 / 332 | 111 |
 | 22 | Ciudad de Colores | 674 (12) | 797,666 | 92 | 105 | 334 / 400 / 334 | 83 |
 | 23 | Castillo Arena | 490 (16) | 829,518 | 90 | 137 | 362 / 372 / 345 | 86 |
+
+## Known gaps (found by the 3D view, 2026-12-27 🔬)
+- Park materials keep the colour picture at offset 144 of their settings whatever it is called; the export looks for names with `_ALB` and misses the others.
+- The tint is at 448 in the 500-byte lightmapped kind, at 320 in the 344-byte dynamic kind. The shader name says how see-through works: AT/AC cut out, AL blended, DS double-sided.
+- Cars, flags, trains and skylines carry their materials on the mesh itself (PMesh to PMaterial), with no material set. `smb4/park3d.py` reads all of these.

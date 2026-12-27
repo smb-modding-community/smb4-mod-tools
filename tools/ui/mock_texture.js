@@ -208,8 +208,8 @@
 
   // Runtime state in mock
   let state = {
-    version: "2.13.0",
-    title: "SMB4 Texture Tool 2.13.0 (preview)",
+    version: "2.14.0",
+    title: "SMB4 Texture Tool 2.14.0 (preview)",
     game: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Super Mega Baseball 4",
     mode: "stadium",
     park: "Stadium05",
@@ -236,7 +236,19 @@
     { id: "catcher_mask", label: "Catcher's mask", note: "Shows while the player catches.", styles: [["game", "The game's own"], ["hockey", "Hockey style"]],
       parts: [["cap", "Helmet"], ["bill", "Trim"], ["cage", "Cage"], ["pads", "Pads"]] },
     { id: "elbow_guard", label: "Elbow guard", note: "Shows while batting, on players who wear one (player editor).", styles: [["game", "The game's own"], ["shell", "Moulded shell"]],
-      parts: [["shell", "Shell"], ["cap", "Elbow cap"], ["edge", "Edge"], ["straps", "Straps"]] }];
+      parts: [["shell", "Shell"], ["cap", "Elbow cap"], ["edge", "Edge"], ["straps", "Straps"]] },
+    { id: "pants", label: "Pants", note: "For everyone on the team, whatever pants length they picked.", clothes: true, parts: [],
+      styles: [["short", "Short pants"], ["game", "The game's own"]] },
+    { id: "waistband", label: "Waistband", note: "", clothes: true, styles: [["elastic", "Elastic band"], ["game", "The game's own"]],
+      parts: [["band", "Band", "#F2F2F2"], ["stripe1", "Stripe 1", "#1F2D5A"], ["stripe2", "Stripe 2"]] },
+    { id: "necklace", label: "Necklace", note: "", clothes: true, styles: [["chain", "Chain"], ["rope", "Rope"], ["game", "The game's own"]], parts: [["main", "Colour", "#D9B24A"]] }];
+  let patches = [], patHist = [], tags = [], tagPlan = null;
+  const PLACES = [["chest_left", "Left chest", "Jersey"], ["chest_right", "Right chest", "Jersey"], ["nape", "Back of the neck", "Jersey"], ["sleeve_left", "Left sleeve", "Jersey"],
+    ["cap_front", "Cap front", "Cap"], ["helmet_left", "Helmet, left side", "Batting helmet"], ["thigh_left", "Left thigh", "Pants"]].map(([id, label, group]) => ({ id, label, group }));
+  const patPlace = (id) => { const p = PLACES.find((x) => x.id === id), part = p.group === "Batting helmet" ? "helmet" : p.group.toLowerCase(); return { place: id, label: p.label, part, can_hide: part !== "pants" }; };
+  function patChange(list) { patHist.push(patches); patches = list; return ok(publicState()); }
+  const patEdit = (n, f) => patChange(patches.map((x) => (x.n === n ? Object.assign({}, x, f(x)) : x)));
+  function retwin() { for (const x of [...sleeves, ...looks, ...patches, ...Object.keys(targets).map((k) => ({ target: targets[k] }))]) if (x.target) Object.assign(x.target, target(x.target.league, x.target.team_id, x.target.uniforms)); }
   const PLAYERS = [["p1", "Al Harbor", "7", 2], ["p2", "Bo Pier", "22", 2], ["p3", "Cy Anchor", "31", 1], ["p4", "Di Wharf", "4", 6]]
     .map(([id, name, number, position]) => ({ id, name, number, position }));
   function lookChange(list) { lookHist.push(looks); looks = list; return ok(publicState()); }
@@ -247,7 +259,9 @@
   const versionsOf = (key) => [key.split("@")[0]].concat(Object.keys(targets).filter((k) => k.split("@")[0] === key.split("@")[0]));
   function target(league, team, uniforms) {
     const t = TEAMS.find((g) => g.id === league).teams.find((x) => x.id === team);
-    return { league, team_id: team, team: t.name, uniforms, warn: t.id === "t2" && uniforms.includes("Away") ?
+    const twins = t.id === "t1" && !tags.length && uniforms.length && uniforms.length < 3 ? t.uniforms.filter((u) => !uniforms.includes(u)) : [];
+    return { league, team_id: team, team: t.name, uniforms, twins, warn: twins.length ?
+      ["Also shows on this team's " + twins.join(" and ") + " uniform: the game can't see colours, and the rest is the same."] : t.id === "t2" && uniforms.includes("Away") ?
       ["Also shows on: River Kings (Away). To the game that is the same team: same uniform, name font, number side, home park and sounds."] : [] };
   }
   function slvChange(list) {
@@ -341,7 +355,7 @@
   }
 
   function publicState() {
-    return Object.assign({}, state, { changed: changedKeys(), stickers, sleeves, looks });
+    return Object.assign({}, state, { changed: changedKeys(), stickers, sleeves, looks, patches, tags });
   }
 
   function piecePayload(key) {
@@ -490,6 +504,7 @@
       targets = {};
       sleeves = [];
       looks = [];
+      patches = [];
       slvHist = [];
       state.mode = mode;
       state.park = null;
@@ -620,6 +635,34 @@
       }[key];
       if (!shapes) return ok({ key, unused: true, places: [] });
       return ok({ key, unused: false, places: shapes.map((s) => MOCK3D.pack(s, true)) });
+    },
+
+    // the whole park: ground, outfield wall and one ad board, made up (docs of the shapes: smb4texture_api.whole3d)
+    whole3d_start: () => {
+      const park = state.park;
+      emit("whole3d", { park, state: "building", done: 1, total: 4 });
+      setTimeout(() => emit("whole3d", { park, state: "building", done: 2, total: 4 }), 320);
+      setTimeout(() => emit("whole3d", { park, state: "building", done: 3, total: 4 }), 640);
+      setTimeout(() => emit("whole3d", { park, state: "ready" }), 950);
+      return ok(true);
+    },
+    whole3d: () => ok({ park: state.park,
+      pictures: ["Stadium05|Detroit_FieldWall01_ALB.png", "Stadium05|Detroit_AdBoards01_ALB.png"].map((key) =>
+        ({ key, label: STADIUM_DEFS.find((d) => d.key === key).label, edited: !!(hist[key] && hist[key].length) })),
+      groups: [{ tex: null, tint: [0.12, 0.2, 0.07], mode: "solid", double: false, name: "ground", tris: 2 },
+        { tex: 0, tint: [1, 1, 1], mode: "solid", double: false, name: "wall", tris: 48 },
+        { tex: 1, tint: [1, 1, 1], mode: "solid", double: false, name: "board", tris: 2 }] }),
+    whole3d_shapes: (nums) => ok(nums.map((i) => MOCK3D.pack([MOCK3D.ground(), MOCK3D.arc(105, 3), MOCK3D.board(-20, -60)][i], true))),
+    whole3d_pictures: (nums) => ok(nums.map((i) => stkPic(i + 1, 256, 1))),
+    // a whole player: a trunk and two arms
+    player3d: (league, team, player, uniform, situation, have) => {
+      if (state.mode !== "equipment") return err("Switch to Equipment first.");
+      const arm = (d) => MOCK3D.tube([d * 0.2, 1.45, 0], [d * 0.6, 1.1, 0], 0.06, 0.06, d, 0);
+      const parts = [["trunk", MOCK3D.tube([0, 1.5, 0], [0, 0.1, 0], 0.2, 0.13, 1, 0)], ["left", arm(1)], ["right", arm(-1)]];
+      const worn = (uniform || "Home") + "|" + (team || "") + "|" + situation;
+      return ok({ id: player || null, name: "Made-up player", missing: "Made-up shapes: the real tool reads the game.",
+        parts: parts.map(([name, m]) => ((have || []).includes(name + worn) ? { id: name + worn, name }
+          : { id: name + worn, name, ...MOCK3D.pack(m, true), nrm: null, image: stkPic(1, 256, 1), normal: null })) });
     },
 
     select_piece: (key) => {
@@ -800,7 +843,7 @@
 
     save_pack: (name, author, add, confirmed) => {
       const ch = changedKeys();
-      if (!ch.length && !sleeves.length && !looks.length) return err("Change at least one piece first.");
+      if (!ch.length && !sleeves.length && !looks.length && !patches.length) return err("Change at least one piece first.");
       if (add && !confirmed) {
         return ok({
           ask: "profile",
@@ -872,12 +915,12 @@
       targets[key] = target(league, team, uniforms);
       return ok(gearPayload(key));
     },
-    look_pieces: () => ok(LOOK_PIECES.map((p) => ({ id: p.id, label: p.label }))),
+    look_pieces: () => ok(LOOK_PIECES.map((p) => ({ id: p.id, label: p.label, group: p.clothes ? "Clothes" : "Gear" }))),
     add_look: (piece) => {
       const p = LOOK_PIECES.find((x) => x.id === piece), last = looks.map((x) => x.target).filter(Boolean).pop();
-      const pairs = (list) => list.map(([id, label]) => ({ id, label }));
+      const pairs = (list) => list.map(([id, label, usual]) => ({ id, label, usual }));
       return lookChange(looks.concat([{ n: Math.max(0, ...looks.map((x) => x.n)) + 1, piece, label: p.label, note: p.note, colours: {},
-        style: p.styles[p.styles.length - 1][0], styles: pairs(p.styles), parts: pairs(p.parts),
+        clothes: !!p.clothes, style: p.styles[p.clothes ? 0 : p.styles.length - 1][0], styles: pairs(p.styles), parts: pairs(p.parts),
         target: last ? Object.assign({}, last, { player: null }) : null }]));
     },
     update_look: (n, picks) => {
@@ -897,7 +940,7 @@
     look3d: (n, shapes, picks) => {                    // plain blocks, never game geometry: a stripe per part
       const x = looks.find((y) => y.n === n), c = lookColours(x, picks && picks.colours);
       const out = { image: dataUrl(256, 256, (ctx, w, h) => x.parts.forEach((p, i) => {
-        ctx.fillStyle = c[p.id] || ["#1f2d5a", "#e6aa1e", "#8a8f96", "#2a2a2e"][i];
+        ctx.fillStyle = c[p.id] || p.usual || ["#1f2d5a", "#e6aa1e", "#8a8f96", "#2a2a2e"][i];
         ctx.fillRect(0, i * h / x.parts.length, w, h / x.parts.length);
       })) };
       if (shapes !== false) {
@@ -906,6 +949,52 @@
       }
       return ok(out);
     },
+    patch_places: () => ok(PLACES),
+    add_patch: (place) => {
+      const last = looks.concat(patches).map((x) => x.target).filter(Boolean).pop();
+      return patChange(patches.concat([{ n: Math.max(0, ...patches.map((x) => x.n)) + 1, ...patPlace(place), note: "", size: 0.09, up: 0, across: 0, turn: 0, hide_logo: false,
+        target: last ? Object.assign({}, last, { player: null }) : null, thumb: dataUrl(56, 56, (ctx) => { ctx.translate(28, 28); drawBadge(ctx, 28); }) }]));
+    },
+    update_patch: (n, v) => patEdit(n, () => Object.assign({}, v, v.place ? patPlace(v.place) : null)),
+    set_patch_team: (n, league, team, uniforms) => patEdit(n, (x) => ({ target: Object.assign(target(league, team, uniforms),
+      { player: x.target && x.target.team_id === team ? x.target.player : null }) })),
+    set_patch_player: (n, id) => patEdit(n, (x) => ({ target: Object.assign({}, x.target, { player: PLAYERS.find((p) => p.id === id) || null }) })),
+    patch_picture: () => ok(null),
+    remove_patch: (n) => patChange(patches.filter((x) => x.n !== n)),
+    undo_patch: () => {
+      if (!patHist.length) return err("Nothing to undo on the patches.");
+      patches = patHist.pop();
+      return ok(publicState());
+    },
+    patch3d: (n, body, shapes, numbers) => {           // a plain tube, never game geometry
+      const s = Object.assign({}, patches.find((x) => x.n === n), numbers);
+      const out = { image: dataUrl(1257, 550, (ctx, w, h) => {
+        ctx.fillStyle = "#e9ebf0"; ctx.fillRect(0, 0, w, h);
+        ctx.translate(w / 2 + 1000 * s.across, h / 2 - 1000 * s.up); ctx.rotate(s.turn * Math.PI / 180);
+        drawBadge(ctx, 500 * s.size);
+      }) };
+      if (shapes !== false) {
+        out.places = [MOCK3D.pack(MOCK3D.tube([0, 1.5, 0], [0, 0.95, 0], 0.2, 0.13, 1, 0), true)];
+        out.body = MOCK3D.pack(MOCK3D.tube([0, 0.95, 0], [0, 0.1, 0], 0.18, 0.12, 1, 0));
+      }
+      return ok(out);
+    },
+    tag_plan: (league, team, uniforms) => {
+      tagPlan = { id: 1, when: "2026-12-27 09:00", team: "Comets", league: "Harbor League", uniforms, text: uniforms.join(", ") + ": a hidden sock colour option. It can't be seen." };
+      return ok({ question: "To the game, some uniforms of the Comets are the same. To give each its own gear, the tool makes a tiny change to the team in your save of \"Harbor League\":\n" +
+        tagPlan.text + "\nYour saves are backed up first, and you can undo it here at any time. Change the save?" });
+    },
+    tag_apply: (confirmed) => {
+      if (!confirmed || !tagPlan) return err("Look at the change first.");
+      tags = [tagPlan]; tagPlan = null; retwin();
+      return ok(Object.assign(publicState(), { packs: [{ id: "older", name: "Older pack" }], left: [], tag_warn: null }));
+    },
+    tag_undo: (id, confirmed) => {
+      if (!confirmed) return ok({ question: "Put the uniform of the Comets back as it was? Your saves are backed up first." });
+      tags = []; retwin();
+      return ok(Object.assign(publicState(), { packs: [], left: [], tag_warn: null }));
+    },
+    tag_update_packs: (ids) => ok(ids.length),
     add_sleeve: () => {
       const n = Math.max(0, ...sleeves.map((s) => s.n)) + 1;
       return slvChange(sleeves.concat([{ n, sides: ["left", "right"], size: 0.1, up: 0, front: 0, turn: 0, target: null,

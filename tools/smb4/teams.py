@@ -14,13 +14,20 @@ import os
 import sqlite3
 import zlib
 
-from .charrules import TEAM, UNIFORM
+from .charrules import PLAYER, TEAM, UNIFORM
 
 # uniform name -> its keys in t_team_attributes: the UNIFORM values, name font, outline, number side, then the jersey cut
 # (1 = sleeveless); TEAM_KEYS: home park, strikeout sound, crossing-home sound, the same for every uniform of a team
 SLOTS = {"Home": (23, 33, 34, 35, 86, 94, 96, 21), "Away": (77, 79, 80, 81, 91, 95, 97, 76)}
 SLOTS.update({f"Alternate {k + 1}": tuple(n + 8 * k for n in (116, 117, 118, 119, 120, 121, 122, 115)) for k in range(6)})
 TEAM_KEYS = (2, 108, 110)
+# uniform name -> colour name (Characters.mac ColorOption) -> its colorKey in t_team_attributes
+_PARTS = ("JerseyColor0", "JerseyLabelOutlineColor", "JerseyLabelOutlineColor2", "PantColor0", "PantColor1", "PantColor2",
+          "SockStripe0", "SockStripe1", "StirrupBody", "SockBody")
+COLOURS = {"Home": dict(zip(_PARTS, (34, 92, 93, 42, 43, 44, 50, 51, 52, 53))),
+           "Away": dict(zip(_PARTS, (38, 96, 97, 46, 47, 48, 54, 55, 56, 57)))}
+COLOURS.update({f"Alternate {k + 1}": dict(zip(_PARTS, (n + 21 * k for n in (112, 125, 126, 116, 117, 118, 120, 121, 122, 123))))
+                for k in range(6)})
 SLEEVELESS = (1, 3, 5, 7, 15, 17, 21)     # JerseyStyle values the game names Sleeveless...; most saves have no jersey cut
 
 
@@ -109,6 +116,11 @@ def players(league, team, saves=None):
     return sorted(out, key=lambda p: (p["position"] != 2, p["position"], p["name"]))
 
 
+def side(values):
+    """The team's part of a look's values, without a player's own."""
+    return {k: v for k, v in values.items() if k not in PLAYER}
+
+
 def wearers(leagues, values):
     """Everyone a rule with these values shows on."""
     return [(g, t, u) for g in leagues for t in g["teams"] for u in t["uniforms"] if values.items() <= u["values"].items()]
@@ -121,27 +133,32 @@ def _names(rows):
 
 def _changes(v):
     """Changes to a uniform that nobody sees but that make it another uniform to the game, per option: {option: [(new
-    value, what to do in the team editor)]}. Seen in the editor 2026-12-23: stripes are only colour on the sock (or, 1-3, on
-    an ankle-cut stirrup), pants 4, 5 and 7 are one cut, outlines are thin, medium, thick, thin + thin, medium + thin, thin + medium."""
+    value, what to do in the team editor, {colour to paint: colour it gets}, "no" or "hardly" seen)]}. Seen in the editor
+    2026-12-23: stripes are only colour on the sock (or, 1-3, on an ankle-cut stirrup), pants 4, 5 and 7 are one cut,
+    outlines are thin, medium, thick, thin + thin, medium + thin, thin + medium."""
     out = {"SockPattern": [], "PantPattern": [], "JerseyLabelOutlineStyle": []}
     if v["SockPattern"] == 0 and v["Stirrups"] < 2:        # a shin-cut stirrup doesn't hold any stripe whole
-        on, last = (("the stirrup colour (second box)", 3) if v["Stirrups"] else ("the sock colour (first box)", 5))
-        out["SockPattern"] = [(k, f"Stripes {k} with the last two Socks boxes in {on}") for k in range(1, last + 1)]
+        on, last, body = (("the stirrup colour (second box)", 3, "StirrupBody") if v["Stirrups"] else
+                          ("the sock colour (first box)", 5, "SockBody"))
+        out["SockPattern"] = [(k, f"Stripes {k} with the last two Socks boxes in {on}",
+                               {"SockStripe0": body, "SockStripe1": body}, "no") for k in range(1, last + 1)]
     if v["PantPattern"] == 3:
-        out["PantPattern"] = [(4, "Pants 5 with the third Pants box in the pants colour (first box)"),
-                              (6, "Pants 7 with the second and third Pants boxes in the pants colour (first box)")]
-    hide = "with the {} Text box in the jersey colour"
-    out["JerseyLabelOutlineStyle"] = [(k, f"Text Outline Style {k} {how}") for k, how in {
-        0: [(k, hide.format("second")) for k in (1, 2, 3)], 1: [(k, hide.format("third")) for k in (4, 6)],
-        2: [(5, hide.format("third"))], 3: [(5, "with the third Text box in the colour of the second")],
-        4: [(5, "(a hair thicker)")], 5: [(4, "(a hair thinner)")], 6: [(4, "(a hair thinner)")],
+        out["PantPattern"] = [(4, "Pants 5 with the third Pants box in the pants colour (first box)", {"PantColor2": "PantColor0"}, "no"),
+                              (6, "Pants 7 with the second and third Pants boxes in the pants colour (first box)",
+                               {"PantColor1": "PantColor0", "PantColor2": "PantColor0"}, "no")]
+    one, two = "JerseyLabelOutlineColor", "JerseyLabelOutlineColor2"
+    hide = lambda box, dst: (f"with the {box} Text box in the jersey colour", {dst: "JerseyColor0"})
+    out["JerseyLabelOutlineStyle"] = [(k, f"Text Outline Style {k} {how}", paint, "hardly") for k, how, paint in {
+        0: [(k, *hide("second", one)) for k in (1, 2, 3)], 1: [(k, *hide("third", two)) for k in (4, 6)],
+        2: [(5, *hide("third", two))], 3: [(5, "with the third Text box in the colour of the second", {two: one})],
+        4: [(5, "(a hair thicker)", {})], 5: [(4, "(a hair thinner)", {})], 6: [(4, "(a hair thinner)", {})],
     }.get(v.get("JerseyLabelOutlineStyle"), [])]
     return out
 
 
-def tell_apart(uniforms, names):
-    """{name: what to do in the game's team editor, or None} so that each of these uniforms of a team becomes its own to the
-    game and still looks the same."""
+def separate(uniforms, names, free=lambda values: True):
+    """{name: [(option, *its row of _changes)], or None} so that each of these uniforms of a team becomes its own to the
+    game and still looks the same. free(values): may the uniform get these (nobody else has them)?"""
     taken, out = [u["values"] for u in uniforms], {}
     for u in uniforms:
         if u["name"] not in names:
@@ -153,11 +170,16 @@ def tell_apart(uniforms, names):
         out[u["name"]] = None
         for s in sets:
             new = {**u["values"], **{o: x[0] for o, x in zip(ways, s) if x}}
-            if new not in taken:
+            if new not in taken and free(new):
                 taken.append(new)
-                out[u["name"]] = " and ".join(x[1] for x in s if x)
+                out[u["name"]] = [(o, *x) for o, x in zip(ways, s) if x]
                 break
     return out
+
+
+def tell_apart(uniforms, names):
+    """{name: what to do in the game's team editor, or None}: separate() in words."""
+    return {n: w and " and ".join(x[2] for x in w) for n, w in separate(uniforms, names).items()}
 
 
 def warnings(leagues, target, sleeves=False):

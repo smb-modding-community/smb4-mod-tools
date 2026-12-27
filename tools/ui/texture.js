@@ -79,6 +79,8 @@
   let slvBody = "MaleAverage";    // the player body of the 3D preview
   let slvShown = "";              // which logo + sleeve the camera was last put on
   let slvLive = false, slvAgain = false;
+  let patSel = null;              // n of the picked patch (currentPiece is null then); its moving numbers are in slvDraft, too
+  let patPlaces = null;           // [{id, label, group}] a patch can sit on
   // Gear looks: a ready-made shape and exact colours for a team or one player (smb4texture_api look calls).
   let lookSel = null;             // n of the picked gear look (currentPiece is null then)
   let lookDraft = null;           // {part: colour} while a colour box is open (not sent yet)
@@ -186,23 +188,30 @@
       pill.classList.add("hidden");
     }
 
-    $("gamePath").textContent = S.game || "NOT FOUND - click Change...";
+    $("gamePath").textContent = S.game || "Not found — click Change...";
     $("gamePath").title = S.game || "";
     $("gamePath").classList.toggle("missing", !S.game);
+    $("gameMenuBtn").classList.toggle("missing", !S.game);
+    $("gameMenuBtn").title = S.game ? "Game folder: " + S.game : "Game folder not found — click to choose";
   }
 
   function renderStatus() {
     if (!S) return;
-    $("status").classList.toggle("warn", !!stripMsg);
-    $("statusLabel").textContent = stripMsg ? "CAN'T DO THAT:" : "LOOKS-ONLY MOD:";
-    $("statusIcon").style.visibility = stripMsg ? "hidden" : "";
+    const warn = !!stripMsg;
+    $("status").classList.toggle("warn", warn);
+    $("quietHint").classList.toggle("warn", warn);
+    $("statusLabel").textContent = warn ? "Can't do that" : "Fine online: looks only";
+    clear($("statusIcon")).appendChild(makeIcon(warn ? "warn" : "shield"));
     let sub = "Texture packs only change looks — fine for online play.";
     const st = selSticker();
     if (stripMsg) {
       sub = stripMsg;
     } else if (selLook()) {
-      sub = selLook().target ? "Pick a shape and colours on the right. A part left empty keeps the game's own colour."
+      sub = selLook().target ? (selLook().clothes ? "Pick a shape and colours on the right." : "Pick a shape and colours on the right. A part left empty keeps the game's own colour.")
         : "Pick the team that wears it on the right.";
+    } else if (selPatch()) {
+      sub = selPatch().target ? "Pick the place and set the size on the right; the 3D view shows the patch."
+        : "Pick the team that wears this patch on the right.";
     } else if (selSleeve()) {
       sub = selSleeve().target ? "Set the size and place on the right; the 3D view shows the logo on the jersey."
         : "Pick the team that wears this logo on the right.";
@@ -211,13 +220,13 @@
         ? "Check the sticker in the 3D view; Prev / Next moves it to another spot with the same panel."
         : "Drag the sticker on the field to move it, drag a corner to size it, use Turn on the right to turn it.";
     } else if (spotMode()) {
-      sub = "Pick the spot with Prev / Next in the 3D view, then click 'Put a Picture Here...'.";
+      sub = "Pick the spot with Prev / Next in the 3D view, then click 'Put a picture here...'.";
     } else if (!S.game) {
-      sub = "Super Mega Baseball 4 was not found. Click Change... (top right) and pick its folder.";
+      sub = "Super Mega Baseball 4 was not found. Click the settings button (top right) to pick its folder.";
     } else if (S.mode === "stadium") {
       sub = currentPiece
         ? (currentPiece.panels && currentPiece.panels.length
-            ? "Click a wall panel or drag a box, then click 'Put a Picture Here...'."
+            ? "Click a wall panel or drag a box, then click 'Put a picture here...'."
             : "Drag a box where your picture goes, or edit the whole piece in your photo editor.")
         : "Pick a park on the left, then choose a piece to change.";
     } else if (S.mode === "equipment") {
@@ -230,9 +239,10 @@
     const count = (S.changed || []).length, ns = stickers().length;
     $("changedSummary").textContent = (count
       ? count + " piece" + (count === 1 ? "" : "s") + " changed in this pack"
-      : "No pieces changed yet") + (ns ? " · " + ns + " sticker" + (ns === 1 ? "" : "s") : "") +
+      : sleeves().length || looks().length || patches().length ? "In this pack" : "No pieces changed yet") + (ns ? " · " + ns + " sticker" + (ns === 1 ? "" : "s") : "") +
       (sleeves().length ? " · " + sleeves().length + " sleeve logo" + (sleeves().length === 1 ? "" : "s") : "") +
-      (looks().length ? " · " + looks().length + " gear look" + (looks().length === 1 ? "" : "s") : "");
+      (looks().length ? " · " + looks().length + (looks().every((x) => x.clothes) ? " clothing item" : looks().some((x) => x.clothes) ? " gear and clothing item" : " gear look") + (looks().length === 1 ? "" : "s") : "") +
+      (patches().length ? " · " + patches().length + " patch" + (patches().length === 1 ? "" : "es") : "");
   }
 
   function renderLeft() {
@@ -366,6 +376,7 @@
 
     renderLookGroup(box);
     renderSleeveGroup(box);
+    renderPatchGroup(box);
     for (const grp of gearGroups) {
       box.appendChild(el("div", { cls: "group-hdr" }, el("span", { text: grp.title })));
       const grid = el("div", { cls: "gear-grid" });
@@ -439,9 +450,10 @@
   }
 
   function renderCenter() {
+    renderWhole();
     const st = selSticker();
     if (st) { renderStickerCenter(st); return; }
-    if (selSleeve() || selLook()) { renderSleeveCenter(selSleeve(), selLook()); return; }
+    if (selSleeve() || selLook() || selPatch()) { renderSleeveCenter(selSleeve(), selLook(), selPatch()); return; }
     $("stageField").classList.add("hidden");
     $("viewFlat").disabled = false;
     $("zoomTip").style.display = "";
@@ -565,6 +577,317 @@
     return out;
   }
 
+  // ---------- the whole park / the whole player ----------
+  // One Scene3D for both; the single-piece view (View3D) is left alone. The pack's changes are fetched again whenever the view
+  // opens or a piece changes while it is open.
+  let whole = false, W3 = null, wholeFor = null, wholeRun = 0, wholeMeta = null, wholePicked = null, wholeTex = [], wholeSeen = new Set();
+  const pw = { league: null, team: "", player: "", uniform: "Home", doing: "batting", parts: new Map() };
+  const NEAR = { near: 0.03, far: 60, speed: 1.2 }, FAR = { near: 0.4, far: 6000, speed: 25 };
+  const CAMS = [["home", "Behind home"], ["center", "Centre field"], ["first", "Right foul pole"], ["third", "Left foul pole"], ["above", "Overhead"]];
+
+  const wholeOk = () => !!S && !!S.game && (S.mode === "equipment" || (S.mode === "stadium" && !!S.park && S.park !== "StadiumShared"));
+  function showWholeProgress(pct, label, sub) {
+    const p = Math.max(0, Math.min(100, Math.round(pct || 0)));
+    $("wholeProgressCard").classList.remove("error");
+    $("wholeSpinner").classList.remove("hidden");
+    $("wholeStageLabel").textContent = label || "Reading the whole park...";
+    $("wholePct").textContent = p + "%";
+    $("wholeBarFill").style.width = p + "%";
+    $("wholeProgressSub").textContent = sub || "Only slow the first time — saved on your PC for next time.";
+    $("msgWhole").classList.remove("hidden");
+  }
+  function showWholeError(msg) {
+    $("wholeProgressCard").classList.add("error");
+    $("wholeSpinner").classList.add("hidden");
+    $("wholeStageLabel").textContent = msg || "Couldn't show the 3D view.";
+    $("wholeProgressSub").textContent = "Try switching back to One piece or picking another park.";
+    $("msgWhole").classList.remove("hidden");
+  }
+  function hideWholeProgress() {
+    $("msgWhole").classList.add("hidden");
+  }
+  function syncCamButtons() {
+    const cur = $("wholeCam").value || "home";
+    for (const b of document.querySelectorAll("#wholeCamBtns .cam-btn")) {
+      const act = b.dataset.cam === cur;
+      b.classList.toggle("active", act);
+      b.setAttribute("aria-pressed", String(act));
+    }
+  }
+  function syncWholeInfoUI() {
+    const isPlayer = wholeFor === "player";
+    const text = $("wholeText").textContent || "";
+    const showPick = !isPlayer && !!text && !!wholePicked;
+    $("wholeInfo").classList.toggle("quiet-empty", !showPick && !(isPlayer ? false : !!text && !$("wholeEdit").classList.contains("hidden")));
+    if (!isPlayer && text && !showPick && text !== "Click any part of the park to see what it is.") {
+      $("wholeInfo").classList.remove("quiet-empty");
+    }
+    $("wholePopTitle").textContent = isPlayer ? "What isn't shown" : "Whole park view";
+    $("wholePopBody").textContent = text || (isPlayer
+      ? "Shows your enabled gear changes on the selected player."
+      : "Click any part of the park to see what it is or jump straight to editing it.");
+  }
+  function sayWhole(text) {
+    if (!text) { hideWholeProgress(); return; }
+    const m = /(\d+)%/.exec(text);
+    if (m) {
+      const label = text.replace(/\s*:?\s*\d+%\s*$/, "").trim() || "Building the park...";
+      showWholeProgress(Number(m[1]), label + "...", "Only slow the first time — saved on your PC for next time.");
+    } else if (/can't|couldn't|error/i.test(text)) {
+      showWholeError(text);
+    } else {
+      showWholeProgress(0, text, "Only slow the first time — saved on your PC for next time.");
+    }
+  }
+
+  function renderWhole() {
+    const ok = wholeOk(), park = ok && S.mode === "stadium", on = ok && whole;
+    $("wholeBar").classList.toggle("hidden", !ok);
+    $("centerCol").classList.toggle("whole-on", on);
+    $("stageWhole").classList.toggle("hidden", !on);
+    $("wholeInfo").classList.toggle("hidden", !on);
+    $("parkTools").classList.toggle("hidden", !on || !park);
+    $("playerTools").classList.toggle("hidden", !on || park);
+    $("wholeBarHint").textContent = park ? "Click a part of the park to edit it" : "";
+    $("wholeBarHint").classList.toggle("hidden", !on || !park);
+    $("wholeOn").textContent = park ? "Whole park" : "On a player";
+    for (const [id, a] of [["wholeOff", !on], ["wholeOn", on]]) { $(id).classList.toggle("active", a); $(id).setAttribute("aria-pressed", String(a)); }
+    if (!on) {
+      $("wholeInfoPop").classList.add("hidden");
+      $("wholeInfoBtn").classList.remove("active");
+      $("wholeInfoBtn").setAttribute("aria-expanded", "false");
+      return;
+    }
+    const now = park ? S.park : "player";
+    if (now !== wholeFor) openWhole();
+    syncWholeInfoUI();
+  }
+
+  function openWhole() {
+    if (!W3) { W3 = Scene3D($("stageWhole")); W3.onPick(pickWhole); }
+    const now = S.mode === "stadium" ? S.park : "player";
+    W3.background(now === "player" ? getComputedStyle(document.body).getPropertyValue("--panel2").trim() || "#1b1f27" : "#93a7ba");
+    if (now !== wholeFor) {
+      wholeFor = now;
+      wholeRun++;
+      W3.clear();
+      for (const t of wholeTex) if (t) t.dispose();
+      wholeTex = []; wholeMeta = null; pw.parts.clear(); wholeSeen = new Set();
+      pickWhole(null);
+      if (now === "player") { W3.look([0.7, 1.25, 2.45], [0, 0.97, 0], NEAR); W3.sun(3, 6, 5); }
+      else { parkCam("home"); $("wholeCam").value = "home"; syncCamButtons(); W3.sun(60, 120, 50); }
+    }
+    if (now === "player") dressPlayer();
+    else if (wholeMeta) editsInPark();
+    else {
+      showWholeProgress(4, "Reading stadium files...", "Only slow the first time — saved on your PC for next time.");
+      call(pywebview.api.whole3d_start());
+    }
+  }
+
+  function wholeChanged() { if (whole && wholeOk()) openWhole(); }
+
+  // Nearest shapes first, each batch followed by the pictures it needs, so the park can be looked at while it fills up.
+  async function buildPark() {
+    if (wholeMeta || !wholeOk()) return;
+    const my = ++wholeRun, meta = await call(pywebview.api.whole3d());
+    if (!meta || my !== wholeRun) return;
+    wholeMeta = meta;
+    wholeTex = meta.pictures.map(() => null);
+    const all = meta.groups.length;
+    for (let i = 0; i < all;) {
+      const ids = [];
+      for (let n = 0; i < all && (!ids.length || n + meta.groups[i].tris < 90000); i++) { ids.push(i); n += meta.groups[i].tris; }
+      const got = await call(pywebview.api.whole3d_shapes(ids));
+      if (!got || my !== wholeRun) return;
+      for (let k = 0; k < ids.length; k++) {
+        const g = meta.groups[ids[k]];
+        const buf = await buffers(got[k], { pos: Float32Array, uv: Float32Array, tri: Uint32Array });
+        if (my !== wholeRun) return;
+        W3.add(ids[k], buf, { color: g.tint, mode: g.mode, shared: true, order: g.mode === "blend" ? 1 : 0 });
+      }
+      await parkPictures([...new Set(ids.map((k) => meta.groups[k].tex))].filter((t) => t !== null && !wholeTex[t]), my);
+      if (my !== wholeRun) return;
+      if (i < all) {
+        const pct = 50 + Math.round(50 * i / all);
+        showWholeProgress(pct, "Building the park and loading textures...", "Only slow the first time — saved on your PC for next time.");
+      } else {
+        hideWholeProgress();
+      }
+    }
+    wholeSeen = new Set(meta.pictures.map((p, i) => (p.edited ? i : -1)).filter((i) => i >= 0));
+    await parkStickers(my);
+  }
+
+  async function parkPictures(nums, my) {
+    if (!nums.length) return;
+    const got = await call(pywebview.api.whole3d_pictures(nums));
+    if (!got || my !== wholeRun) return;
+    await Promise.all(got.map((url, k) => new Promise((done) => W3.texture(url, true, (t) => {
+      if (my !== wholeRun) { t.dispose(); done(); return; }
+      if (wholeTex[nums[k]]) wholeTex[nums[k]].dispose();
+      wholeTex[nums[k]] = t;
+      wholeMeta.groups.forEach((g, i) => { if (g.tex === nums[k]) W3.paint(i, t); });
+      done();
+    }))));
+  }
+
+  // The pack changed since: the pictures edited now, and those edited before, once more; and the stickers.
+  async function editsInPark() {
+    const my = wholeRun, meta = await call(pywebview.api.whole3d());
+    if (!meta || my !== wholeRun) return;
+    wholeMeta.pictures = meta.pictures;
+    const now = new Set(meta.pictures.map((p, i) => (p.edited ? i : -1)).filter((i) => i >= 0));
+    const again = [...new Set([...now, ...wholeSeen])].filter((i) => wholeTex[i]);
+    wholeSeen = now;
+    await parkPictures(again, my);
+    if (my === wholeRun) await parkStickers(my);
+  }
+
+  let stickersShown = 0;
+  async function parkStickers(my) {
+    const list = (S.stickers || []).length ? await call(pywebview.api.sticker_view()) : [];
+    if (!list || my !== wholeRun) return;
+    for (; stickersShown > 0; stickersShown--) W3.drop("s" + stickersShown);
+    for (const st of list) {
+      if (!st.quad) continue;
+      const id = "s" + ++stickersShown;
+      W3.add(id, { pos: new Float32Array(st.quad.flat()), uv: new Float32Array([0, 1, 1, 1, 1, 0, 0, 0]), tri: new Uint32Array([0, 1, 2, 0, 2, 3]) },
+        { mode: "blend", order: 2 });
+      W3.texture(st.png, true, (t) => W3.paint(id, t));
+    }
+  }
+
+  function parkCam(id) {
+    const wall = (x, z) => Math.min(Math.max(W3.reach([x * 5, 1.2, z * 5], [x, 0, z], 50) || 95, 60), 135);
+    if (id === "home") W3.look([-8.3, 3.6, 8.3], [35, 1, -35], FAR);
+    else if (id === "center") { const d = (wall(0.707, -0.707) - 6) * 0.707; W3.look([d, 10, -d], [6, 0, -6], FAR); }
+    else if (id === "first") W3.look([wall(1, 0) - 3, 9, -2], [12, 0, -14], FAR);
+    else if (id === "third") W3.look([2, 9, 3 - wall(0, -1)], [14, 0, -12], FAR);
+    else W3.look([42, 190, -41.9], [42, 0, -42], FAR);
+  }
+
+  function pickWhole(id) {
+    wholePicked = null;
+    const g = wholeMeta && id !== null && wholeMeta.groups[id];
+    const p = g && g.tex !== null ? wholeMeta.pictures[g.tex] : null;
+    if (typeof id === "string" && id[0] === "s") $("wholeText").textContent = "One of your stickers";
+    else if (g) {
+      wholePicked = p && p.key;
+      $("wholeText").textContent = p && p.key ? p.label : p && p.label ? p.label + " (can't be changed here)"
+        : (g.name || "plain part").replace(/_/g, " ") + (S.advanced ? " (can't be changed)" : ' (turn on "Show every piece" to look for it)');
+    } else $("wholeText").textContent = wholeFor === "player" ? "" : "Click any part of the park to see what it is.";
+    $("wholeEdit").classList.toggle("hidden", !wholePicked);
+    syncWholeInfoUI();
+  }
+
+  function fill(sel, rows, value) {
+    clear(sel);
+    for (const [v, text] of rows) sel.appendChild(el("option", { value: v, text, selected: v === value }));
+    sel.classList.toggle("hidden", !rows.length);
+  }
+  async function playerBoxes() {
+    if (!teamList) { const r = await quiet(pywebview.api.list_teams()); teamList = r.ok || []; }
+    const lg = teamList.find((g) => g.id === pw.league) || teamList[0];
+    pw.league = lg ? lg.id : null;
+    const t = lg && lg.teams.find((x) => x.id === pw.team);
+    if (!t) pw.team = pw.player = "";
+    if (t && !t.uniforms.includes(pw.uniform)) pw.uniform = t.uniforms[0];
+    const key = pw.league + "|" + pw.team;
+    if (t && !rosters[key]) { const r = await quiet(pywebview.api.list_players(pw.league, pw.team)); rosters[key] = r.ok || []; }
+    const men = t ? rosters[key] || [] : [];
+    if (t && !men.some((p) => p.id === pw.player)) pw.player = men.length ? men[0].id : "";
+    fill($("pwLeague"), teamList.map((g) => [g.id, g.name]), pw.league);
+    fill($("pwTeam"), [["", "Sample player"]].concat(lg ? lg.teams.map((x) => [x.id, x.name]) : []), pw.team);
+    fill($("pwPlayer"), men.map((p) => [p.id, (POSITIONS[p.position] || "?") + " · " + p.name + " #" + p.number]), pw.player);
+    fill($("pwUniform"), t ? t.uniforms.map((u) => [u, u]) : [], pw.uniform);
+    $("pwDoing").value = pw.doing;
+  }
+
+  async function dressPlayer() {
+    const my = ++wholeRun;
+    if (!pw.parts.size) sayWhole("Getting the player dressed. The first time takes a few seconds...");
+    await playerBoxes();
+    if (my !== wholeRun) return;
+    const r = await call(pywebview.api.player3d(pw.team ? pw.league : null, pw.team || null, pw.player || null, pw.uniform, pw.doing, [...pw.parts.keys()]));
+    if (my !== wholeRun) return;
+    if (!r) { sayWhole("This player can't be shown."); return; }
+    const now = new Set(r.parts.map((p) => p.id));
+    for (const p of r.parts) {
+      if (!p.pos) { pw.parts.delete(p.id); pw.parts.set(p.id, p.name); continue; }       // the newest last
+      const kinds = { pos: Float32Array, uv: Float32Array, tri: Uint32Array };
+      if (p.nrm) kinds.nrm = Float32Array;
+      const buf = await buffers(p, kinds);
+      const url = (u, colour) => new Promise((done) => (u ? W3.texture(u, colour, done) : done(null)));
+      const [map, bumps] = await Promise.all([url(p.image, true), url(p.normal, false)]);
+      if (my !== wholeRun) { if (map) map.dispose(); if (bumps) bumps.dispose(); return; }
+      W3.add(p.id, buf, { smooth: true, mode: "solid" });
+      W3.paint(p.id, map, bumps);
+      pw.parts.set(p.id, p.name);
+    }
+    W3.show(now);
+    for (const id of [...pw.parts.keys()]) {                    // keep some of what was worn before: switching back is instant
+      if (pw.parts.size <= 80) break;
+      if (!now.has(id)) { W3.drop(id); pw.parts.delete(id); }
+    }
+    sayWhole("");
+    $("wholeText").textContent = r.missing;
+    syncWholeInfoUI();
+  }
+
+  function wireWhole() {
+    fill($("wholeCam"), CAMS, "home");
+    const camBox = clear($("wholeCamBtns"));
+    for (const [id, label] of CAMS) {
+      camBox.appendChild(el("button", {
+        type: "button",
+        cls: "cam-btn" + (id === "home" ? " active" : ""),
+        "data-cam": id,
+        "aria-pressed": String(id === "home"),
+        text: label,
+        onclick: () => {
+          $("wholeCam").value = id;
+          parkCam(id);
+          syncCamButtons();
+        },
+      }));
+    }
+    $("wholeCam").addEventListener("change", () => { parkCam($("wholeCam").value); syncCamButtons(); });
+    $("wholeOff").prepend(makeIcon("image"));
+    $("wholeOn").prepend(makeIcon("cube"));
+    $("wholeInfoBtn").appendChild(makeIcon("info"));
+    $("wholeInfoBtn").addEventListener("click", (e) => {
+      e.stopPropagation();
+      const open = $("wholeInfoPop").classList.toggle("hidden") === false;
+      $("wholeInfoBtn").classList.toggle("active", open);
+      $("wholeInfoBtn").setAttribute("aria-expanded", String(open));
+    });
+    $("wholeOff").addEventListener("click", () => { whole = false; renderCenter(); });
+    $("wholeOn").addEventListener("click", () => {
+      if (whole || !wholeOk()) return;
+      whole = true;
+      const t = (selLook() || selSleeve() || selPatch() || currentPiece || {}).target;       // whoever the open piece is for
+      if (S.mode === "equipment" && t && t.team_id) {
+        Object.assign(pw, { league: t.league, team: t.team_id, uniform: t.uniforms[0] || "Home" });
+        if (t.player && t.player.id) pw.player = t.player.id;
+      }
+      const same = wholeFor === (S.mode === "stadium" ? S.park : "player");
+      renderCenter();
+      if (same) openWhole();
+    });
+    $("wholeFly").addEventListener("click", () => {
+      const on = $("wholeFly").getAttribute("aria-pressed") !== "true";
+      $("wholeFly").setAttribute("aria-pressed", String(on));
+      $("wholeFly").classList.toggle("active", on);
+      W3.fly(on);
+      W3.canvas.focus();
+    });
+    $("wholeEdit").addEventListener("click", () => { const k = wholePicked; if (!k) return; whole = false; selectPiece(k); });
+    for (const [id, k] of [["pwLeague", "league"], ["pwTeam", "team"], ["pwPlayer", "player"], ["pwUniform", "uniform"], ["pwDoing", "doing"]]) {
+      $(id).addEventListener("change", () => { pw[k] = $(id).value; dressPlayer(); });
+    }
+  }
+
   // Equipment: the piece in sample team colours on a plain player (bat and ball alone).
   async function syncGear3d() {
     if (!mounted3d) { View3D.mount($("stage3d")); View3D.onPlace(placeText); mounted3d = true; }
@@ -590,7 +913,7 @@
 
   async function sync3d() {
     const st = selSticker();
-    if (selSleeve() || selLook()) { if (!$("stage3d").classList.contains("hidden")) liveSleeve(); return; }
+    if (selSleeve() || selLook() || selPatch()) { if (!$("stage3d").classList.contains("hidden")) liveSleeve(); return; }
     if (currentPiece && S && S.mode === "equipment" && !$("stage3d").classList.contains("hidden")) return syncGear3d();
     if (!(currentPiece || st) || !S || S.mode !== "stadium" || S.park === "StadiumShared" ||
         $("stage3d").classList.contains("hidden")) return;
@@ -669,7 +992,7 @@
 
   function render3dHint() {
     const { i, n } = place3d, st = selSticker();
-    let t = S && S.mode === "equipment" ? (selSleeve() ? "Plain jersey" : selLook() ? "Your colours, sample ones for the rest" : "Sample team colours") +
+    let t = S && S.mode === "equipment" ? (selSleeve() ? "Plain jersey" : selPatch() ? "Plain cloth" : selLook() ? "Your colours, sample ones for the rest" : "Sample team colours") +
         (n > 1 ? " · " + (i < 0 ? "right and left" : i ? "left" : "right") : "")
       : !n ? "" : i >= 0 ? "Place " + (i + 1) + " of " + n
       : (n === 1 ? "1 place uses this picture" : n + " places use this picture");
@@ -731,12 +1054,72 @@
       } else if (target) say("Uniforms: " + target.uniforms.join(", "));
     }
     for (const w of (target && target.warn) || []) say(w, "warn-box");
+    if (target && target.team_id && (target.twins || []).length) {
+      box.appendChild(el("button", { type: "button", cls: "btn block", disabled: saving, text: "Make them different for me...",
+        title: "Change one hidden option in the league save, so the game can tell these uniforms apart", onclick: () => makeDifferent(target) }));
+    }
+    if (S && (S.tags || []).length) {
+      box.appendChild(el("button", { type: "button", cls: "btn block ghost", disabled: saving, text: "Earlier uniform changes...", onclick: earlierChanges }));
+    }
+  }
+
+  // Uniforms the game can't tell apart: a hidden change in the league save, asked about every time (smb4/uniformtag.py).
+  async function makeDifferent(t) {
+    const p = await call(pywebview.api.tag_plan(t.league, t.team_id, t.uniforms));
+    if (!p) return;
+    if (!p.question) {
+      tagShow(p.state);
+      ui.toast("The game can tell these uniforms apart already. This pack uses them as they are now: save it to keep that.");
+      return;
+    }
+    if (!(await ui.confirm("Make them different", p.question + "\n\nClose the game before you continue.", "Change my save", "Cancel"))) return;
+    tagDone(await call(pywebview.api.tag_apply(true)), "The uniforms are different to the game now. Save this pack to keep its gear on them.");
+  }
+
+  function tagShow(state) {
+    afterSleeves(state);
+    if (currentPiece && S.mode === "equipment") selectGear(currentPiece.key);
+  }
+
+  async function tagDone(r, text) {
+    if (!r) return;
+    tagShow(r);
+    if (r.tag_warn) await ui.alert(T(), r.tag_warn, true);
+    if ((r.left || []).length) await ui.alert(T(), "Left as it is, because it was restyled in the game since: " + r.left.join(", ") + ".");
+    if (r.packs.length && await ui.confirm("Update your other packs", "These packs were made for the uniforms as they were:\n" +
+        r.packs.map((p) => p.name).join("\n") + "\nUpdate them too, so their gear stays where it was?", "Update them", "Leave them")) {
+      if (await call(pywebview.api.tag_update_packs(r.packs.map((p) => p.id))) !== undefined) text += " Your other packs are updated: apply them again in the mod manager.";
+    }
+    ui.toast(text);
+  }
+
+  async function earlierChanges() {
+    let pick;
+    const rows = S.tags.map((t) => el("div", { cls: "stack" }, el("div", { text: t.team + " (" + t.league + "), " + t.when }),
+      el("div", { cls: "muted small-note", text: t.text }),
+      el("div", { cls: "wear-chips" }, el("button", { type: "button", cls: "btn", text: "Undo", "aria-label": "Undo the change to the " + t.team, onclick: () => pick(t.id) }))));
+    const id = await ui.modal("Earlier uniform changes", el("div", { cls: "stack", style: { gap: "14px" } }, rows), [{ text: "Close", value: null, cancel: true }],
+      { onOpen: (done) => { pick = done; } });
+    if (id === null) return;
+    const p = await call(pywebview.api.tag_undo(id));
+    if (!p || !(await ui.confirm("Undo this change", p.question + "\n\nClose the game before you continue.", "Put it back", "Cancel"))) return;
+    tagDone(await call(pywebview.api.tag_undo(id, true)), "The uniforms are as they were. Save this pack to keep it in step.");
+  }
+
+  // A button per item under its group's name; gives the picked item's id or null.
+  function pickGrouped(title, items) {
+    let pick;
+    const groups = [...new Set(items.map((x) => x.group))].map((g) => el("div", { cls: "stack" }, el("div", { cls: "label", text: g }),
+      el("div", { cls: "wear-chips" }, items.filter((x) => x.group === g).map((x) =>
+        el("button", { type: "button", cls: "btn", text: x.label, onclick: () => pick(x.id) })))));
+    return ui.modal(title, el("div", { cls: "stack", style: { gap: "14px" } }, groups), [{ text: "Cancel", value: null, cancel: true }],
+      { onOpen: (done) => { pick = done; } });
   }
 
   // Everyone / one team on a piece of gear: a chip per version of the piece in this pack.
   function renderWear(p) {
     const box = clear($("gearWear")), saving = !!(S && S.saving);
-    box.appendChild(el("div", { cls: "label", text: "Who Wears It" }));
+    box.appendChild(el("div", { cls: "label", text: "Who wears it" }));
     if (p.fixed) { box.appendChild(el("div", { cls: "muted small-note", text: "Everyone. The game has one ball for all teams." })); return; }
     box.appendChild(el("div", { cls: "wear-chips" },
       (p.versions || []).map((v) => el("button", { type: "button", cls: "chip" + (v.key === p.key ? " active" : ""),
@@ -783,7 +1166,7 @@
     const list = sleeves();
     box.appendChild(el("div", { cls: "group-hdr" }, el("span", { text: "Sleeve logos" }), el("span", { text: String(list.length) })));
     box.appendChild(el("button", { type: "button", cls: "btn block add-sticker", disabled: busy || !!S.saving,
-      title: "Put your own .png on one team's jersey sleeves", onclick: addSleeve }, makeIcon("shirt"), "Add a Sleeve Logo..."));
+      title: "Put your own .png on one team's jersey sleeves", onclick: addSleeve }, makeIcon("shirt"), "Add a sleeve logo..."));
     for (const s of list) {
       const t = s.target;
       box.appendChild(el("button", { type: "button", cls: "piece-row" + (slvSel === s.n ? " sel" : ""), title: "Sleeve logo " + s.n,
@@ -797,7 +1180,7 @@
 
   function selectSleeve(n) {
     slvSel = n;
-    lookSel = null;
+    lookSel = patSel = null;
     slvDraft = null;
     currentPiece = null;
     afterSleeves();
@@ -809,12 +1192,14 @@
     slvDraft = lookDraft = null;
     if (slvSel !== null && !selSleeve()) slvSel = null;
     if (lookSel !== null && !selLook()) lookSel = null;
+    if (patSel !== null && !selPatch()) patSel = null;
     syncChangedFromState();
     renderLeft();
     renderTabs();
     renderCenter();
     renderRight();
     renderStatus();
+    wholeChanged();                                   // the player in the 3D view wears it at once
   }
 
   async function addSleeve() {
@@ -831,9 +1216,9 @@
     afterSleeves(r || undefined);
   }
 
-  function renderSleeveCenter(s, look) {
+  function renderSleeveCenter(s, look, patch) {
     $("canvasBar").classList.remove("hidden");
-    $("canvasTitle").textContent = look ? look.label + " - " + lookWho(look) : "Sleeve logo" + (s.target ? " - " + s.target.team : "");
+    $("canvasTitle").textContent = look ? look.label + " - " + lookWho(look) : patch ? patch.label + " - " + lookWho(patch) : "Sleeve logo" + (s.target ? " - " + s.target.team : "");
     for (const id of ["zoomFit", "zoom100", "zoomIn", "zoomOut", "zoomPct", "selectionPill"]) $(id).style.display = "none";
     for (const id of ["viewTabs", "stageEmpty", "texFrame", "stagePrev", "stageField", "canvasHint"]) $(id).classList.add("hidden");
     for (const id of ["stage3d", "hint3d"]) $(id).classList.remove("hidden");
@@ -845,7 +1230,7 @@
   async function liveSleeve() {
     if (slvLive) { slvAgain = true; return; }
     slvLive = true;
-    try { do { slvAgain = false; await (selLook() ? syncLook3d() : syncSleeve3d()); } while (slvAgain); } finally { slvLive = false; }
+    try { do { slvAgain = false; await (selLook() ? syncLook3d() : selPatch() ? syncPatch3d() : syncSleeve3d()); } while (slvAgain); } finally { slvLive = false; }
   }
 
   async function syncSleeve3d() {
@@ -888,14 +1273,14 @@
 
   function renderLookGroup(box) {
     const list = looks();
-    box.appendChild(el("div", { cls: "group-hdr" }, el("span", { text: "Gear looks" }), el("span", { text: String(list.length) })));
+    box.appendChild(el("div", { cls: "group-hdr" }, el("span", { text: "Gear and clothes" }), el("span", { text: String(list.length) })));
     box.appendChild(el("button", { type: "button", cls: "btn block add-sticker", disabled: busy || !!S.saving,
-      title: "A new shape or exact colours for one team or one player", onclick: addLook }, "Add a Gear Look..."));
+      title: "A new shape or exact colours for one team or one player", onclick: addLook }, "Add gear or clothes..."));
     for (const x of list) {
       const t = x.target, shape = x.styles.find((s) => s.id === x.style);
       box.appendChild(el("button", { type: "button", cls: "piece-row" + (lookSel === x.n ? " sel" : ""), title: "Gear look " + x.n,
         onclick: () => selectLook(x.n) },
-      el("div", { cls: "piece-thumb look-dots" }, Object.values(x.colours).slice(0, 4).map((c) => el("span", { style: { background: c } }))),
+      el("div", { cls: "piece-thumb look-dots" }, x.parts.map((p) => x.colours[p.id] || p.usual).filter(Boolean).slice(0, 4).map((c) => el("span", { style: { background: c } }))),
       el("div", { cls: "piece-meta" },
         el("div", { cls: "piece-title", text: lookWho(x) }),
         el("div", { cls: "piece-sub", text: x.label + (x.style === "game" ? "" : " · " + shape.label) + (t && t.player ? " · " + t.team : "") }))));
@@ -904,7 +1289,7 @@
 
   function selectLook(n) {
     lookSel = n;
-    slvSel = null;
+    slvSel = patSel = null;
     currentPiece = null;
     afterSleeves();
   }
@@ -913,8 +1298,7 @@
     if (busy || S.saving) return;
     if (!lookPieces) lookPieces = await call(pywebview.api.look_pieces());
     if (!lookPieces) return;
-    const piece = await ui.modal("Add a Gear Look", "What should look different?",
-      lookPieces.map((p) => ({ text: p.label, value: p.id })).concat([{ text: "Cancel", value: null, cancel: true }]));
+    const piece = await pickGrouped("What should look different?", lookPieces);
     if (!piece) return;
     const before = new Set(looks().map((x) => x.n));
     const r = await call(pywebview.api.add_look(piece));
@@ -945,17 +1329,18 @@
       slvShown = "";
       View3D.setOutline(b.pos, b.tri);
       View3D.setPiece(list, r.ok.image);
+      if (x.piece === "neck" && list[0]) View3D.go(0);
     } else {
       View3D.setImage(r.ok.image);
     }
-    msg3d("");
+    msg3d(fresh && !r.ok.places.length ? "The game has none of its own: pick another shape to see one." : "");
   }
 
   const lookCall = async (promise) => { afterSleeves((await call(promise)) || undefined); };
   const lookColours = (colours) => lookCall(pywebview.api.update_look(lookSel, { colours }));
 
   // The whole team, or one of its players (the game finds them by face, hair, body and hands).
-  function playerPicker(box, x) {
+  function playerPicker(box, x, pick) {
     clear(box);
     const t = x.target;
     if (!t || !t.team_id) { if (t && t.player) box.appendChild(el("div", { cls: "muted small-note", text: "Player: " + t.player.name })); return; }
@@ -972,17 +1357,17 @@
     for (const p of rosters[key]) {
       sel.appendChild(el("option", { value: p.id, text: (POSITIONS[p.position] || "?") + " · " + p.name + " #" + p.number, selected: p === mine }));
     }
-    sel.addEventListener("change", () => { if (sel.value !== "?") lookCall(pywebview.api.set_look_player(x.n, sel.value || null)); });
+    sel.addEventListener("change", () => { if (sel.value !== "?") pick(sel.value || null); });
     box.appendChild(sel);
   }
 
   function renderLookRight(x) {
     const saving = !!S.saving;
-    $("rightTitle").textContent = "This Gear Look";
+    $("rightTitle").textContent = x.clothes ? "These clothes" : "This gear look";
     $("lookName").textContent = x.label;
     $("lookNote").textContent = x.note;
     teamPicker($("lookTeam"), x.target, (league, team, uniforms) => lookCall(pywebview.api.set_look_team(x.n, league, team, uniforms)));
-    playerPicker($("lookPlayer"), x);
+    playerPicker($("lookPlayer"), x, (id) => lookCall(pywebview.api.set_look_player(x.n, id)));
     const st = clear($("lookStyles"));
     $("lookStyleBlock").classList.toggle("hidden", x.styles.length < 2);
     for (const s of x.styles) {
@@ -990,10 +1375,12 @@
         "aria-pressed": String(s.id === x.style), onclick: () => lookCall(pywebview.api.update_look(x.n, { style: s.id })) }, s.label));
     }
     const box = clear($("lookColours"));
+    $("lookColourBlock").classList.toggle("hidden", !x.parts.length || (x.clothes && x.style === "game"));
+    $("lookColourNote").textContent = "Pick a colour or type its hex code. Empty the box to get the " + (x.clothes ? "usual colour back." : "game's own colour back.");
     for (const p of x.parts) {
       const c = x.colours[p.id];
-      const pick = el("input", { type: "color", value: (c || "#808080").toLowerCase(), cls: c ? "" : "unset", disabled: saving, "aria-label": p.label + " colour" });
-      const hex = el("input", { type: "text", value: c || "", placeholder: "Game's own", maxLength: 7, spellcheck: false, disabled: saving,
+      const pick = el("input", { type: "color", value: (c || p.usual || "#808080").toLowerCase(), cls: c || p.usual ? "" : "unset", disabled: saving, "aria-label": p.label + " colour" });
+      const hex = el("input", { type: "text", value: c || "", placeholder: p.usual || p.unset || (x.clothes ? "None" : "Game's own"), maxLength: 7, spellcheck: false, disabled: saving,
         "aria-label": p.label + " colour as hex" });
       pick.addEventListener("input", () => { hex.value = pick.value.toUpperCase(); lookDraft = { [p.id]: pick.value }; liveSleeve(); });
       pick.addEventListener("change", () => lookColours({ [p.id]: pick.value }));
@@ -1003,37 +1390,174 @@
       });
       box.appendChild(el("div", { cls: "look-row" }, el("span", { text: p.label }), pick, hex));
     }
-    for (const id of ["lookUndoBtn", "lookRemoveBtn"]) $(id).disabled = saving;
+    $("lookLogoBtn").classList.toggle("hidden", x.piece !== "neck" || x.style === "game");
+    for (const id of ["lookUndoBtn", "lookRemoveBtn", "lookLogoBtn"]) $(id).disabled = saving;
   }
 
   function wireLooks() {
+    $("lookLogoBtn").addEventListener("click", () => addPatch(lookSel));
     $("lookUndoBtn").addEventListener("click", () => lookCall(pywebview.api.undo_look()));
     $("lookRemoveBtn").addEventListener("click", async () => {
       const x = selLook();
-      if (!x || !(await ui.confirm(T(), "Take this gear look out of the pack?", "Remove Gear Look", "Keep it"))) return;
+      if (!x || !(await ui.confirm(T(), "Take this look out of the pack?", "Remove look", "Keep it"))) return;
       lookCall(pywebview.api.remove_look(x.n));
     });
   }
 
+  // ---------- patches ----------
+  function patches() { return (S && S.patches) || []; }
+  function selPatch() { return S && S.mode === "equipment" && patSel !== null ? patches().find((x) => x.n === patSel) || null : null; }
+
+  function renderPatchGroup(box) {
+    const list = patches();
+    box.appendChild(el("div", { cls: "group-hdr" }, el("span", { text: "Patches" }), el("span", { text: String(list.length) })));
+    box.appendChild(el("button", { type: "button", cls: "btn block add-sticker", disabled: busy || !!S.saving,
+      title: "Put your own .png on a jersey, cap, helmet, pants or turtleneck", onclick: () => addPatch() }, "Add a patch..."));
+    for (const x of list) {
+      box.appendChild(el("button", { type: "button", cls: "piece-row" + (patSel === x.n ? " sel" : ""), title: "Patch " + x.n,
+        onclick: () => selectPatch(x.n) },
+      el("div", { cls: "piece-thumb" }, el("img", { src: x.thumb, alt: "" })),
+      el("div", { cls: "piece-meta" },
+        el("div", { cls: "piece-title", text: lookWho(x) }),
+        el("div", { cls: "piece-sub", text: x.label + (x.target ? " · " + (x.target.player ? x.target.team : x.target.uniforms.join(", ")) : "") }))));
+    }
+  }
+
+  function selectPatch(n) {
+    patSel = n;
+    slvSel = lookSel = null;
+    currentPiece = null;
+    afterSleeves();
+  }
+
+  async function readPlaces() {
+    if (!patPlaces) patPlaces = await call(pywebview.api.patch_places());
+    return patPlaces;
+  }
+
+  async function addPatch(look) {                     // look: a collar's logo, for whoever wears it
+    if (busy || S.saving || !(await readPlaces())) return;
+    const place = await pickGrouped("Where should the patch go?", look ? patPlaces.filter((p) => p.id.startsWith("collar_")) : patPlaces);
+    if (!place) return;
+    const before = new Set(patches().map((x) => x.n));
+    const r = await call(pywebview.api.add_patch(place, null, look || null));
+    if (!r) return;                                   // cancelled, or the refusal was shown
+    S = r;
+    selectPatch(r.patches.find((x) => !before.has(x.n)).n);
+  }
+
+  async function syncPatch3d() {
+    const x = selPatch(), t = x && x.target;
+    if (!x) return;
+    if (!mounted3d) { View3D.mount($("stage3d")); View3D.onPlace(placeText); mounted3d = true; }
+    View3D.resize();
+    View3D.closeUp(true);
+    const id = ["patch", x.place, slvBody, t && t.team_id, t && t.uniforms[0], t && t.player && t.player.name].join("|"), my = ++token3d, fresh = shown3d !== id;
+    if (fresh) { placeText(-1, 0); msg3d("Reading the clothes in 3D..."); }
+    const r = await quiet(pywebview.api.patch3d(x.n, slvBody, fresh, slvDraft));
+    if (my !== token3d) return;
+    if (r.error) { msg3d(r.error); return; }
+    if (fresh) {
+      const list = [];
+      for (const pl of r.ok.places) list.push(await buffers(pl, { pos: Float32Array, uv: Float32Array, tri: Uint32Array }));
+      const b = await buffers(r.ok.body, { pos: Float32Array, tri: Uint32Array });
+      if (my !== token3d) return;
+      list[0].view = r.ok.view;
+      if (list[1]) list[1].rest = true;                // the camera goes to the spot of the patch
+      shown3d = id;
+      outline3d = focused3d = null;
+      slvShown = "";
+      View3D.setOutline(b.pos, b.tri);
+      View3D.setPiece(list, r.ok.image);
+      if (list[1] || r.ok.view) View3D.go(0);
+    } else if (r.ok.places) {                         // a collar: its cloth goes round the logo
+      const list = [];
+      for (const pl of r.ok.places) list.push(await buffers(pl, { pos: Float32Array, uv: Float32Array, tri: Uint32Array }));
+      if (my !== token3d) return;
+      View3D.setPiece(list, r.ok.image, true);
+    } else {
+      View3D.setImage(r.ok.image);
+    }
+    msg3d("");
+  }
+
+  const patCall = (promise) => sleeveCall(promise);
+  function renderPatchRight(x) {
+    $("rightTitle").textContent = "This patch";
+    $("patThumb").src = x.thumb;
+    $("patName").textContent = "Patch " + x.n;
+    $("patNote").textContent = x.note || "";
+    teamPicker($("patTeam"), x.target, (league, team, uniforms) => patCall(pywebview.api.set_patch_team(x.n, league, team, uniforms)));
+    playerPicker($("patPlayer"), x, (id) => patCall(pywebview.api.set_patch_player(x.n, id)));
+    const sel = clear($("patPlace"));
+    if (!patPlaces) readPlaces().then((l) => { if (l) renderRight(); });
+    for (const g of new Set((patPlaces || []).map((p) => p.group))) {
+      sel.appendChild(el("optgroup", { label: g }, patPlaces.filter((p) => p.group === g).map((p) => el("option", { value: p.id, text: p.label, selected: p.id === x.place }))));
+    }
+    renderNumbers("pat_", PAT, Object.assign({}, x, slvDraft));
+    $("patHideRow").classList.toggle("hidden", !x.can_hide);
+    $("patHide").checked = x.hide_logo;
+    $("patBody").value = slvBody;
+    $("patBodyBlock").classList.toggle("hidden", !!(x.target && x.target.player) || !["jersey", "pants"].includes(x.part));
+    for (const id of ["patPlace", "patHide", "patPicBtn", "patUndoBtn", "patRemoveBtn"]) $(id).disabled = !!S.saving;
+  }
+
+  function wirePatches() {
+    for (const [v, text] of BODIES) $("patBody").appendChild(el("option", { value: v, text }));
+    $("patBody").addEventListener("change", () => { slvBody = $("patBody").value; liveSleeve(); });
+    $("patPlace").addEventListener("change", () => patCall(pywebview.api.update_patch(patSel, { place: $("patPlace").value })));
+    $("patHide").addEventListener("change", () => patCall(pywebview.api.update_patch(patSel, { hide_logo: $("patHide").checked })));
+    wireNumbers("pat_", PAT, selPatch, (n, v) => patCall(pywebview.api.update_patch(n, v)));
+    $("patPicBtn").addEventListener("click", async () => { const r = await call(pywebview.api.patch_picture(patSel)); if (r) afterSleeves(r); });
+    $("patUndoBtn").addEventListener("click", async () => { const r = await call(pywebview.api.undo_patch()); if (r) afterSleeves(r); });
+    $("patRemoveBtn").addEventListener("click", async () => {
+      const x = selPatch();
+      if (!x || !(await ui.confirm(T(), "Take this patch out of the pack?", "Remove patch", "Keep it"))) return;
+      patCall(pywebview.api.remove_patch(x.n));
+    });
+  }
+
   const SLV = { size: 100, up: 100, front: 100, turn: 1 };   // metres -> centimetres; degrees stay
-  function renderSleeveNumbers(s) {
-    for (const [k, f] of Object.entries(SLV)) {
+  const PAT = { size: 100, up: 100, across: 100, turn: 1 };
+  function renderNumbers(pre, map, s) {
+    for (const [k, f] of Object.entries(map)) {
       const v = String(num(s[k] * f));
-      for (const id of ["slv_" + k, "slv_" + k + "_n"]) if (document.activeElement !== $(id)) $(id).value = v;
+      for (const id of [pre + k, pre + k + "_n"]) if (document.activeElement !== $(id)) $(id).value = v;
     }
   }
 
   function renderSleeveRight(s) {
-    $("rightTitle").textContent = "This Sleeve Logo";
+    $("rightTitle").textContent = "This sleeve logo";
     $("slvThumb").src = s.thumb;
     $("slvName").textContent = "Sleeve logo " + s.n;
     $("slvWhere").textContent = SIDE_TEXT[sideOf(s)];
     teamPicker($("slvTeam"), s.target, (league, team, uniforms) => sleeveCall(pywebview.api.set_sleeve_team(s.n, league, team, uniforms)));
     document.querySelectorAll("[data-side]").forEach((b) => b.classList.toggle("active", b.dataset.side === sideOf(s)));
-    renderSleeveNumbers(Object.assign({}, s, slvDraft));
+    renderNumbers("slv_", SLV, Object.assign({}, s, slvDraft));
     $("slvBody").value = slvBody;
     const saving = !!S.saving;
     for (const id of ["slvPicBtn", "slvUndoBtn", "slvRemoveBtn"]) $(id).disabled = saving;
+  }
+
+  // Slider + number box per setting: live in 3D while the slider moves, sent to `update` when it is let go.
+  function wireNumbers(pre, map, get, update) {
+    for (const [k, f] of Object.entries(map)) {
+      const slider = $(pre + k), box = $(pre + k + "_n");
+      slider.addEventListener("input", () => {
+        slvDraft = { [k]: parseFloat(slider.value) / f };
+        box.value = slider.value;
+        liveSleeve();
+      });
+      const send = (from) => () => {
+        const s = get(), v = parseFloat(from.value) / f;
+        if (!s) return;
+        if (!isFinite(v)) { renderNumbers(pre, map, s); return; }
+        from.blur();                                   // so the kept value is shown again
+        update(s.n, { [k]: v });
+      };
+      slider.addEventListener("change", send(slider));
+      box.addEventListener("change", send(box));
+    }
   }
 
   function wireSleeves() {
@@ -1042,23 +1566,7 @@
     document.querySelectorAll("[data-side]").forEach((b) => b.addEventListener("click", () => {
       if (slvSel !== null) sleeveCall(pywebview.api.update_sleeve(slvSel, { sides: b.dataset.side === "both" ? ["left", "right"] : [b.dataset.side] }));
     }));
-    for (const [k, f] of Object.entries(SLV)) {
-      const slider = $("slv_" + k), box = $("slv_" + k + "_n");
-      slider.addEventListener("input", () => {
-        slvDraft = { [k]: parseFloat(slider.value) / f };
-        box.value = slider.value;
-        liveSleeve();
-      });
-      const send = (from) => () => {
-        const s = selSleeve(), v = parseFloat(from.value) / f;
-        if (!s) return;
-        if (!isFinite(v)) { renderSleeveNumbers(s); return; }
-        from.blur();                                   // so the kept value is shown again
-        sleeveCall(pywebview.api.update_sleeve(s.n, { [k]: v }));
-      };
-      slider.addEventListener("change", send(slider));
-      box.addEventListener("change", send(box));
-    }
+    wireNumbers("slv_", SLV, selSleeve, (n, v) => sleeveCall(pywebview.api.update_sleeve(n, v)));
     $("slvPicBtn").addEventListener("click", async () => {
       const r = await call(pywebview.api.sleeve_picture(slvSel));
       if (r) afterSleeves(r);
@@ -1112,7 +1620,7 @@
       type: "button", cls: "btn block add-sticker", disabled: busy || !!S.saving || list.length >= 16,
       title: list.length >= 16 ? "At most 16 stickers per park in one pack." : "Put your own picture on the field (PNG, see-through kept)",
       onclick: addSticker,
-    }, makeIcon("image"), "Add a Sticker..."));
+    }, makeIcon("image"), "Add a sticker..."));
     for (const st of list) {
       box.appendChild(el("button", {
         type: "button", cls: "piece-row" + (stkSel === st.n ? " sel" : ""), title: "Sticker " + st.n,
@@ -1595,10 +2103,16 @@
 
   function renderRight() {
     if (!S) return;
-    const st = selSticker(), sl = selSleeve(), lk = selLook();
+    const st = selSticker(), sl = selSleeve(), lk = selLook(), pt = selPatch();
     $("stickerActions").classList.toggle("hidden", !st);
     $("sleeveActions").classList.toggle("hidden", !sl);
     $("lookActions").classList.toggle("hidden", !lk);
+    $("patchActions").classList.toggle("hidden", !pt);
+    if (pt) {
+      for (const id of ["emptyActions", "stadiumActions", "gearActions"]) $(id).classList.add("hidden");
+      renderPatchRight(pt);
+      return;
+    }
     if (lk) {
       for (const id of ["emptyActions", "stadiumActions", "gearActions"]) $(id).classList.add("hidden");
       renderLookRight(lk);
@@ -1633,7 +2147,7 @@
     }
 
     if (isSt) {
-      $("rightTitle").textContent = "Change This Piece";
+      $("rightTitle").textContent = "Change this piece";
       const isCol = !!currentPiece.colour;          // score bug tints: a colour, not a picture
       $("colourBlock").classList.toggle("hidden", !isCol);
       for (const id of ["putPicBtn", "fitBlock", "blankBtn", "testBlock"]) $(id).classList.toggle("hidden", isCol);
@@ -1649,7 +2163,7 @@
         $("watchPill").title = wp;
       }
     } else if (isEq) {
-      $("rightTitle").textContent = "Gear Details & Actions";
+      $("rightTitle").textContent = "Gear details and actions";
       $("gearItemName").textContent = currentPiece.label;
       const notes = [currentPiece.scope_note, currentPiece.colour_note].filter(Boolean).join(" ");
       $("gearScopeNote").textContent = notes;
@@ -1661,10 +2175,10 @@
 
       const legend = clear($("gearLegendBox"));
       if (currentPiece.fixed) {
-        legend.appendChild(el("div", { style: { fontWeight: 700, fontSize: "12.5px" },
+        legend.appendChild(el("div", { style: { fontWeight: 600, fontSize: "12.5px" },
           text: "Fixed colours: what you paint is what you get." }));
       } else {
-        legend.appendChild(el("div", { cls: "label", style: { marginBottom: "2px" }, text: "Paint With" }));
+        legend.appendChild(el("div", { cls: "label", style: { marginBottom: "2px" }, text: "Paint with" }));
         for (const z of currentPiece.zones || []) {
           legend.appendChild(el("div", { cls: "zone-row" },
             el("span", { cls: "swatch", style: { background: ZONE_HEX[z.colour] || "#888" } }),
@@ -1673,7 +2187,7 @@
         legend.appendChild(el("div", { cls: "zone-row" },
           el("span", { cls: "swatch", style: { background: "#000000" } }),
           el("span", null, el("b", { text: "Black" }), " = No colour")));
-        legend.appendChild(el("div", { cls: "muted", style: { fontSize: "11.5px", marginTop: "2px" },
+        legend.appendChild(el("div", { cls: "muted", style: { fontSize: "12px", marginTop: "2px" },
           text: "Unpainted parts keep the game's own colours." }));
       }
 
@@ -1698,8 +2212,8 @@
       }
 
       $("sampleTitle").textContent = currentPiece.fixed
-        ? "What You Paint Is What You Get"
-        : "Sample Team Colours (Navy, Gold, White)";
+        ? "What you paint is what you get"
+        : "Sample team colours (navy, gold, white)";
       $("gearPreviewImg").src = currentPiece.preview || "";
     }
 
@@ -1817,7 +2331,7 @@
     S = r;
     openTabs = [];
     currentPiece = null;
-    stkSel = slvSel = lookSel = null;
+    stkSel = slvSel = lookSel = patSel = null;
     teamList = null;
     for (const k of Object.keys(rosters)) delete rosters[k];
     selectedPanel = null;
@@ -1906,7 +2420,7 @@
   async function selectGear(key, which) {
     const res = await call(pywebview.api.select_gear(key, which === undefined ? null : which));
     if (!res) return;
-    slvSel = lookSel = null;
+    slvSel = lookSel = patSel = null;
     stripMsg = "";
     currentPiece = res;
     selectedPanel = null;
@@ -2128,7 +2642,7 @@
     S = st;
     openTabs = [];
     currentPiece = null;
-    stkSel = slvSel = lookSel = null;
+    stkSel = slvSel = lookSel = patSel = null;
     teamList = null;
     for (const k of Object.keys(rosters)) delete rosters[k];
     selectedPanel = null;
@@ -2301,6 +2815,18 @@
     sync3d();
   });
 
+  ui.on("whole3d", (data) => {
+    if (!data || !S || data.park !== S.park || !whole) return;
+    if (data.state === "building") {
+      const pct = Math.round(50 * data.done / Math.max(data.total, 1));
+      showWholeProgress(pct, "Reading stadium files...", "Only slow the first time — saved on your PC for next time.");
+    } else if (data.state === "error") {
+      showWholeError("Can't show the park: " + data.message);
+    } else {
+      showWholeProgress(50, "Building the park and loading textures...", "Only slow the first time — saved on your PC for next time.");
+      buildPark();
+    }
+  });
   ui.on("thumb", (data) => {
     if (!data || !data.key) return;
     thumbs[data.key] = data.url;
@@ -2318,7 +2844,7 @@
     S = data.state;
     openTabs = [];
     currentPiece = null;
-    stkSel = slvSel = lookSel = null;
+    stkSel = slvSel = lookSel = patSel = null;
     teamList = null;
     for (const k of Object.keys(rosters)) delete rosters[k];
     spotPick = null;
@@ -2338,11 +2864,13 @@
       else selectPiece(data.select);
     } else if (data.look) selectLook(data.look);
     else if (data.sleeve) selectSleeve(data.sleeve);
+    else if (data.patch) selectPatch(data.patch);
     ui.toast("Opened '" + (S.name || (S.opened && S.opened.id) || "pack") + "' for editing.");
   });
 
   ui.on("piece_updated", (data) => {
     if (!data) return;
+    wholeChanged();
     updatePieceModified(data.key, data.modified, data.edited);
     if (currentPiece && currentPiece.key === data.key) {
       currentPiece.image = data.image;
@@ -2378,7 +2906,7 @@
       el("div", {
         style: {
           margin: "8px 0", padding: "8px 10px", borderRadius: "6px",
-          background: "#0c1938", border: "1px solid var(--line)", fontFamily: "Consolas, monospace", fontSize: "12px",
+          background: "var(--bg2)", border: "1px solid var(--line)", fontFamily: "Consolas, monospace", fontSize: "12px",
         },
         text: data.zip,
       }),
@@ -2400,9 +2928,10 @@
 
   // ---------- wiring ----------
   function wire() {
-    $("statusIcon").appendChild(makeIcon("okc"));
+    $("statusIcon").appendChild(makeIcon("shield"));
     $("searchIcon").appendChild(makeIcon("search"));
     $("openPackBtn").prepend(makeIcon("folder"));
+    $("gameMenuBtn").appendChild(makeIcon("settings"));
     $("pickGame").prepend(makeIcon("folder"));
     $("startStadiumIcon").appendChild(makeIcon("stadium"));
     $("startGearIcon").appendChild(makeIcon("shirt"));
@@ -2418,6 +2947,39 @@
     $("savePackBtn").prepend(makeIcon("zip"));
     $("saveAddBtn").prepend(makeIcon("check"));
     $("logToggle").prepend(makeIcon("log"));
+
+    const toggleGamePop = (show) => {
+      const pop = $("gamePopover");
+      const btn = $("gameMenuBtn");
+      const next = show !== undefined ? show : pop.hidden;
+      pop.hidden = !next;
+      btn.setAttribute("aria-expanded", String(next));
+      if (next) {
+        const r = btn.getBoundingClientRect();
+        const pw = pop.offsetWidth || 360;
+        pop.style.left = Math.max(8, Math.min(window.innerWidth - pw - 8, r.right - pw)) + "px";
+        pop.style.top = (r.bottom + 6) + "px";
+      }
+    };
+    $("gameMenuBtn").addEventListener("click", (e) => { e.stopPropagation(); toggleGamePop(); });
+    document.addEventListener("pointerdown", (e) => {
+      const pop = $("gamePopover");
+      if (!pop.hidden && !pop.contains(e.target) && !$("gameMenuBtn").contains(e.target)) toggleGamePop(false);
+      const infoPop = $("wholeInfoPop");
+      if (!infoPop.classList.contains("hidden") && !infoPop.contains(e.target) && !$("wholeInfoBtn").contains(e.target)) {
+        infoPop.classList.add("hidden");
+        $("wholeInfoBtn").classList.remove("active");
+        $("wholeInfoBtn").setAttribute("aria-expanded", "false");
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        toggleGamePop(false);
+        $("wholeInfoPop").classList.add("hidden");
+        $("wholeInfoBtn").classList.remove("active");
+        $("wholeInfoBtn").setAttribute("aria-expanded", "false");
+      }
+    });
 
     $("tabStadium").addEventListener("click", () => switchMode("stadium"));
     $("tabEquipment").addEventListener("click", () => switchMode("equipment"));
@@ -2445,6 +3007,7 @@
       }
     });
 
+    wireWhole();
     $("zoomFit").addEventListener("click", () => { zoomMode = "fit"; applyZoom(); });
     $("viewFlat").addEventListener("click", () => { view = "flat"; stripMsg = ""; renderCenter(); renderStatus(); });
     $("view3d").addEventListener("click", () => { view = "3d"; stripMsg = ""; renderCenter(); renderStatus(); });
@@ -2515,6 +3078,7 @@
     wireField();
     wireSleeves();
     wireLooks();
+    wirePatches();
   }
 
   // Closing the window (Python asks: smb4texture_api.close_request): unsaved changes -> ask; a save -> wait.

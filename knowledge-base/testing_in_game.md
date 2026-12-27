@@ -1,7 +1,16 @@
 # Testing in the real game
 **Loop:** back up the saves (`smb4mm saves <label>`) → build a debug-obvious change first → game closed →
-`smb4mm apply` → make sure the player isn't using the PC → launch → screenshot between every menu step → show the
-player the key shots → game closed → `smb4mm restore` → `smb4mm status` clean → write the result down with its status tag.
+test profile on (below) → `smb4mm apply` → make sure the player isn't using the PC → launch → screenshot between every menu step → show the
+player the key shots → game closed → the player's own mods back (below) → write the result down with its status tag.
+
+**Leave the game as you found it** (the player may have their own mods installed; `restore` alone takes those out too):
+- Before: save the output of `smb4mm status` and `smb4mm profile list` (`*` = the active profile). Then `profile new lab-test`,
+  `profile use lab-test`, and `enable` the test mods there.
+- After, game closed: `profile use <their profile>` (this also applies it), `profile delete lab-test`. If no file was `modded`
+  or `added` before, finish with `restore`.
+- Check `smb4mm status` against the saved one: same enabled list in the same order, same `modded` and `added` files (extra
+  `original` lines are fine).
+
 Count everything that matters in the shot (for example the fielders), not only the thing you changed.
 
 **Never** accept EA agreements or notices (ask the user). Keep modded files away from online play.

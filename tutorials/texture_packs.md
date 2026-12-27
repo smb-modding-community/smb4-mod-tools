@@ -116,22 +116,52 @@ Every piece except the ball can have its own version for one team:
 2. Pick the league and the team, and tick the uniforms (home, away, alternates). The lists come from your own leagues;
    the tool only reads them.
    - If a yellow box says it **also shows on** another uniform of that team, the two are the same to the game: it can't see
-     colours. The box tells you a small change to make in the game's team editor (for example sock stripes in the sock's
-     own colour) so the game can tell them apart. Make it, save, and tick your uniforms again.
+     colours. Click **Make them different for me...** (see "Different gear per uniform" below).
 3. Paint that version as usual. **+ Another team** adds a version for a second team; the buttons at the top switch
    between them.
 
 ### Gear looks: a new shape or exact colours
 *From 2.12.0.* For the catcher's gear and the batter's elbow and ankle guards:
-1. Click **Add a Gear Look...** and choose the piece.
+1. Click **Add gear or clothes...** and choose the piece.
 2. Pick the league, the team and its uniforms. To give it to one player only, pick the player too; that player's look
    wins over the team's.
-3. Pick a shape: the game's own, or ours (hockey-style mask, smooth moulded guards). The chest protector and shin guards keep the
+3. Pick a shape: the game's own, or ours (hockey-style mask, different elbow and leg guards). The chest protector and shin guards keep the
    game's shape.
 4. Pick a colour for each part, or type its hex code. A part left empty keeps the game's colour.
 
 Guards show only while batting, on players who wear one in the player editor. A player is recognised by face, hair, body and
 hands: if you change those in the player editor, open the pack, pick the player again and save it.
+
+### Clothes
+*New in 2.14.0.* **Add gear or clothes...** also offers, under **Clothes**:
+- **Pants**: short pants, for men and women, with bare knees, compression underneath, or the socks pulled up to them. The compression has the team's sock colour unless you pick one. Everyone on the team then wears long socks, whatever pants
+  length they picked.
+- **Waistband**: an elastic band in place of the belt, with a colour for the band and up to two stripes.
+- **Undershirt collar**: a mock neck or a 1990s-style turtleneck, with a colour for the cloth and the edge. **Put a logo on it...**
+  adds your own **.png** on the left, right, front or back of the neck.
+- **Necklace**: a thin chain, a thick rope chain, a braided cord or pearls.
+
+Pick the team, its uniforms and, if you like, one player, then a shape and colours, as for a gear look. An empty colour box shows the
+usual colour that is used. To take a team's necklace off one player, add a second one for him with the game's own shape.
+
+### Patches
+*New in 2.14.0.* A patch is your own **.png** on a jersey, cap, batting helmet, pants, or a turtleneck or mock neck:
+1. Click **Add a patch...**, pick the place, then the picture. See-through parts stay see-through.
+2. Pick the team and its uniforms, or one player. A player's patch replaces the team's on the same place.
+3. Set the size, place and turn with the sliders. The 3D view shows it on plain cloth; **On a player** shows it on a whole player.
+4. Tick **Hide the team logo there** if the team's own logo is in the way (jersey, cap and helmet).
+
+### Different gear per uniform
+The game can't see a uniform's colours. If home and away are the same in everything else, they can't have different gear, and a yellow
+box says the picture **also shows on** the other one. *New in 2.14.0:*
+1. Tick the uniforms that should get this gear and click **Make them different for me...**.
+2. Read what changes: one hidden option of the team in your league's save, for example sock stripes in the colour of the sock.
+   The tool picks changes nobody sees and says so if one can be seen a little.
+3. Close the game, then click **Change my save**. Your saves are backed up first.
+4. Save the pack. If the tool lists other packs made for that team, let it update them too, and apply them again.
+
+**Earlier uniform changes...** lists every change, each with an **Undo**. The tool asks before every change to a save. It refuses
+leagues with a franchise or season in them and the game's own teams, and tells you why.
 
 ### Sleeve logos: your picture on a team's sleeves
 ![The Texture Tool showing a sleeve logo in 3D with its size, place and turn sliders (a made-up logo, teams and jersey)](img/texture_tool_sleeve.png)
@@ -183,7 +213,7 @@ Any pack in your folder can be changed again, yours or one you downloaded:
   back).
 - If the pack is turned on, it stays on with the new pictures; click **Apply changes** (game closed) to see them.
 - Packs the tool can't open, with the reason: packs that cover more than one park, packs that mix park and equipment
-  pieces, and packs that change more than pictures.
+  pieces, packs that change more than pictures, and packs with something this version can't show yet (saving would lose it).
 
 ## 5. Share your pack
 

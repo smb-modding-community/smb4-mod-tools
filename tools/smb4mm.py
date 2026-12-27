@@ -17,6 +17,9 @@ Usage (run with `python -I`):
   smb4mm.py packs on <id>            turn a pack on, at the top (active profile)
   smb4mm.py packs off <id>
   smb4mm.py packs folder             print the pack folder (%USERPROFILE%\\SMB4 Texture Packs, or SMB4_TEXTURE_PACKS)
+  smb4mm.py look export|add|list|remove|code ...    a team's looks as one file to share with an opponent (look = help)
+  smb4mm.py uniform plan|apply|list|undo|packs|update ...    hidden change in a custom league save so two uniforms of a
+                                     team can have different gear (uniform = help)
   smb4mm.py apply                    make the game match the enabled list (game must be closed)
   smb4mm.py build <out_dir>          compose + verify into a folder without touching the game
   smb4mm.py restore                  put every original file back (e.g. before online play); the enabled list is kept
@@ -126,6 +129,12 @@ def main(argv):
             mm.set_texture_packs([m for m in mm.texture_packs() if m != rest[0]])
         else:
             raise SystemExit(__doc__)
+    elif cmd == "look":
+        from smb4 import teamlook
+        teamlook.main(mm, args)
+    elif cmd == "uniform":
+        from smb4 import uniformtag
+        uniformtag.main(mm, args)
     elif cmd == "apply" and not args:
         mm.apply()
     elif cmd == "build" and len(args) == 1:
@@ -148,7 +157,7 @@ def main(argv):
             if not mm.backup_saves(args[0] if args else "manual"):
                 print("no save folder found (SMB4_SAVES)")
         snaps = mm.save_snapshots()
-        print(f"{len(snaps)} save snapshot(s) in {mm.save_backups} (newest first, {KEEP_SAVE_BACKUPS} kept):")
+        print(f"{len(snaps)} save snapshot(s) in {mm.save_backups} (newest first; {KEEP_SAVE_BACKUPS} automatic and {KEEP_SAVE_BACKUPS} others kept):")
         for p in snaps[:10]:
             print(f"  {os.path.basename(p)}  {os.path.getsize(p):,} B")
     elif cmd == "check" and len(args) == 1:

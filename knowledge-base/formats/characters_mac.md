@@ -68,7 +68,7 @@ need listing (histogram of `code`), for example NOT / OR / TRUE.
    (4,480 part meshes + all material arguments). Examples: `Head_Female_01.DAE` ← `Gender=Female AND HeadShape=Shape01`;
    `…_Hair_01_NoHat.DAE` ← `… AND HairStyle=Style01 AND (HeadGear=None OR IsMapBakedown=True)`; helmet Left/Right meshes
    follow `BattingHand` and `CurrentBattingHand`. `IsMapBakedown=True` acts as "show everything" (most likely the texture-bake pass) ❓.
-   Code 7 leaves only test HeadGear, FieldingPosition and PlayerState (runtime state, not editor choices) 🔬.
+   Code 7 = "is NOT this option" (a leaf; the stock rules use it on HeadGear, FieldingPosition and PlayerState) 🔬 2026-12-27.
    Output a rule table, `knowledge-base/data/character_rules.md` plus a CSV: part mesh / material argument → condition in words
    (for example `Physique=Skinny AND Pants=Knee Cut → Player_Male_Skinny_Pants_KneeCut.DAE`).
 6. Modding uses after decoding: re-point a part mesh path (same-length string, in place); swap which option shows
@@ -91,10 +91,18 @@ need listing (histogram of `code`), for example NOT / OR / TRUE.
   only a copy of a team does. `charrules.TEAM`; optional, so packs with the four alone still load.
 - **One player only** ✅ in game 2026-12-23: the team's ten values + the player's own options (`charrules.PLAYER`: face, hair, body, hands).
   The game also answers JerseyNumber (stored value = shirt number + 1). The player rule must be excluded from the team rule (NOT).
-- **Hidden difference between two uniforms** (`teams.tell_apart`; looks ✅ in the editor 2026-12-23, not yet tried with a pack): sock stripes 1-5
+- **Hidden difference between two uniforms** (`teams.tell_apart`; looks ✅ in the editor 2026-12-23; made in a league save with backup and undo by `smb4mm uniform`, [team_looks.md](../../tutorials/team_looks.md) 🔬): sock stripes 1-5
   are only colour masks, so in the sock's colour they can't be seen; on AnkleCut stirrups stripes 1-3 lie all on the stirrup (use its colour),
   4-5 leave a faint line, ShinCut holds none whole. Pants styles 04, 05, 06 are one cut and differ in colour masks only. Text outline: 1 thin,
   2 medium, 3 thick, 4 thin + thin, 5 medium + thin, 6 thin + medium; an outline in the jersey's colour can't be seen.
 - One picture for several uniforms = one rule each, and the stock rule gets one NOT per uniform. Conditions that long
   work: 1, 2 and 3 uniforms (up to 28 nodes; stock rules have 11 at most) all ✅ in game 2026-12-21 on the home uniform.
+- **`IsMapBakedown=True` shows every shape at once while the game bakes a player's picture** (✅ in game 2026-12-27: with it in our picture rules, all pants
+  lengths took the boot-cut one). Stock picture rules never ask for it: leave it out of ours (`charrules._unbaked`).
+- Player part files with more points load fine (✅ in game 2026-12-27: pants, heads, jerseys, socks).
+- **Free material layers** (🔬 2026-12-27): `Pants` 4 and up, `Socks` 4 and up, `HeadMesh` 7 and up, `JerseyMesh` 9 to 11. `LayerOptions` bits:
+  1 picture, 128 normal map, 256 the picture's own see-through, 512 mask, 2048 drawn by the game at run time (logo, name, number); 16 metalness
+  value and 32 skinness map are guesses ❓. Mix: 0 on top, 1 overlay, 2 multiply. UV sets count from 1.
+- **Colours in the saves** (🔬 2026-12-27): a colour option has the same id as `colorKey`; type 1 = another colour id, 2 = one of the preset choices,
+  3 = an exact colour. Values are linear light.
 - smb4mm ops: `team_picture`, `sleeve_logo` (new loose files + FrontEndShared; restored like any other op).

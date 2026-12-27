@@ -1,18 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 76" role="img" aria-label="SMB4 Mod Manager">
-  <!-- Our own wordmark for the SMB4 community tools (not the game's logo). -->
-  <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c9d8ff"/>
-    </linearGradient>
-  </defs>
-  <g transform="translate(6 6)">
-    <circle cx="27" cy="27" r="24" fill="#f4f6fb" stroke="#29b6f6" stroke-width="3"/>
-    <path d="M10 12 C20 22 20 32 10 42" fill="none" stroke="#e04848" stroke-width="2.2" stroke-dasharray="3 3"/>
-    <path d="M44 12 C34 22 34 32 44 42" fill="none" stroke="#e04848" stroke-width="2.2" stroke-dasharray="3 3"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 138 36" role="img" aria-label="SMB4 Mod Manager">
+  <!-- Abstract layered geometric mark for SMB4 community mod tools (no game art, no drawn scenes). -->
+  <g transform="translate(2 3)">
+    <rect x="0" y="0" width="30" height="30" rx="7" fill="#1b1f27" stroke="#333a48" stroke-width="1"/>
+    <path d="M15 7l8.5 4.8L15 16.6 6.5 11.8z" fill="#3b82f6"/>
+    <path d="M6.5 15.8l8.5 4.8 8.5-4.8" fill="none" stroke="#9aa3b2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M6.5 20.2L15 25l8.5-4.8" fill="none" stroke="#6b7588" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
-  <text x="66" y="40" font-family="Segoe UI, Arial, sans-serif" font-size="38" font-weight="900" font-style="italic"
-        fill="url(#g)" stroke="#0e8fd0" stroke-width="1.2" letter-spacing="1">SMB4</text>
-  <rect x="64" y="48" width="150" height="20" rx="4" fill="#c62828" transform="skewX(-12)"/>
-  <text x="137" y="63" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13"
-        font-weight="800" fill="#ffffff" letter-spacing="2">MOD MANAGER</text>
+  <text x="40" y="16" font-family="Segoe UI Variable Text, Segoe UI, system-ui, sans-serif" font-size="14" font-weight="700" fill="#eceff4" letter-spacing="0.02em">SMB4</text>
+  <text x="40" y="30" font-family="Segoe UI Variable Text, Segoe UI, system-ui, sans-serif" font-size="12" font-weight="500" fill="#9aa3b2">Mod Manager</text>
 </svg>

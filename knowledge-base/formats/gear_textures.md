@@ -15,6 +15,34 @@ Status tags: ✅ seen in game, 🔬 offline fact, ❓ not yet looked at in game.
   `Ball_AO/NRM/RGH` (256x256) in archive `StaticAssetsStadiumShared` (op `texture`). It has no zone mask: what you
   paint is what you get.
 
+## Batters' guard shapes (gear styles) 🔬
+Shapes of our own written into the game's part files (`tools/smb4/guardshape.py`, op `gear_style`); no game art, no maker's marks.
+
+| Piece | Style | Label in the tool | Parts to colour |
+|---|---|---|---|
+| `elbow_guard` | `shell` | Moulded shell (✅ in game) | shell, cap, edge, straps |
+| `elbow_guard` | `srz` | Pro moulded guard (first shape ✅ in game; new shape ✅ in the player editor 2026-12-27) | cover, panel (over the elbow), edge, straps, tabs, pad (inside) |
+| `elbow_guard` | `srz2` | Pro moulded guard, two-piece (first shape ✅ in game; new shape ✅ in the player editor 2026-12-27) | the same + lower (forearm piece) |
+| `ankle_guard` | `shell` | Moulded shell (✅ in game) | shell, edge, straps |
+| `ankle_guard` | `srz` | Pro leg guard (✅ in game) | cover, panel (shin), foot, edge, straps, tabs, pad |
+
+- 🔬 **Room:** the part files hold 3 detail levels. Smallest of all bodies, points / triangles: elbow 1347 / 1652, 884 / 988, 543 / 548; ankle
+  1252 / 1752, 773 / 949, 449 / 497. Only `Female_Beefy` has the small middle level; the others repeat the big one. `restyle` takes the
+  biggest of a style's three sizes that fits each level.
+- 🔬 **Sleeves:** the jersey sleeve covers the top third of the elbow guard on Male Average, Beefy and Ripped, but only the top tenth on
+  Male Skinny and all women. The pro elbow guards lie over the sleeve (`_worn` measures sleeve and arm from the installed game, per body and side; men:
+  `Jersey_Classic_WithGuard_<side>`, women: `Jersey_Classic`; no such file = the shape is built on the game's guard alone). With a sleeveless jersey the
+  same file leaves 1-2 cm of air at the top, lined in black.
+- 🔬 **Outline of the pro elbow guards** (tables `TOP`, `ONE`, `TWO`, `FOREARM`: degrees round the arm, share of the height, measured on photos of real ones):
+  two round lobes 8% above the middle of the top edge, sides at 107 degrees down to about 44% (two-piece 47%), then a slant to a round tip, the
+  elbow panel a flat-topped arch, a strap with a slanted gap. One-piece 1.5-1.7 times as tall as wide on every body (real: 1.65-1.8);
+  two-piece 1.65-2.2 (real: about 2.6: the players' forearms are too short and thick for more).
+- 🔬 **Bending:** the pro elbow guards follow the elastic sleeve of the game's guard at the same height (outer side; what is above it follows its top), so
+  each row of the shell bends evenly and the cup closes under a bent elbow. The leg guard's shin and foot pieces are stiff.
+- 🔬 **Cloth:** `cover`, `panel`, `lower` and `foot` lie on the matte woven parts of the game's pictures (the `shell` style on the smooth, shiny
+  pads). A part's area is painted 6 dots (of 1024) past its edge: keep areas of one style .012 apart. Styles may share an area.
+- Tests `pro_guards_every_file`, `pro_guards_fit_the_body`, `pro_guards_shape`, `moulded_guards_fit`.
+
 ## Zones, sizes, base maps (v1 items)
 | Item | Mask files (`Player_`... unless noted) | Size | Base maps (same folder) |
 |---|---|---|---|

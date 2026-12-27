@@ -52,8 +52,11 @@ Ops (paths are relative to D3D12/assets, forward slashes):
    uniform only: a new file + rules, smb4/charrules.py; optional "like": another player picture whose size it takes)
   {"op": "sleeve_logo", "side": "left", "png": "logo.png", "uniform": {...}, "size": 0.1, "up": 0, "across": 0, "turn": 0}
    (your picture on that sleeve of one team's uniform, full colour, metres and degrees; baked for every body type at apply)
+  {"op": "patch", "place": "cap_left", "png": "logo.png", "uniform": {...}, "size": 0.05, "up": 0, "across": 0, "turn": 0}
+   (your picture on any part of the jersey, cap, helmet or pants, smb4/patches.py; "hide_logo": true = without the game's logo there)
   {"op": "gear_style", "piece": "catcher_mask", "style": "hockey", "uniform": {...}}   (a ready-made shape, smb4/gearshape.py)
   {"op": "gear_colour", "piece": "catcher_mask", "colours": {"cap": "#FF6A00"}, "uniform": {...}}   (exact colours per part)
+  {"op": "clothes", "piece": "pants", "style": "short", "colours": {}, "uniform": {...}}   (short pants, waistband, smb4/clothes.py)
    (both: player options (charrules.PLAYER) next to the team's values in "uniform" make it one player's; that one wins, and style
    "game" / colours {} keep the game's own there)
       # UI text, any length (cluster writer); "set": {} re-packs the file unchanged through our writer
@@ -67,6 +70,8 @@ Per touched file the state records the original's sha1 and the sha1 we wrote. On
   game file == written  -> our install, the backup is still the original
   game file == original -> untouched
   anything else         -> the game (Steam update / verify) replaced it: that is the new original
+While files are being written, state["writing"] = {rel: the sha1 it is getting}: after a crash the next start knows
+which files are ours (_recover).
 This is what makes re-applying after a game update automatic.
 """
 import base64
@@ -89,6 +94,7 @@ import mtarchive  # noqa: E402
 import phyretex  # noqa: E402
 import wwpatch  # noqa: E402
 from . import mtedit  # noqa: E402  (size-changing archive rebuild: logo op)
+from . import applycache  # noqa: E402  (what makes a second apply quick)
 
 APPID = "1487210"
 EXE = "supermegabaseball.exe"
@@ -275,11 +281,13 @@ OPS = {"texture": ("archive", "asset"), "loose": ("path",), "wwise": ("bank", "m
        "gui_colour": ("archive", "asset", "node", "colour"), "texture_add": ("archive", "asset", "template", "png"),
        "sticker_wall": ("stadium", "mesh", "texture", "panel", "place", "picture"),
        "team_picture": ("path", "uniform"), "sleeve_logo": ("side", "png", "uniform"),
-       "gear_style": ("piece", "style", "uniform"), "gear_colour": ("piece", "colours", "uniform")}
+       "patch": ("place", "png", "uniform"),
+       "gear_style": ("piece", "style", "uniform"), "gear_colour": ("piece", "colours", "uniform"),
+       "clothes": ("piece", "style", "uniform")}
 # Ops that only change how the game looks or sounds (no gameplay data): mods made of these only are fine online.
 LOOKS_ONLY = frozenset({"texture", "loose", "logo", "logo_slot", "logo_component", "strings", "wwise", "stream",
                         "gui_colour",
-                        "team_picture", "sleeve_logo", "gear_style", "gear_colour"})   # user, 2026-12-23: worked online
+                        "team_picture", "sleeve_logo", "patch", "gear_style", "gear_colour", "clothes"})   # user, 2026-12-23: worked online (patch, clothes: not tried)
 LOGO_ARCHIVE = "FrontEndShared"
 LOGO_LABEL = "LogoEditor/LogoComponent/*/"   # + component name: resolved to its Mascot/Prop/Shape text key
 LOGO_LABEL_ALIAS = {"Baloon": "Balloon"}      # component names whose text key is spelled differently
@@ -299,7 +307,7 @@ class Cancelled(ModError):
 
 
 # What the Texture Tool writes: pictures, tints, one team's pictures, sleeve logos and gear looks
-TEXTURE_PACK_OPS = frozenset({"texture", "loose", "gui_colour", "team_picture", "sleeve_logo", "gear_style", "gear_colour"})
+TEXTURE_PACK_OPS = frozenset({"texture", "loose", "gui_colour", "team_picture", "sleeve_logo", "patch", "gear_style", "gear_colour", "clothes"})
 SOUND_PACK_OPS = frozenset({"wwise", "stream"})                     # what the Sound Tool writes
 SOUND_MADE_WITH = "SMB4 Sound Tool"
 
@@ -391,7 +399,7 @@ def mod_category(mod, texture_pack=False):
         return "Logo"
     if kinds and kinds <= {"wwise", "stream"}:
         return "Sound"
-    gear = {"texture", "loose", "team_picture", "sleeve_logo", "gear_style", "gear_colour"}
+    gear = {"texture", "loose", "team_picture", "sleeve_logo", "patch", "gear_style", "gear_colour", "clothes"}
     if kinds & gear and kinds <= gear | {"wwise", "stream"}:
         return "Equipment"
     return "Other"
@@ -485,15 +493,20 @@ def load_mod(folder):
                 f = os.path.join(folder, safe_rel(op[k]))
                 if not os.path.isfile(f):
                     raise ModError(f"op {i}: file not in mod: {op[k]}")
-        if op["op"] in ("team_picture", "sleeve_logo", "gear_style", "gear_colour"):
+        if op["op"] in ("team_picture", "sleeve_logo", "patch", "gear_style", "gear_colour", "clothes"):
             from .charrules import PLAYER, TEAM, UNIFORM
             u = op["uniform"]
-            may = set(UNIFORM + TEAM + (PLAYER if op["op"].startswith("gear_") else ()))
+            may = set(UNIFORM + TEAM + (PLAYER if op["op"].startswith("gear_") or op["op"] in ("patch", "clothes") else ()))
             if not (isinstance(u, dict) and set(UNIFORM) <= set(u) <= may and all(type(v) is int and v >= 0 for v in u.values())):
                 raise ModError(f"op {i} ({op['op']}): 'uniform' must give a number for each of {', '.join(UNIFORM)}")
-            if op["op"].startswith("gear_"):
-                from . import gearlook
-                wrong = gearlook.check(op)
+            if op["op"].startswith("gear_") or op["op"] in ("patch", "clothes"):
+                if op["op"] == "patch":
+                    from . import patches as look
+                elif op["op"] == "clothes":
+                    from . import clothes as look
+                else:
+                    from . import gearlook as look
+                wrong = look.check(op)
                 if wrong:
                     raise ModError(f"op {i} ({op['op']}): {wrong}")
             if op["op"] == "sleeve_logo":
@@ -803,7 +816,9 @@ def op_key(op):
         return ("archive", LOGO_ARCHIVE, f"team:{op['path']}:{json.dumps(op['uniform'], sort_keys=True)}")
     if op["op"] == "sleeve_logo":    # one logo per sleeve of a uniform
         return ("archive", LOGO_ARCHIVE, f"sleeve:{op['side']}:{json.dumps(op['uniform'], sort_keys=True)}")
-    if op["op"] in ("gear_style", "gear_colour"):      # one shape / one set of colours per piece of a uniform
+    if op["op"] == "patch":          # one per place and offset of a uniform: moved ones sit next to each other
+        return ("archive", LOGO_ARCHIVE, f"patch:{op['place']}:{op.get('up', 0)}:{op.get('across', 0)}:{json.dumps(op['uniform'], sort_keys=True)}")
+    if op["op"] in ("gear_style", "gear_colour", "clothes"):      # one shape / one set of colours per piece of a uniform
         return ("archive", LOGO_ARCHIVE, f"{op['op']}:{op['piece']}:{json.dumps(op['uniform'], sort_keys=True)}")
     if op["op"] == "logo":
         from .logoagx import ARCHIVE
@@ -868,8 +883,29 @@ class Manager:
         self.state["profiles"][self.state["profile"]] = self.state["enabled"]
         self.log = []
         self.on_log = on_log
+        self.hashes = applycache.hashes(self.home)
+        self.cache = None                            # applycache.Cache while composing
+        self._recover()
 
     # ---------- helpers ----------
+    def sha(self, path):
+        """sha1 of a file, remembered while its size, time and id stay the same."""
+        return self.hashes.sha(path)
+
+    def _recover(self, clean=False):
+        """An apply that crashed while writing: the files it got to are ours (without this they would count as the
+        game's new originals). clean (an apply or restore follows): also delete its half-written temporary files."""
+        for rel, h in self.state.get("writing", {}).items():
+            if clean and os.path.exists(self.game(rel) + ".smb4mm.tmp"):
+                os.remove(self.game(rel) + ".smb4mm.tmp")
+            if sha1_file(self.game(rel)) == h:
+                if rel in self.state["files"]:
+                    self.state["files"][rel]["written"] = h
+                else:
+                    self.state["added"][rel] = h
+        if clean:
+            self.state.pop("writing", None)
+
     def say(self, msg):
         self.log.append(msg)
         if self.on_log:
@@ -910,7 +946,7 @@ class Manager:
     # ---------- save snapshots ----------
     def backup_saves(self, label="manual"):
         """Zip the whole save folder (every account + Config.ini) into save_backups; keep the newest
-        KEEP_SAVE_BACKUPS. Read-only on the saves. Returns the zip path, or None when there is nothing to back up."""
+        KEEP_SAVE_BACKUPS automatic ones and as many others. Read-only on the saves. Returns the zip path, or None when there is nothing to back up."""
         import time
         if not self.saves or not os.path.isdir(self.saves):
             return None
@@ -933,7 +969,9 @@ class Manager:
                     z.write(p, os.path.relpath(p, self.saves))
                     n += 1
         os.replace(out + ".part", out)
-        for old in self.save_snapshots()[KEEP_SAVE_BACKUPS:]:
+        snaps = self.save_snapshots()
+        auto = [z for z in snaps if re.search(r"_before-(apply|restore)(_\d+)?\.zip$", z)]
+        for old in auto[KEEP_SAVE_BACKUPS:] + [z for z in snaps if z not in auto][KEEP_SAVE_BACKUPS:]:
             os.remove(old)
         self.say(f"saves backed up: {n} files -> {out}")
         return out
@@ -1121,13 +1159,14 @@ class Manager:
     # ---------- planning ----------
     def plan(self):
         """Ops from every enabled mod, by target. Later mods win; conflicts are reported."""
+        from . import teamlook
         targets, conflicts = {}, []
         build = self.build_id()
         for mid in self.state["enabled"]:
             m = load_mod(self.mod_dir(mid))
             if m.get("game_build") and m["game_build"] != build:
                 self.say(f"note: {mid} was made for build {m['game_build']}, game is {build} (ops are by name; usually fine)")
-            for op in m["ops"]:
+            for op in teamlook.unclaimed(self, m) if teamlook.is_look(m) else m["ops"]:   # an opponent's look leaves my uniforms alone
                 for o in [op] + self._label_ops(op):
                     k = op_key(o)
                     if o["op"] == "crowd":    # every mod's crowd op runs, even with the same text (seats files are per mod)
@@ -1164,36 +1203,57 @@ class Manager:
                  "set": {LOGO_LABEL + op["component"].strip(): op["label"].strip()}} for f in langs]
 
     # ---------- originals ----------
-    def original(self, rel):
-        """The original bytes of a game file, backing it up the first time. See the module docstring."""
-        cur = self.game(rel)
-        cur_sha = sha1_file(cur)
-        if cur_sha is None:
-            raise ModError(f"game file missing: {rel}")
-        rec = self.state["files"].get(rel)
-        bk = self.backup(rel)
-        if rec and cur_sha == rec["written"] and cur_sha != rec["orig"]:
-            if sha1_file(bk) != rec["orig"]:
-                raise ModError(f"backup of {rel} is damaged; run Steam 'Verify integrity of game files', then apply")
-            return open(bk, "rb").read()
-        if not rec or cur_sha != rec["orig"]:
-            if rec:
-                self.say(f"{rel}: changed by the game (update or verify): taking it as the new original")
-            os.makedirs(os.path.dirname(bk), exist_ok=True)
-            shutil.copyfile(cur, bk + ".tmp")
-            if sha1_file(bk + ".tmp") != cur_sha:
-                raise ModError(f"backup copy of {rel} failed verification")
-            os.replace(bk + ".tmp", bk)
-            self.state["files"][rel] = {"orig": cur_sha, "written": cur_sha}
-        return open(cur, "rb").read()
+    def original(self, rel, read=True):
+        """The original bytes of a game file, backing it up the first time (read=False: only that, no bytes). See the
+        module docstring."""
+        t = applycache.trace()
+        if t:
+            t.deps.setdefault("orig " + rel)
+            t.taken.append(rel)
+            t.paused += 1
+        try:
+            cur = self.game(rel)
+            cur_sha = self.sha(cur)
+            if cur_sha is None:
+                raise ModError(f"game file missing: {rel}")
+            rec = self.state["files"].get(rel)
+            bk = self.backup(rel)
+            if rec and cur_sha == rec["written"] and cur_sha != rec["orig"]:
+                if self.sha(bk) != rec["orig"]:
+                    raise ModError(f"backup of {rel} is damaged; run Steam 'Verify integrity of game files', then apply")
+                return open(bk, "rb").read() if read else None
+            if not rec or cur_sha != rec["orig"]:
+                if rec:
+                    self.say(f"{rel}: changed by the game (update or verify): taking it as the new original")
+                os.makedirs(os.path.dirname(bk), exist_ok=True)
+                shutil.copyfile(cur, bk + ".tmp")
+                if sha1_file(bk + ".tmp") != cur_sha:
+                    raise ModError(f"backup copy of {rel} failed verification")
+                os.replace(bk + ".tmp", bk)
+                self.state["files"][rel] = {"orig": cur_sha, "written": cur_sha}
+            return open(cur, "rb").read() if read else None
+        finally:
+            if t:
+                t.paused -= 1
 
     def original_path(self, rel):
         """Where the original of a game file is, without taking a backup: smb4mm's backup if our install is in
         place, else the game file."""
+        t = applycache.trace()
+        if t:
+            t.deps.setdefault("orig " + rel)
         cur = self.game(rel)
         rec = self.state["files"].get(rel)
-        if rec and rec["written"] != rec["orig"] and sha1_file(cur) == rec["written"]:
-            return self.backup(rel)
+        if rec and rec["written"] != rec["orig"]:
+            if t:
+                t.paused += 1
+            try:
+                ours = self.sha(cur) == rec["written"]
+            finally:
+                if t:
+                    t.paused -= 1
+            if ours:
+                return self.backup(rel)
         return cur
 
     def original_readonly(self, rel):
@@ -1208,8 +1268,145 @@ class Manager:
     def compose(self, targets):
         """-> (files {rel: bytes}, added {rel: bytes}). Nothing is written to the game here."""
         import tempfile
+        self.cache = applycache.Cache(self.home)
         with tempfile.TemporaryDirectory(prefix="smb4mm_stickers_") as work:
+            self.work = work
             return self._compose(self._stickers(targets, work))
+
+    # ---------- the cache (smb4/applycache.py) ----------
+    def _trace(self):
+        return applycache.Trace({"game": self.assets, "orig": os.path.join(self.home, "originals"),
+                                 "mod": os.path.join(self.home, "mods"), "work": self.work})
+
+    def _dep_sha(self, name):
+        """What a thing on a Trace's list is now (the original for "orig", as original() would hand it out)."""
+        tag, _, rel = name.partition(" ")
+        if tag == "list":
+            tag, _, rel = rel.partition(" ")
+            try:
+                return sha1("\n".join(sorted(os.listdir(self._dep_path(tag, rel)))).encode())
+            except OSError:
+                return None
+        return self.sha(self._dep_path(tag, rel))
+
+    def _dep_path(self, tag, rel):
+        return (self.original_path(rel) if tag == "orig" else self.game(rel) if tag == "game" else
+                self.mod_dir(rel) if tag == "mod" else os.path.join(self.work, rel) if tag == "work" else rel)
+
+    def _group_key(self, kind, items, extra=None):
+        """Names a group: our code, the game build (shapes kept in memory are not traced), its ops in order, and the names (not the content: that is traced) of the files of
+        the mods they are from. The stickers' work folder has another name every time."""
+        names = {}
+        for d in sorted({d for *_, d in items}):
+            names[os.path.basename(d)] = sorted(
+                os.path.relpath(os.path.join(dp, f), d) for dp, _, fs in os.walk(d) for f in fs)
+        plain = json.loads(json.dumps([[mid, op] for *_, mid, op, _ in items]).replace(json.dumps(self.work)[1:-1], "<work>"))
+        return self.cache.key(kind, plain, names, [self.build_id(), extra])
+
+    def _cached(self, key):
+        """-> (files, added, log) of an earlier compose of this group with the same inputs, or None."""
+        e = self.cache.get(key) if key else None
+        try:
+            if not e or any(self._dep_sha(n) != h for n, h in e["deps"].items()):
+                return None
+            out = []
+            for part in ("files", "added"):
+                got = {}
+                for rel, h in e[part].items():
+                    if part == "added" and "/" in rel and rel not in self.state["added"] and os.path.exists(self.game(rel)):
+                        return None                   # not ours: composing says so
+                    got[rel] = applycache.InPlace(self.game(rel), h) if self.sha(self.game(rel)) == h else self.cache.blob(h)
+                    if got[rel] is None:
+                        return None
+                out.append(got)
+            for rel in e["taken"]:
+                self.original(rel, read=False)
+            return out[0], out[1], e["log"], e["result"]
+        except (KeyError, TypeError, AttributeError):   # an entry that isn't what we write
+            return None
+
+    def _made(self, key, t, files, added, log, result):
+        """Remember a group just composed. Its small files are kept now; new chunks only by a dry run (an apply puts
+        them in the game folder, and _drop_added moves them here when they leave it)."""
+        for part, keep in ((files, True), (added, self.dry)):
+            for b in part.values() if keep else ():
+                self.cache.keep(b, sha1(b))
+        self.cache.put(key, {"deps": {n: h or self._dep_sha(n) for n, h in t.deps.items()}, "taken": sorted(set(t.taken)),
+                             "files": {r: sha1(b) for r, b in files.items()},
+                             "added": {r: sha1(b) for r, b in added.items()}, "log": log, "result": result})
+
+    def _group(self, kind, items, make, extra=None):
+        """One group from the cache, or composed by make(files, added) -> (files, added, log or None: it was said, what
+        make returned)."""
+        self._cancel_point()
+        key = self._group_key(kind, items, extra)
+        hit = self._cached(key)
+        if hit:
+            return hit
+        files, added, n = {}, {}, len(self.log)
+        with self._trace() as t:
+            result = make(files, added)
+        self._made(key, t, files, added, self.log[n:], result)
+        return files, added, None, result
+
+    dry = True                                       # composing only: nothing goes to the game (see _made)
+    _shape_sha = {}                                  # (assets, rel) -> the sha1 of what gear3d has in memory
+
+    def _saw_shapes(self):
+        """The shapes gear3d reads from the game folder stay in its memory, so a later compose in this program opens
+        nothing: put all it holds on the list."""
+        t, g3 = applycache.trace(), sys.modules.get(__package__ + ".gear3d")
+        if not (t and g3):
+            return
+        t.paused += 1
+        for assets, name in list(g3._cache):
+            rel = (g3.HEADS if name.startswith("Head_") else g3.gearuv.BODY) + name + ".DAE.mt.stream"
+            if name.startswith("Props_") or not os.path.isfile(os.path.join(assets, *rel.split("/"))):
+                a = "StaticAssetsStadiumShared" if name.startswith("Props_") else "StaticAssetsCharacterShared"
+                rels = [a + ".mt.index"] + [os.path.basename(f) for f in mtarchive.chunk_files(a, assets)]
+            else:
+                rels = [rel]
+            for r in rels:
+                t.deps["game " + r] = self._shape_sha.setdefault((assets, r), self.sha(os.path.join(assets, *r.split("/"))))
+        t.paused -= 1
+
+    def _wall_ops(self, mid, op, d, work):
+        """stickers.wall_ops, or what it gave last time (it reads the whole park: seconds per sticker)."""
+        from . import park3d, stickers
+        key, there = self._group_key("wall", [(mid, op, d)]), os.path.join(work, mid)
+        e = self.cache.get(key) if key else None
+        try:
+            if e and all(self._dep_sha(n) == h for n, h in e["deps"].items()):
+                if e["why"]:
+                    raise stickers.StickerError(e["why"])
+                os.makedirs(there, exist_ok=True)
+                for f, b in e["work"].items():
+                    with open(os.path.join(there, f), "wb") as out:
+                        out.write(base64.b64decode(b))
+                return json.loads(json.dumps(e["ops"]).replace("<work>", json.dumps(work)[1:-1]))
+        except stickers.StickerError:
+            raise
+        except (KeyError, TypeError, AttributeError, ValueError):   # an entry that isn't what we write
+            pass
+        idx = lambda a: (self.original_path(a + ".mt.index")
+                         if os.path.exists(self.game(a + ".mt.index")) else None)
+        why, ops = None, None
+        with self._trace() as t:
+            try:
+                ops = stickers.wall_ops(op, d, self.assets, there, index=idx)
+            except stickers.StickerError as x:
+                why = str(x)
+            for a in park3d.archives(int(op["stadium"][-2:])):       # stickers remembers its last walks round a park
+                for f in mtarchive.chunk_files(a, self.assets, idx(a)):
+                    t.deps.setdefault("game " + os.path.basename(f))
+        if key:
+            made = {f: base64.b64encode(open(os.path.join(there, f), "rb").read()).decode()
+                    for f in (os.listdir(there) if ops else ()) if f.startswith(op["mesh"] + ".")}
+            self.cache.put(key, {"deps": {n: self._dep_sha(n) for n in t.deps}, "work": made, "why": why,
+                                 "ops": json.loads(json.dumps(ops).replace(json.dumps(work)[1:-1], "<work>"))})
+        if why:
+            raise stickers.StickerError(why)
+        return ops
 
     def _stickers(self, targets, work):
         """Stickers (Texture Tool packs): sticker_wall ops become ordinary ops built from the player's original park
@@ -1223,10 +1420,8 @@ class Manager:
                 out[k] = (mid, op, d)
                 continue
             self._cancel_point()
-            idx = lambda a: (self.original_path(a + ".mt.index")
-                             if os.path.exists(self.game(a + ".mt.index")) else None)
             try:
-                ops = stickers.wall_ops(op, d, self.assets, os.path.join(work, mid), index=idx)
+                ops = self._wall_ops(mid, op, d, work)
             except (stickers.StickerError, KeyError, ValueError) as e:
                 self.say(f"{mid}: sticker {op['mesh']} left out: {e}")
                 continue
@@ -1261,68 +1456,81 @@ class Manager:
                 and not (v[1]["op"] == "texture_add" and (v[0], v[1]["asset"]) in gone)}
 
     def _compose(self, targets):
-        files, added = {}, {}
+        """Every group (an archive, a loose picture, a text file, a sound, a bank) stands alone, so each comes from the
+        cache or is composed by itself."""
         groups = {}
         for k, (mid, op, d) in targets.items():
             groups.setdefault(k[:2], []).append((k, mid, op, d))
-
-        retarget, wwise_groups = {}, {}
+        out, retarget = [], {}
         for g, items in sorted(groups.items()):
-            self._cancel_point()
-            kind = g[0]
-            if kind == "wwise":
-                wwise_groups[g[1]] = items           # banks are written last: stream ops also patch them
-                continue
-            if kind == "stream":
-                (k, mid, op, d), = items
-                media = int(op["media"])
-                rel, data, banks = self._stream_audio(media, op, d, mid)
-                files[rel] = data
-                for b in banks:
-                    retarget.setdefault(b, set()).add(media)
-                continue
-            if kind == "archive":
-                self._compose_archive(g[1], items, files, added)
-            elif kind == "loose":
-                (k, mid, op, d), = items
-                orig = self.original(op["path"])
-                t = phyretex.parse(phyretex.inflate(orig))
-                new = t["header"] + self._pixels(t, self._tex_source(t, op, d, mid), mid)
-                raw = phyretex.deflate(new)
-                assert phyretex.inflate(raw) == new
-                files[op["path"]] = raw
-            elif kind == "strings":
-                from . import localization
-                mapping = {}
-                for k, mid, op, d in items:          # enabled order: a later mod's value for the same key wins
-                    for key, v in op["set"].items():
-                        if key in mapping and mapping[key][1] != v:
-                            self.say(f"conflict: {mapping[key][0]} and {mid} both set {key} - {mid} wins")
-                        mapping[key] = (mid, v)
-                if any(k.startswith(LOGO_LABEL) for k in mapping):
-                    mapping = self._resolve_labels(g[1], mapping)
-                try:
-                    files[g[1]] = localization.edit_mt(self.original(g[1]), {k: v for k, (_, v) in mapping.items()})
-                except (KeyError, ValueError) as e:
-                    raise ModError(f"{g[1]}: {e}") from None
-        for bank in sorted(set(wwise_groups) | set(retarget)):
-            data = self.original(bank)
-            repl = {}
-            for k, mid, op, d in wwise_groups.get(bank, []):
-                repl[int(op["media"])] = (wwpatch.pcm_wem(os.path.join(d, op["wav"])) if "wav" in op else
-                                          self._edited_sound(bank, op, d, mid))
-            try:
-                if repl:
-                    data, _ = wwpatch.patch_bytes(data, repl)
-                if bank in retarget:
-                    data, hits = wwpatch.retarget_stream(data, retarget[bank])
-                    missing = retarget[bank] - set(hits)
-                    if missing:
-                        raise ValueError(f"streamed sound(s) {sorted(missing)} not retargeted")
-            except ValueError as e:
-                raise ModError(f"{bank}: {e}") from None
-            files[bank] = data
+            if g[0] == "wwise":
+                continue                             # banks are written last: stream ops also patch them
+            out.append(self._group(list(g), items, lambda files, added: self._compose_group(g, items, files, added)))
+            if g[0] == "stream":
+                for b in out[-1][3]:                 # the banks that play it
+                    retarget.setdefault(b, set()).add(int(g[1]))
+        for bank in sorted({g[1] for g in groups if g[0] == "wwise"} | set(retarget)):
+            items = groups.get(("wwise", bank), [])
+            out.append(self._group(["wwise", bank], items, lambda files, added: self._compose_bank(
+                bank, items, retarget.get(bank), files), sorted(retarget.get(bank, ()))))
+        files, added = {}, {}
+        for f, a, *_ in out:
+            files.update(f)
+            added.update(a)
+        if not all(isinstance(b, applycache.InPlace) for b in [*files.values(), *added.values()]):
+            for _, _, log, _ in out:                    # what the groups from the cache said when they were composed
+                for line in log or ():
+                    self.say(line)
         return files, added
+
+    def _compose_group(self, g, items, files, added):
+        kind = g[0]
+        if kind == "stream":
+            (k, mid, op, d), = items
+            rel, files[rel], banks = self._stream_audio(int(op["media"]), op, d, mid)
+            return banks
+        elif kind == "archive":
+            self._compose_archive(g[1], items, files, added)
+        elif kind == "loose":
+            (k, mid, op, d), = items
+            orig = self.original(op["path"])
+            t = phyretex.parse(phyretex.inflate(orig))
+            new = t["header"] + self._pixels(t, self._tex_source(t, op, d, mid), mid)
+            raw = phyretex.deflate(new)
+            assert phyretex.inflate(raw) == new
+            files[op["path"]] = raw
+        elif kind == "strings":
+            from . import localization
+            mapping = {}
+            for k, mid, op, d in items:              # enabled order: a later mod's value for the same key wins
+                for key, v in op["set"].items():
+                    if key in mapping and mapping[key][1] != v:
+                        self.say(f"conflict: {mapping[key][0]} and {mid} both set {key} - {mid} wins")
+                    mapping[key] = (mid, v)
+            if any(k.startswith(LOGO_LABEL) for k in mapping):
+                mapping = self._resolve_labels(g[1], mapping)
+            try:
+                files[g[1]] = localization.edit_mt(self.original(g[1]), {k: v for k, (_, v) in mapping.items()})
+            except (KeyError, ValueError) as e:
+                raise ModError(f"{g[1]}: {e}") from None
+
+    def _compose_bank(self, bank, items, retarget, files):
+        data = self.original(bank)
+        repl = {}
+        for k, mid, op, d in items:
+            repl[int(op["media"])] = (wwpatch.pcm_wem(os.path.join(d, op["wav"])) if "wav" in op else
+                                      self._edited_sound(bank, op, d, mid))
+        try:
+            if repl:
+                data, _ = wwpatch.patch_bytes(data, repl)
+            if retarget:
+                data, hits = wwpatch.retarget_stream(data, retarget)
+                missing = retarget - set(hits)
+                if missing:
+                    raise ValueError(f"streamed sound(s) {sorted(missing)} not retargeted")
+        except ValueError as e:
+            raise ModError(f"{bank}: {e}") from None
+        files[bank] = data
 
     def stream_refs(self):
         """{streamed id: [(bank rel, hirc type, stream type)]} over every bank (cached per Manager)."""
@@ -1337,6 +1545,11 @@ class Manager:
                         if st in (1, 2):
                             refs.setdefault(sid, []).append((rel, ty, st))
             self._stream_refs = refs
+        elif applycache.trace():                     # remembered: the group that asks still depends on every bank
+            t, wdir = applycache.trace(), self.game("audio/wwise")
+            for f in os.listdir(wdir):
+                if f.endswith(".bnk"):
+                    t.deps.setdefault("orig audio/wwise/" + f)
         return self._stream_refs
 
     def _stream_audio(self, media, op, d, mid):
@@ -1595,8 +1808,22 @@ class Manager:
             if op["op"] == "sleeve_logo":
                 sleeve.setdefault(json.dumps(op["uniform"], sort_keys=True), []).append(
                     (mid, op["uniform"], dict(op, png=os.path.join(d, op["png"]))))
+        if any(op["op"] == "patch" for _, op, _ in ops):    # patches share the sleeve logos' layer: one picture for both
+            from . import patches
+            patches.apply(self, rules, [(mid, dict(op, png=os.path.join(d, op["png"]))) for mid, op, d in ops
+                                        if op["op"] in ("patch", "sleeve_logo")], added)
+            sleeve = {}
         for uni, logos in sorted(sleeve.items()):
             self._sleeve_logos(rules, uni, logos, added)
+        worn = [(mid, op) for mid, op, _ in ops if op["op"] == "clothes"]
+        stuck = [(mid, dict(op, png=os.path.join(d, op["png"]))) for mid, op, d in ops
+                 if op["op"] == "patch" and op["place"].startswith("collar_")]
+        if worn or stuck:
+            from . import clothes
+            try:
+                clothes.apply(self, rules, worn, added, stuck)
+            except (OSError, KeyError, ValueError) as e:
+                raise ModError(f"{(worn or stuck)[0][0]}: clothes: {e}") from None
         # shortcut: an old pack's 4-option uniform also fits a new pack's team. Pictures: the exact one goes first, so it
         # wins; sleeve logos: the game picks one. Give sleeve_layer a NOT if anyone mixes such packs.
         for mid, op, d in sorted(ops, key=lambda o: -len(o[1]["uniform"])):
@@ -1873,19 +2100,12 @@ class Manager:
             if not os.path.exists(p):
                 raise ModError(f"{archive}: chunk {n} missing (run Steam 'Verify integrity of game files')")
             raws.append(open(p, "rb").read())
-        d = zlib.decompressobj(-15)
-        parts, spans, pos = [], [], 0
-        for r in raws:
-            x = d.decompress(r)
-            parts.append(x)
-            spans.append((pos, len(x)))
-            pos += len(x)
-        blob = bytearray(b"".join(parts) + d.flush())
-        for n, (p, ln) in zip(names, spans):
-            if n != chunk_name(archive, bytes(blob[p : p + ln])):
-                raise ModError(f"{archive}: chunk {n} does not match its name (damaged? verify game files)")
+        try:
+            blob, spans = mtedit.read_chunks(archive, names, raws)
+        except ValueError as ex:
+            raise ModError(f"{ex} (damaged? verify game files)") from None
         where = {}
-        for o, ln, nm in mtarchive.clusters(bytes(blob)):
+        for o, ln, nm in mtarchive.clusters(blob):
             where.setdefault(nm, []).append((o, ln))
         edits, logo_ops, logo_dirs, comp_ops, mesh_ops, phys_ops, crowd_ops = {}, [], [], [], [], [], []
         add_ops, cam_ops, col_ops, tex_adds, team_ops = [], [], [], [], []
@@ -1918,7 +2138,7 @@ class Manager:
             if op["op"] == "texture_add":
                 tex_adds.append((mid, op, d))
                 continue
-            if op["op"] in ("team_picture", "sleeve_logo", "gear_style", "gear_colour"):
+            if op["op"] in ("team_picture", "sleeve_logo", "patch", "gear_style", "gear_colour", "clothes"):
                 team_ops.append((mid, op, d))
                 continue
             if op["op"] in ("mesh", "mesh_bounds", "lightmap", "mesh_hide", "mesh_cut", "mesh_place"):
@@ -1952,6 +2172,7 @@ class Manager:
             edits.update(self._colour_edit(op, mid, archive, blob, where, edits))
         if team_ops:
             edits.update(self._team_edit(team_ops, blob, where, edits, added))
+            self._saw_shapes()
         if comp_ops:
             if logo_ops:
                 raise ModError(f"{comp_ops[0][0]}: logo_component and the research-only logo op can't be applied together")
@@ -1971,7 +2192,7 @@ class Manager:
         for mid, op, d in tex_adds:
             append.append(self._texture_add(op, mid, d, archive, blob, where))
         try:
-            r = mtedit.rebuild(archive, names, raws, edits, append)   # verifies the whole new chunk list
+            r = mtedit.rebuild(archive, names, raws, edits, append, (blob, spans))   # verifies the new chunks
         except ValueError as ex:
             raise ModError(f"{archive}: {ex}") from None
         files[idx_rel] = r.index
@@ -2048,6 +2269,8 @@ class Manager:
     def apply(self, dry_run=False, out_dir=None):
         """Make the game match the enabled mod list. dry_run/out_dir: compose and verify only."""
         self.ensure_closed()
+        self._recover(clean=True)
+        self.dry = bool(dry_run or out_dir)
         targets, conflicts = self.plan()
         for k, a, b in conflicts:
             self.say(f"conflict: {a} and {b} both change {k[-1]} - {b} wins (later in the list)")
@@ -2057,6 +2280,11 @@ class Manager:
         except Cancelled:
             self.save()  # backups taken during compose are real and recorded
             raise
+        finally:
+            self.hashes.save()
+        in_place = lambda b: isinstance(b, applycache.InPlace)
+        if self.dry:
+            files, added = ({r: b.read() if in_place(b) else b for r, b in d.items()} for d in (files, added))
         if out_dir:
             for rel, b in {**files, **added}.items():
                 p = os.path.join(out_dir, *rel.split("/"))
@@ -2065,33 +2293,51 @@ class Manager:
             self.say(f"wrote {len(files)} files + {len(added)} new chunks to {out_dir}")
         if dry_run or out_dir:
             self.save()  # backups taken during compose are real and recorded
+            self.cache and self.cache.prune()
+            return files, added
+        new = {r: b.sha if in_place(b) else sha1(b) for r, b in {**added, **files}.items()}
+        if self.state.get("build") == self.build_id() and set(files) == set(self.state["files"]) and \
+                set(added) == set(self.state["added"]) and all(self.sha(self.game(r)) == h for r, h in new.items()):
+            self._applied(new, added)
+            self.say("nothing to do: the game already has these mods")
             return files, added
         self.writing = True                          # from here on, cancel waits for the end (files stay whole)
         self.backup_saves("before-apply")
+        self.state["writing"] = new                  # a crash from here on: _recover knows our files by these
+        self.save()
         # 1) files we installed before that are no longer wanted -> original
         for rel in list(self.state["files"]):
             if rel not in files:
                 self._restore_one(rel)
         # 2) new content
         for rel, b in {**added, **files}.items():  # chunks first, then the indexes that point at them
-            if rel in added:
-                if sha1_file(self.game(rel)) != sha1(b):
-                    self._write(rel, b)
-                self.state["added"][rel] = sha1(b)
-            else:
-                if sha1_file(self.game(rel)) != sha1(b):
-                    self._write(rel, b)
-                self.state["files"][rel]["written"] = sha1(b)
-            self.save()
+            if not in_place(b) and self.sha(self.game(rel)) != new[rel]:
+                self._write(rel, b)
         # 3) chunks we added before that nothing points at any more
         self._drop_added(keep=set(added))
+        self._applied(new, added)
+        self.say(f"applied {len(self.state['enabled'])} mod(s): {len(files)} files changed, {len(added)} chunks added")
+        self.writing = False
+        if self.cache:
+            self.cache.drop(new[r] for r in added)   # they are in the game folder now
+            self.cache.prune()
+        return files, added
+
+    def _applied(self, new, added):
+        """Record that the game has these files (new: rel -> sha1) and the enabled mods."""
+        was = json.dumps(self.state, sort_keys=True)
+        for rel, h in new.items():
+            if rel in added:
+                self.state["added"][rel] = h
+            else:
+                self.state["files"][rel]["written"] = h
+        self.state.pop("writing", None)
         self.state["build"] = self.build_id()
         self.state["applied"] = list(self.state["enabled"])
         self.state["applied_looks"] = self._all_looks_only(self.state["applied"])   # what the online bar trusts
-        self.save()
-        self.say(f"applied {len(self.state['enabled'])} mod(s): {len(files)} files changed, {len(added)} chunks added")
-        self.writing = False
-        return files, added
+        if json.dumps(self.state, sort_keys=True) != was:   # (the window reloads its list when the file changes)
+            self.save()
+        self.hashes.save()
 
     def _restore_one(self, rel):
         rec = self.state["files"][rel]
@@ -2112,11 +2358,12 @@ class Manager:
         self.save()
 
     def _drop_added(self, keep=()):
+        cache = applycache.Cache(self.home)
         for rel, h in list(self.state["added"].items()):
             if rel in keep:
                 continue
             p = self.game(rel)
-            if sha1_file(p) == h:
+            if self.sha(p) == h and not cache.take(p, h):
                 os.remove(p)
             del self.state["added"][rel]
             self.save()
@@ -2124,6 +2371,7 @@ class Manager:
     def restore(self):
         """Put every original back and delete every chunk we added. Leaves the enabled list alone."""
         self.ensure_closed()
+        self._recover(clean=True)
         self.backup_saves("before-restore")
         for rel in list(self.state["files"]):
             self._restore_one(rel)
@@ -2131,6 +2379,7 @@ class Manager:
         self.state["applied"] = []
         self.state.pop("applied_looks", None)
         self.save()
+        applycache.Cache(self.home).prune()
         self.say("restored: the game has no smb4mm changes")
 
     def extras(self):
@@ -2174,10 +2423,11 @@ class Manager:
     def status(self):
         rows = []
         for rel, rec in sorted(self.state["files"].items()):
-            cur = sha1_file(self.game(rel))
+            cur = self.sha(self.game(rel))
             s = "modded" if cur == rec["written"] and cur != rec["orig"] else "original" if cur == rec["orig"] else \
                 "missing" if cur is None else "CHANGED BY GAME"
             rows.append((rel, s))
         for rel, h in sorted(self.state["added"].items()):
-            rows.append((rel, "added" if sha1_file(self.game(rel)) == h else "MISSING"))
+            rows.append((rel, "added" if self.sha(self.game(rel)) == h else "MISSING"))
+        self.hashes.save()
         return rows

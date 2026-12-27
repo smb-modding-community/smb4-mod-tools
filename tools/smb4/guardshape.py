@@ -14,10 +14,15 @@ from . import gear3d  # adds the user site-packages: numpy
 
 import numpy as np  # noqa: E402
 
-STYLES = {"elbow_guard": "shell", "ankle_guard": "shell"}
-# own areas of the game's guard pictures (0..1, v down), one per part, so each can get its own colour (gearshape.PIECES)
-AREAS = {"elbow_guard": {"shell": (.49, .71, .60, .85), "cap": (.46, .62, .13, .31), "edge": (.125, .22, .81, .95), "straps": (.228, .27, .49, .77)},
-         "ankle_guard": {"shell": (.115, .345, .645, .765), "edge": (.165, .585, .53, .585), "straps": (.72, .785, .07, .60)}}
+STYLES = {"elbow_guard": ("shell", "srz", "srz2"), "ankle_guard": ("shell", "srz")}
+# own areas of the game's guard pictures (0..1, v down), one per part, so each can get its own colour (gearshape.PIECES).
+# shell + cap: the smooth pads; the pro guards' cover, panel, lower and foot: the matte woven cloth, as on the real ones
+AREAS = {"elbow_guard": {"shell": (.49, .71, .60, .85), "cap": (.46, .62, .13, .31), "edge": (.125, .22, .81, .95), "straps": (.228, .27, .49, .77),
+                         "cover": (.172, .215, .42, .79), "panel": (.285, .328, .42, .65), "lower": (.285, .328, .67, .93),
+                         "tabs": (.73, .88, .62, .84), "pad": (.02, .14, .19, .36)},
+         "ankle_guard": {"shell": (.115, .345, .645, .765), "edge": (.165, .585, .53, .585), "straps": (.72, .785, .07, .60),
+                         "cover": (.155, .32, .815, .87), "panel": (.34, .475, .815, .87), "foot": (.495, .63, .815, .87),
+                         "tabs": (.38, .60, .645, .765), "pad": (.87, .965, .07, .30)}}
 FILES = {"elbow_guard": "ElbowGuard", "ankle_guard": "AnkleGuard"}
 
 
@@ -260,23 +265,27 @@ def _elbow(P, T, side, big, e):
     return _join(_ride(top, limb.at(.22, 0, .02)) + _ride(low, limb.at(.9, 0, .02)) + [(*p, joint(p[0])) for p in mid])
 
 
-def _leg(P, T, side, big, _):
-    s, area = 1 if side == "Left" else -1, AREAS["ankle_guard"]
+def _leg_limbs(P, T, s):
+    """The game's leg guard is two loose pieces: the surfaces of the shin and of the foot flap."""
     P0, w = np.unique(np.round(P, 5), axis=0, return_inverse=True)
     lab, W = np.arange(len(P0)), w.ravel()[T]
-    while True:                                                                 # its two loose pieces: shin and foot flap
+    while True:
         new = lab.copy()
         np.minimum.at(new, W.ravel(), np.repeat(lab[W].min(1), 3))
         if np.array_equal(new, lab):
             break
         lab = new
-    of = lab[W[:, 0]]
-    top = of == lab[P0[:, 1].argmax()]
+    top = lab[W[:, 0]] == lab[P0[:, 1].argmax()]
+
     def part(keep):
         k, i = np.unique(T[keep], return_inverse=True)
         return P[k], i.reshape(-1, 3)
-    limb = _Limb(*part(top), (0, -1, 0), (0, 0, 1), s)
-    foot = _Limb(*part(~top), (0, -.72, .69), (0, .69, .72), s, under=.05)
+    return _Limb(*part(top), (0, -1, 0), (0, 0, 1), s), _Limb(*part(~top), (0, -.72, .69), (0, .69, .72), s, under=.05)
+
+
+def _leg(P, T, side, big, _):
+    s, area = 1 if side == "Left" else -1, AREAS["ankle_guard"]
+    limb, foot = _leg_limbs(P, T, s)
 
     def height(u, v, f, a):
         return .005 + .010 * (1 - np.abs(u) ** 3)
@@ -302,15 +311,295 @@ def _leg(P, T, side, big, _):
     return _join(_ride(shin, knee) + _ride(toes, toe) + [link])
 
 
-def shapes(piece, P, T, side, body):
+# ---------- the pro guards: padded cloth shells with a taped edge, a sewn-on panel and wide pull-tab straps ----------
+def _wave(x, n):
+    """0..1 back and forth n times while x goes 0..1: the cloth keeps its size on a small area of the picture."""
+    return 1 - np.abs((x * n) % 2 - 1)
+
+
+def _steps(n, m, e):
+    """n steps before a seam (which is 1), m after it (up to 2), with a step of e on both sides of it."""
+    return np.r_[np.linspace(0, 1 - e, n), 1, np.linspace(1 + e, 2, m)] if e else np.r_[np.linspace(0, 1, n + 1), np.linspace(1, 2, m)[1:]]
+
+
+class _Pad(_Shell):
+    """A padded shell: u, v = the grid's places, seam = the points on the seam, panel = the cells that are the other part."""
+
+    def cloth(self, area, u, v, seam, panel, names, folds, lip=0.0, deep=.0022):
+        f, a = self.place(u, v)
+        h = self.height(u, v, f, a) + lip * _ease(1 - v, .86, 1) - deep * seam * (1 - _ease(np.abs(u), .8, .97))
+        P, T = _sheet(self.limb.at(f, a, h))
+        P, N, _, T = _part(P, T, self.limb.way(a).reshape(-1, 3), (0, 1, 0, 1))
+        self.edge, out, k = (P.reshape(*u.shape, 3), f, a), [], np.tile(panel.ravel(), 2)
+        flat = np.linalg.norm(np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]), axis=1) < 1e-10     # rows that end in one point
+        st = np.c_[_wave((u.ravel() + 1) / 2, folds[0]), _wave(v.ravel(), folds[1])]
+        for name, keep in zip(names, (~k & ~flat, k & ~flat)):
+            if keep.any():
+                i, t = np.unique(T[keep], return_inverse=True)
+                u0, u1, v0, v1 = area[name]
+                out.append((P[i], N[i], np.c_[u0 + (u1 - u0) * st[i, 0], v0 + (v1 - v0) * st[i, 1]], t.reshape(-1, 3)))
+        return out
+
+    def tape(self, area, prof, skip=1, sink=-.004):
+        """The wide tape sewn round the edge: prof = (metres outward, metres up) from the edge, from the inside out. sink = where
+        its underside ends, metres above the surface (None: just under the edge, for a shell with a lining)."""
+        top, f, a = self.edge
+        n, m = f.shape
+        rows, cols = [*range(0, n - 1, skip), n - 1], [*range(0, m - 1, skip), m - 1]
+        ring = np.r_[[(0, k) for k in cols], [(k, m - 1) for k in rows[1:]], [(n - 1, k) for k in cols[-2::-1]], [(k, 0) for k in rows[-2::-1]]]
+        far = np.linalg.norm(np.diff(top[tuple(ring.T)], axis=0), axis=1) > 1e-6
+        i, j = ring[np.r_[True, far]].T
+        e, up = top[i, j], self.limb.way(a[i, j])
+        step = _unit(np.roll(e[:-1], -1, 0) - e[:-1])
+        along = _unit(step + np.roll(step, 1, 0))
+        along = np.vstack([along, along[:1]])
+        off = _unit(np.cross(along, up))
+        off = off * np.sign((off * (e - top.mean((0, 1)))).sum())
+        low = e - up * .0055 - off * .004 if sink is None else self.limb.at(f[i, j], a[i, j], np.full(len(e), sink))
+        rim = np.stack([e + off * x + up * y for x, y in prof] + [low + off * prof[-1][0] * .5], 1)
+        P, T = _sheet(rim)
+        way = (rim - (e - up * (.004 if sink is not None else .003) - off * (.002 if sink is not None else .005))[:, None]).reshape(-1, 3)
+        st = np.stack(np.meshgrid(_wave(np.linspace(0, 1, len(e)), 4), np.linspace(0, 1, rim.shape[1]), indexing="ij"), -1).reshape(-1, 2)
+        return _part(P, T, way, area["edge"], st[:, ::-1] if area["edge"][1] - area["edge"][0] < .2 else st)
+
+
+def _slab(limb, box, f, a, h, thick, sink=.003, folds=(1, 1), floor=None):
+    """A flat strip of cloth or rubber: f, a, h = grids of its top (h = metres above the surface), its edges turned down (the
+    lower one as far as `floor` metres above the surface)."""
+    pad = lambda x: np.pad(x, 1, mode="edge")
+    F, A, Q = pad(f), pad(a), pad(h + thick)
+    rim = np.ones(F.shape, bool)
+    rim[1:-1, 1:-1] = False
+    Q = np.where(rim, Q - thick - sink, Q)
+    if floor is not None:
+        Q[-1] = np.minimum(Q[-1], floor)
+    P, T = _sheet(limb.at(F, A, Q))
+    way = limb.way(A) * 1.0
+    way[0] -= limb.axis * 1.5
+    way[-1] += limb.axis * 1.5
+    s, t = np.meshgrid(np.linspace(0, 1, F.shape[0]), np.linspace(0, 1, F.shape[1]), indexing="ij")
+    return _part(P, T, way.reshape(-1, 3), box, np.c_[_wave(s.ravel(), folds[0]), _wave(t.ravel(), folds[1])])
+
+
+def _band(limb, area, f, wide, over, n, gap, slant, tab=0.0, thick=.0028, reach=180, lift=.0008, floor=None):
+    """A wide elastic strap round the limb that ends in front, `gap` degrees either side of the middle, both ends cut at the
+    same slant, each with a rubber pull tab `tab` degrees long. floor: a strap that hangs over the end of a sleeve, its upper and
+    lower half each as wide as what is under them, its lower edge closed down to `floor` above the surface."""
+    x = np.float64([-1, 1])[:, None]
+    lift = lift + limb.R.mean() * (1 - np.cos(np.radians((reach - gap) / (n if reach == 180 else n // 4 * 2))))     # few steps cut corners
+
+    def grid(a, lean):
+        a = a + slant * x * lean
+        g = f + x * wide / 2 + 0 * a
+        if floor is not None:
+            r = [limb.radius(f + d * x * wide / 2 + 0 * a, a + e) + over(f + d * x * wide / 2 + 0 * a, a + e) for d in (0, .5, 1) for e in (-5, 0, 5)]
+            return g, a, np.maximum.reduce(r) - limb.radius(g, a) + lift
+        return g, a, np.maximum.reduce([over(f + d * wide / 2 + 0 * a, a + e) for d in (-1, -.5, 0, .5, 1) for e in (-5, 0, 5)]) + lift
+    if reach == 180:
+        t = np.linspace(0, 1, n + 1)
+        out = [_slab(limb, area["straps"], *grid(gap + (360 - 2 * gap) * t, np.clip(np.abs(2 * t - 1) * 4 - 3, 0, 1)), thick, folds=(1, 4), floor=floor)]
+    else:
+        t = np.linspace(0, 1, n // 4 + 1)
+        out = [_slab(limb, area["straps"], *grid(m * (gap + (reach - gap) * t), 1 - t), thick) for m in (1, -1)]
+    if tab:
+        for m in (1, -1):
+            q = np.sort(m * np.float64([gap - tab, gap + .4]))
+            out.append(_slab(limb, area["tabs"], *grid(q, np.ones(2)), thick * .75))
+    return out
+
+
+def _lining(pad, area, cols, deep, h=.0015, rows=2):
+    """The black inside you see at the open top: from the edge's inner side down to the surface (h None: along the whole inside)."""
+    u, t = np.meshgrid(np.linspace(-.97, .97, cols), np.linspace(0, 1, rows), indexing="ij")
+    v = t * deep
+    f, a = pad.place(u, v)
+    lift = pad.height(u, v, f, a) - .0045 if h is None else np.where(t > 0, h, pad.height(u, v, f, a))
+    P, T = _sheet(pad.limb.at(f, a, lift))
+    return _part(P, T, -pad.limb.way(a).reshape(-1, 3) - pad.limb.axis, area["pad"], np.c_[(u.ravel() + 1) / 2, t.ravel()])
+
+
+TAPE = [(-.0085, .0008), (-.0035, .0033), (.0022, .0014), (.0026, -.0045)]
+#         rows above / below the seam, step at the seam, columns, tape points and step, strap steps, lower piece rows / columns
+SIZES = [(7, 6, .05, 15, TAPE, 1, 22, 7, 13), (5, 4, 0, 11, TAPE[:3], 1, 14, 5, 9), (3, 3, 0, 9, [TAPE[0], TAPE[2]], 1, 10, 3, 7)]
+FLAT = [(-.0085, .0004), (-.0070, .0025), (.0014, .0019)]
+# the elbow guards, one per detail level: rows above / below the seam, step at the seam, columns of the one-piece and of the two-piece (degrees
+# from the middle), tape points, strap steps, forearm piece rows / columns, lining rows / columns
+ELBOW = [(7, 5, .06, (0, 12, 25, 36, 45, 52, 60, 70, 80, 89, 96, 101, 105, 107), (0, 13, 27, 41, 51, 60, 72, 83, 93, 101, 107), FLAT, 22,
+          5, (0, 18, 36, 50, 64, 76, 83, 87), 5, 11),
+         *[(4, 3, 0, *[(0, 24, 45, 60, 78, 93, 102, 107)] * 2, [FLAT[0], (-.002, .0026), (.0018, 0)], 14, 4, (0, 28, 54, 76, 87), 4, 7),
+           (3, 2, 0, *[(0, 45, 60, 86, 107)] * 2, [(-.0085, .0012), (.0018, 0)], 10, 3, (0, 45, 87), 3, 5)]]
+# the pro elbow guards' outlines off photos of the real ones: (degrees from the middle, share of the piece's height)
+TOP = [(0, .085), (30, .075), (50, .045), (68, .008), (80, 0), (90, .010), (97, .035), (102, .070), (105, .105), (107, .15)]      # two round lobes
+ONE = {"end": [(0, 1), (25, .975), (45, .915), (60, .835), (70, .765), (82, .675), (96, .565), (107, .44)],
+       "seam": [(0, .59), (25, .60), (45, .645), (60, .835)], "strap": (.255, .515)}
+TWO = {"end": [(0, 1), (25, .985), (45, .94), (60, .86), (70, .78), (82, .685), (96, .575), (107, .47)],
+       "seam": [(0, .65), (25, .66), (45, .70), (60, .86)], "strap": (.30, .585)}
+FOREARM = {"top": [(0, .64), (36, .645), (50, .665), (64, .72), (76, .785), (83, .83), (87, .87)],                       # shares of both pieces together
+           "end": [(0, 1), (50, .99), (76, .975), (83, .96), (87, .93)], "strap": (.725, .90)}
+
+ROWS = np.linspace(-.25, 1.1, 55)                                                 # f, past both ends of the game's guard
+
+
+def _worn(limb, body, side, assets=None):
+    """(arm, jersey sleeve): what lies under a guard worn over the sleeve, from the installed game, as radius: rows f = ROWS, columns
+    0..354 degrees; 0 = nothing there (also when a part can't be read)."""
+    f, a = np.meshgrid(ROWS, limb.A, indexing="ij")
+    out = []
+    for name in (f"Arm_{side}", "Jersey_Classic" + ("" if "Female" in body else f"_WithGuard_{side}")):      # the men's sleeves have a wider cut for a guard
+        out.append(np.zeros(f.shape))
+        try:
+            P, _, T = gear3d._mesh(f"Player_{body}_{name}", assets)
+        except (OSError, ValueError):
+            continue
+        P, T = np.float64(P), np.asarray(T)
+        g = (P @ limb.axis - limb.s0) / limb.len
+        near = ((np.linalg.norm(P - limb.middle(g), axis=1) < .13) & (g > ROWS[0] - .1))[T].all(1)          # not the chest
+        if near.any():
+            out[-1] = np.nan_to_num(_hits(P, T[near], limb.middle(f.ravel()), limb.way(a.ravel()))[1].reshape(f.shape))
+    arm, sleeve = out
+    near = np.pad(np.pad(sleeve, ((1, 1), (0, 0))), ((0, 0), (1, 1)), mode="wrap")           # the highest of a place and those next to it
+    return arm, np.max([near[1 + i:len(near) - 1 + i, 1 + j:61 + j] for i in (-1, 0, 1) for j in (-1, 0, 1)], 0)
+
+
+def _at(R, f, a):
+    """R (rows ROWS, columns every 6 degrees) at places f, a."""
+    f, a = np.broadcast_arrays(np.asarray(f, float), np.asarray(a, float) % 360)
+    i = np.clip((f - ROWS[0]) / (ROWS[1] - ROWS[0]), 0, len(ROWS) - 1.001)
+    i0, j0 = i.astype(int), (a / 6).astype(int) % 60
+    u, v, j1 = i - i0, a / 6 - np.floor(a / 6), (j0 + 1) % 60
+    return (R[i0, j0] * (1 - u) + R[i0 + 1, j0] * u) * (1 - v) + (R[i0, j1] * (1 - u) + R[i0 + 1, j1] * u) * v
+
+
+def _taut(R, first, last):
+    """Per column (degrees) the tightest line over R from f = first to last that is nowhere hollow."""
+    out = R.copy()
+    for k in range(R.shape[1]):
+        i, j = np.searchsorted(ROWS, first[k]) - 1, min(np.searchsorted(ROWS, last[k]) + 1, len(ROWS))
+        hull = []
+        for n in range(max(i, 0), j):
+            while len(hull) > 1 and (R[hull[-1], k] - R[hull[-2], k]) * (n - hull[-1]) <= (R[n, k] - R[hull[-1], k]) * (hull[-1] - hull[-2]):
+                hull.pop()
+            hull.append(n)
+        out[hull[0]:j, k] = np.interp(np.arange(hull[0], j), hull, R[hull, k])
+    return out
+
+
+def _pro_elbow(limb, worn, side, level, e, two):
+    """Worn over the jersey sleeve: a tall shell whose sides end in a slant to a round tip below the elbow. e = f of the elbow joint."""
+    s, area = 1 if side == "Left" else -1, AREAS["elbow_guard"]
+    before, after, step, *half, prof, turn, rows2, half2, rows3, cols3 = ELBOW[level]
+    half = half[two]
+    look = TWO if two else ONE
+    arm, sleeve = worn
+    room = np.maximum(_at(sleeve, .1, limb.A), _at(arm, .1, limb.A) + .012) + .005
+    sleeve = np.where(ROWS[:, None] < .1, np.minimum(sleeve, room), sleeve)      # at the armpit it bags out: the lobe goes under
+    half_wide = np.max(np.maximum(_at(sleeve, .1, limb.A) + .003, limb.radius(.1, limb.A) + .012) * np.abs(np.sin(np.radians(limb.A))))
+    long = 1.15 if two else np.clip(1.68 * 2 * half_wide / limb.len, .90, 1.07)  # top and height, both pieces together: as tall for its width as a real one
+    head = -.08 if two else e - .725 * long
+    size = long * .71 if two else long                                          # the shell's own height
+    curve = lambda table: (lambda a: np.mean([np.interp(np.abs(a) + d, *np.transpose(table)) for d in (-3, 0, 3)], 0))          # no sharp corners
+    top, end, seam = ((lambda a, c=curve(t): head + size * c(a)) for t in (TOP, look["end"], look["seam"]))
+    wide, wide2 = half[-1], half2[-1]
+    over = lambda R: (lambda f, a: _at(R, f, a) - limb.radius(f, a))            # radius -> height above the game's guard
+    turnd = (limb.A + 180) % 360 - 180
+    base = limb.radius(ROWS[:, None], limb.A[None, :])                          # what the game's guard lies on; it ends at the wrist
+    base = np.where((ROWS[:, None] > .9) & (arm > 0), arm, base)
+    skin = np.maximum(np.maximum(base, arm), sleeve)
+    need = np.maximum(np.maximum(base, arm) + .0085 + .004 * (1 - np.minimum(np.abs(turnd) / wide, 1) ** 3), sleeve + .0025 + .002 * level)                 # few points cut corners
+    last = np.where(np.abs(turnd) > wide, top(turnd) + .5 * size, end(turnd)) + .10 * _ease(np.abs(turnd), 60, 90)
+    full = need + .021 * (1 - .4 * _ease(ROWS[:, None], last - .12 * size, last))            # the padded cup: keeps the sides nearly straight down to the elbow
+    shell = _taut(np.maximum(need, np.minimum(full, _at(need, top(turnd) + .1 * size, turnd))), top(turnd), last)
+    shell = np.maximum(_smooth(shell, 2), need - .001)
+    high = over(shell)
+    pad = _Pad(limb, lambda u: top(u * wide), lambda u: end(u * wide), lambda v: (wide + 0 * v,) * 2,
+               lambda u, v, f, a: high(f, a) + .0035 * _ease((f - seam(a)) / size, 0, .03) * _ease((end(a) - f) / size, 0, .06), 0)
+    k, u = np.meshgrid(_steps(before, after, step), np.r_[-np.float64(half[:0:-1]), half] / wide, indexing="ij")
+    vs = np.minimum((seam(u * wide) - pad.top(u)) / (pad.bottom(u) - pad.top(u)), 1)            # the sewn arch over the elbow
+    v = np.where(k <= 1, k * vs, vs + (k - 1) * (1 - vs))
+    parts = pad.cloth(area, u, v, (k == 1) & (vs < .99), k[:-1, :-1] >= 1, ("cover", "panel"), (3, 1)) + [pad.tape(area, prof, sink=None), _lining(pad, area, cols3, 1, None, rows3)]
+    bare = over(skin)
+
+    def under(cover, reach):                                                    # what a strap lies on: the shell and its tape, beyond it the sleeve
+        def at(f, a):
+            a = (a + 180) % 360 - 180
+            return np.where(np.abs(a) < reach + 12, np.maximum(cover(f, a) + .002 * (np.abs(a) > reach - 9), bare(f, a)), bare(f, a))
+        return at
+    band = lambda share, tall, cover, reach: _band(limb, area, head + tall * sum(share) / 2, tall * (share[1] - share[0]),
+                                                   under(cover, reach), turn, 16, 9.5 * s, 8, floor=.001)
+    parts += band(look["strap"], size, high, wide)
+    if two:
+        first, last = ((lambda a, c=curve(FOREARM[t]): head + long * c(a)) for t in ("top", "end"))
+        low = _taut(need, first(turnd), last(turnd)) + .015
+        low = np.maximum(low, _at(low, first(turnd), turnd) - .016)                     # straight, though the arm gets thin
+        tuck = over(np.minimum(low, shell - .010 * (1 - _ease(ROWS, head + size, head + size + .03))[:, None]))     # its top under the shell's tip
+        fore = _Pad(limb, lambda u: first(u * wide2), lambda u: last(u * wide2), lambda v: (wide2 + 0 * v,) * 2, lambda u, v, f, a: tuck(f, a), 0)
+        v, u = np.meshgrid(np.linspace(0, 1, rows2), np.r_[-np.float64(half2[:0:-1]), half2] / wide2, indexing="ij")
+        parts += fore.cloth(area, u, v, u > 2, u[:-1, :-1] > 2, ("lower", "lower"), (3, 1)) + [fore.tape(area, prof, sink=None), _lining(fore, area, len(half2), 1, None, 3)]
+        parts += band(FOREARM["strap"], long, tuck, wide2)
+        for m in (1, -1) if level < 2 else ():                                   # the two elastics that hold the pieces together
+            f, a = np.meshgrid(np.linspace(e - .14, e + .17, 5 - level), m * np.float64([66, 82]), indexing="ij")
+            parts.append(_slab(limb, area["straps"], f, a, 0 * f + .002, .002, .002))
+    out = []
+    for p in parts:
+        f = (p[0] @ limb.axis - limb.s0) / limb.len
+        q = p[0] - limb.middle(f)
+        a = np.degrees(np.arctan2(q @ limb.side, q @ limb.front))
+        out.append((*p, limb.at(np.clip(f, 0, 1), np.maximum(np.abs(a), 90), 0 * f)))         # bends evenly, like the outer side of the sleeve
+    return _join(out)
+
+
+def _pro_leg(limb, foot, side, level):
+    """The shin shell is highest on the outer side below the knee and goes down over the outer ankle bone; the foot piece is on its own."""
+    s, area = 1 if side == "Left" else -1, AREAS["ankle_guard"]
+    before, after, step, cols, prof, skip, turn, rows2, cols2 = SIZES[level]
+    hump = lambda u, m, w: np.exp(-((u - m) / w) ** 2)
+
+    def bottom(u):
+        front = .725 + .04 * np.clip(-u, 0, 1) - .09 * np.clip(-u, 0, 1) ** 4
+        return front + (.975 - front) * np.clip(1 - np.abs((u - .68) / .46) ** 2.6, 0, 1) ** .7
+    pad = _Pad(limb, lambda u: .135 - .125 * hump(u, .72, .42) - .035 * hump(u, -.75, .3), bottom, lambda v: (92 - 6 * v, 108 + 6 * v),
+               lambda u, v, f, a: .0075 + .0085 * (1 - np.abs(u) ** 3), .06)
+    k, j = np.meshgrid(_steps(before - 1, after + 2, step), _steps(cols - 6 + level, 5 - level, step), indexing="ij")
+    vs = .36
+    v = np.where(k <= 1, k * vs, vs + (k - 1) * (1 - vs))
+    us = .56 + .38 * _ease(v, .34, 1)                                           # the seam goes round the shin, then down the outer side
+    u = np.where(j <= 1, -1 + j * (1 + us), us + (j - 1) * (1 - us))
+    seam = ((k == 1) & (j <= 1)) | ((j == 1) & (k >= 1))
+    shin = pad.cloth(area, u, v, seam, (k[:-1, :-1] >= 1) & (j[:-1, :-1] < 1), ("cover", "panel"), (3, 4), .004) + [pad.tape(area, prof, skip)]
+    shin.append(_lining(pad, area, cols, .10)) if level < 2 else None
+    for f in (.275, .60):
+        shin += _band(limb, area, f, .135, pad.over, turn, 15, -5 * s, 7, lift=.005)
+    flap = _Pad(foot, lambda u: .02 + .17 * u ** 2, lambda u: .99 - .16 * u ** 2, lambda v: (50 + 14 * _ease(v, 0, .7),) * 2,
+                lambda u, v, f, a: .0065 + .0065 * (1 - np.abs(u) ** 3), .12)
+    v, u = np.meshgrid(np.linspace(0, 1, rows2), np.linspace(-1, 1, cols2), indexing="ij")
+    toes = flap.cloth(area, u, v, u > 2, u[:-1, :-1] > 2, ("foot", "foot"), (3, 4)) + [flap.tape(area, prof, skip)]
+    toes += _band(foot, area, .52, .27, flap.over, turn, 7, -4 * s, reach=66, lift=.002)
+    a, v = np.meshgrid([-20, 0, 20], np.linspace(0, 1, 4 - level), indexing="xy")             # the wide elastic between shin and foot piece
+    low = np.full(a.shape, .002)
+    Q, K = _sheet(limb.at(np.full(a.shape, .66), a, low) * (1 - v)[..., None] + foot.at(np.full(a.shape, .15), a, low) * v[..., None])
+    link = _part(Q, K, limb.way(a).reshape(-1, 3), area["straps"], np.stack([a / 40 + .5, v], -1).reshape(-1, 2))
+    knee, toe = limb.at(.4, 0, .01), foot.at(.6, 0, .01)
+    return _join(_ride(shin, knee) + _ride(toes, toe) + [(*link, np.where(v.reshape(-1, 1) < .5, knee, toe))])
+
+
+def shapes(piece, P, T, side, body, style="shell", assets=None):
+    """The style's sizes for the game's detail levels, biggest first."""
     P, T = np.float64(P), np.asarray(T)
-    make = {"elbow_guard": _elbow, "ankle_guard": _leg}[piece]
     e = .68 if "Female" in body else .62                                        # where the bones of the game's guards bend
+    if style != "shell":
+        s = 1 if side == "Left" else -1
+        if piece == "ankle_guard":
+            shin, foot = _leg_limbs(P, T, s)
+            return [_pro_leg(shin, foot, side, k) for k in range(3)]
+        limb = _Limb(P, T, (.86 * s, -.51, 0), (0, 0, -1), s)
+        worn = _worn(limb, body.rpartition("Player_")[2].partition("_ElbowGuard")[0], side, assets)      # restyle gives the file's path
+        return [_pro_elbow(limb, worn, side, k, min(e, .645), style == "srz2") for k in range(3)]
+    make = {"elbow_guard": _elbow, "ankle_guard": _leg}[piece]
     return [make(P, T, side, True, e), make(P, T, side, False, e)]
 
 
 def build(piece, style, body, side, assets=None):
-    if STYLES.get(piece) != style:
+    if style not in STYLES.get(piece, ()):
         raise ValueError(f"no style {style!r}")
     pos, _, tri = gear3d._mesh(f"Player_{body}_{FILES[piece]}_{side}", assets)
-    return shapes(piece, pos, tri, side, body)
+    return shapes(piece, pos, tri, side, body, style, assets)

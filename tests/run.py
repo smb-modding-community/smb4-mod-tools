@@ -1,5 +1,8 @@
 """SMB4 regression tests. Read-only: they read the installed game and lab copies, never write to the game.
-Run: python -I tests/run.py            (all)    python -I tests/run.py physics   (names containing 'physics')
+Run: python -I tests/run.py            (all, up to 8 at once)    python -I tests/run.py physics   (names containing 'physics')
+     python -I tests/run.py --quick    (session start, seconds: the game build, and whether this exact code already passed)
+     python -I tests/run.py --serial   (all, one after another)
+More tests can live next to this file as t_<topic>.py: they are loaded into this one (same @test, Skip, lab(), ...).
 Each test states a verified fact. If one fails after a game update, the fact (and the docs) need re-checking.
 Missing inputs SKIP instead of failing: no game found, no test league ("Mega Baseball League", or SMB4_TEST_LEAGUE),
 or a lab file not extracted yet (run `python -I tools/setup_lab.py` once). Paths: tools/smb4paths.py."""
@@ -8,6 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import smb4  # noqa: E402
 import smb4paths  # noqa: E402
+import phyretex  # noqa: E402,F401  (puts the user's numpy and PIL on the path, for every test)
 from smb4.cluster import Cluster  # noqa: E402
 import atexit, shutil as _sh, tempfile as _tf  # noqa: E402
 # Never the real mod manager state: a Manager built without home= (tests that only read originals) gets a temp one.
@@ -652,7 +656,11 @@ def modmgr_save_snapshots():
             got = {n.replace(chr(92), '/'): z.read(n) for n in z.namelist()}
         assert got == {'Config.ini': b'c', **{f'76561190000000000/{f}': b for f, b in files.items()}}, got.keys()
         for i in range(M.KEEP_SAVE_BACKUPS + 3): mm.backup_saves(f't{i}')
-        assert len(mm.save_snapshots()) == M.KEEP_SAVE_BACKUPS
+        named = [z for z in mm.save_snapshots() if '_before-' not in z]
+        assert len(named) == M.KEEP_SAVE_BACKUPS
+        for i in range(M.KEEP_SAVE_BACKUPS + 2): mm.backup_saves('before-apply')     # the automatic ones never push out a named one
+        snaps = mm.save_snapshots()
+        assert set(named) < set(snaps) and len(snaps) == 2 * M.KEEP_SAVE_BACKUPS, len(snaps)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -5656,7 +5664,7 @@ def texapi_gear_looks():
         try:
             _texapi_wait(api, ev); assert False, 'saved'
         except AssertionError:
-            assert any(k == 'error' and 'two gear looks' in d for k, d in ev[n0:]), ev[n0:]
+            assert any(k == 'error' and 'two looks' in d for k, d in ev[n0:]), ev[n0:]
         r = look(api.set_look_player(2, ids['Cy']), 2)
         assert r['target']['player'] == {'id': ids['Cy'], 'name': 'Cy Test'} and r['target']['warn'] == [], r['target']
         assert 'special' in (api.set_look_player(2, ids['Ed']) and api.save_pack('Looks')['error'])
@@ -6151,7 +6159,9 @@ def ui_pages_210_static():
         assert mock not in re.sub(r'<script>[^<]*\?mock[^<]*</script>', '', html, flags=re.S), page + ': mock outside ?mock'
         for f in ('theme.css', 'ui.js', 'icons.js', js):
             assert f in html, (page, f)
-    assert 'start_pack' in open(os.path.join(ui, 'texture.js'), encoding='utf-8').read(), '--open must reach the page'
+    tex = open(os.path.join(ui, 'texture.js'), encoding='utf-8').read()
+    assert 'start_pack' in tex, '--open must reach the page'
+    assert 'wholeChanged();' in re.search(r'function afterSleeves\(.*?\n  }\n', tex, re.S)[0], 'gear and clothes must show on the player at once'
     # 3D view: three.js (vendored, classic build: the window loads pages over file://) before the viewer, licence kept
     html = open(os.path.join(ui, 'texture.html'), encoding='utf-8').read()
     assert html.index('"three.min.js"') < html.index('"view3d.js"') < html.index('"texture.js"'), '3D scripts order'
@@ -7267,8 +7277,74 @@ def sound_index_rebuilds():
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
+for _f in sorted(os.listdir(os.path.dirname(os.path.abspath(__file__)))):
+    if _f.startswith('t_') and _f.endswith('.py'):
+        _p = os.path.join(os.path.dirname(os.path.abspath(__file__)), _f)
+        exec(compile(open(_p, encoding='utf-8').read(), _p, 'exec'), globals())
+
+STAMP = os.path.join(ROOT, 'tests', '.last_ok.json')      # what passed last, and how long each test takes (not in git)
+ALONE = {'hexbox_addon_offline'}                          # drives a real window: fails when the PC is busy
+
+def tree_key():
+    """Names the exact code: committed tools/, tests/, mods/ + every uncommitted change there. None without git."""
+    import subprocess
+    git = lambda *a: subprocess.run(['git', '-C', ROOT, *a], capture_output=True, check=True).stdout
+    dirs = ('tools', 'tests', 'mods')
+    try:
+        h = hashlib.sha1(b''.join(git('rev-parse', f'HEAD:{d}') for d in dirs) + git('diff', 'HEAD', '--', *dirs))
+        for f in git('ls-files', '-oz', '--exclude-standard', '--', *dirs).decode().split('\0'):
+            if f:
+                h.update(f.encode() + open(os.path.join(ROOT, f), 'rb').read())
+        return h.hexdigest()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+def last_ok():
+    import json
+    try:
+        return json.load(open(STAMP, encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+
+def run_all():
+    """Every test in a process of its own, the longest first."""
+    import json, subprocess
+    from concurrent.futures import ThreadPoolExecutor
+    old, key, t0 = last_ok(), tree_key(), time.time()
+    # shortcut: at most 8 at once (a park test can hold 2 GB); raise it for a PC with more than 32 GB
+    n = max(1, min(8, (os.cpu_count() or 2) // 2))
+    def one(name):
+        t = time.time()
+        r = subprocess.run([sys.executable, '-I', os.path.abspath(__file__), '--one=' + name], cwd=ROOT, capture_output=True,
+                           text=True, encoding='utf-8', errors='replace', env=dict(os.environ, PYTHONUTF8='1'))
+        print(r.stdout.strip().rpartition('\n')[0] + ('\n' + r.stderr.strip() if r.returncode else ''), flush=True)
+        return name, r.returncode, r.stdout.startswith('SKIP'), round(time.time() - t, 1)
+    names = sorted((t.__name__ for t in TESTS), key=lambda x: -old.get('times', {}).get(x, 5))
+    with ThreadPoolExecutor(n) as ex:
+        res = list(ex.map(one, [x for x in names if x not in ALONE]))
+    res += [one(x) for x in names if x in ALONE]
+    bad, skip = [r[0] for r in res if r[1]], sum(r[2] for r in res)
+    print(f'{len(res) - len(bad) - skip} passed, {len(bad)} failed' + (f', {skip} skipped' if skip else '') +
+          f' in {time.time() - t0:.0f}s' + (': ' + ', '.join(bad) if bad else ''))
+    if not bad and key and key == tree_key():              # nobody edited the code while it ran
+        old = {'key': key, 'when': time.strftime('%Y-%m-%d %H:%M'), 'passed': len(res) - skip}
+    json.dump(dict(old, times={r[0]: r[3] for r in res}), open(STAMP, 'w', encoding='utf-8'))
+    return 1 if bad else 0
+
 if __name__ == '__main__':
     pat = sys.argv[1] if len(sys.argv) > 1 else ''
+    if not pat:
+        sys.exit(run_all())
+    if pat == '--quick':
+        r = last_ok()
+        print(f"full suite: {r['passed']} passed on this exact code ({r['when']}); no need to run it again"
+              if r.get('key') and r['key'] == tree_key() else
+              'full suite: not run on this exact code yet (python -I tests/run.py)')
+        pat = 'build_id_is_known'
+    if pat.startswith('--one='):
+        TESTS, pat = [t for t in TESTS if t.__name__ == pat[6:]], ''
+    if pat == '--serial':
+        pat = ''
     if pat.startswith('--part='):                  # --part=2/4: every 4th test, for parallel runs
         k, n = map(int, pat[7:].split('/'))
         TESTS, pat = TESTS[k - 1::n], ''

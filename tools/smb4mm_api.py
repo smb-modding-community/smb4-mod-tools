@@ -16,13 +16,14 @@ import tempfile
 import webbrowser
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from smb4 import modmgr, selfupdate  # noqa: E402
+from smb4 import modmgr, selfupdate, teamlook  # noqa: E402
 from smb4.modmgr import FILTER_OF, Manager, ModError, is_pack, is_sound_pack, load_mod, mod_category, mod_parks  # noqa: E402
 from smb4.uiapi import Bridge  # noqa: E402
 
-VERSION = "2.13.0"
+VERSION = "2.14.0"
 TITLE = f"SMB4 Mod Manager {VERSION}"
 STEAM_URL = f"steam://run/{modmgr.APPID}"
+LOOK_FILES = (f"SMB4 team look (*{teamlook.EXT})",)
 FILTERS = ("All", "Stadiums", "Uniforms & Logos", "Gameplay", "Packs")
 NOT_FOUND = "Super Mega Baseball 4 was not found. Use 'Change...' to pick its folder."
 
@@ -95,14 +96,14 @@ def status_of(mm):
     pending = en != applied
     if any(s in ("CHANGED BY GAME", "MISSING", "missing") for _, s in st):
         pending = True
-        text = f"Game build {build}: the game updated some modded files - click 'Apply Changes' to re-apply."
+        text = f"Game build {build}: the game updated some modded files. Click Apply to put them back."
     elif en != applied and not applied:
-        text = f"Game build {build}: original game files. Mods turned on here are installed when you click 'Apply Changes'."
+        text = f"Game build {build}: original game files. Mods turned on here are installed when you click Apply."
     elif en != applied:
-        text = f"Game build {build}: your list changed since the last install - click 'Apply Changes'."
+        text = f"Game build {build}: Your list changed since the last install. Click Apply."
     elif mm.looks_outdated():
         pending = True
-        text = f"Game build {build}: the installed mods now count as looks-only - click 'Apply Changes' to update."
+        text = f"Game build {build}: the installed mods now count as looks-only. Click Apply to update."
     elif applied and changed:
         text = f"Game build {build}: {len(applied)} mod(s) installed."
     else:
@@ -212,11 +213,11 @@ class MmApi(Bridge):
             self._close_after_job = False
         return self._start_job(what, run, on_done=done)
 
-    def _dialog(self, kind, title="", types=()):
-        """A native file/folder dialog of the window; a path or None."""
+    def _dialog(self, kind, title="", types=(), name=""):
+        """A native file/folder dialog of the window; a path or None. name: the suggested file name (save)."""
         import webview
-        k = {"open": webview.OPEN_DIALOG, "folder": webview.FOLDER_DIALOG}[kind]
-        r = self._window.create_file_dialog(k, allow_multiple=False, file_types=tuple(types))
+        k = {"open": webview.OPEN_DIALOG, "folder": webview.FOLDER_DIALOG, "save": webview.SAVE_DIALOG}[kind]
+        r = self._window.create_file_dialog(k, allow_multiple=False, save_filename=name, file_types=tuple(types))
         return (r[0] if isinstance(r, (list, tuple)) else r) if r else None
 
     def _destroy(self):
@@ -300,7 +301,7 @@ class MmApi(Bridge):
                 "description": m.get("description", ""), "category": cat, "filter": FILTER_OF[cat],
                 "on": mid in en, "order": en.index(mid) + 1 if mid in en else None,
                 "changes": len(m["ops"]), "parks": [names.get(p, p) for p in mod_parks(m)], "pack": pack,
-                "overlaps": ov, "compat": compat}
+                "overlaps": ov, "compat": compat, "look": teamlook.is_look(m)}
 
     def stamp_changed(self):
         """True once after another program (Logo Tool, Texture Tool, smb4mm) changed the library or profiles."""
@@ -369,6 +370,28 @@ class MmApi(Bridge):
         self._game = os.path.normpath(p)
         save_settings(self._home, game=self._game)
         return {"ok": True}
+
+    # ---------- team looks: gear another player sent, or mine to send (smb4/teamlook.py) ----------
+    def looks_list(self):
+        def go():
+            mm = self._manager()
+            return {"mine": teamlook.mine(mm), "theirs": teamlook.looks(mm)}
+        return self._call(go)
+
+    def looks_export(self, team):
+        p = self._dialog("save", types=LOOK_FILES, name=str(team) + teamlook.EXT)
+        return self._call(lambda: teamlook.export(self._manager(), team, p) if p else None)
+
+    def looks_add(self):
+        p = self._dialog("open", types=LOOK_FILES)
+
+        def go():
+            if not p:
+                return None
+            r = teamlook.install(self._manager(), p)
+            self._stamp = self._lib_stamp()
+            return dict(r, clash=" ".join(r["notes"]) or None)
+        return self._call(go)
 
     # ---------- profiles ----------
     def profile_use(self, name):

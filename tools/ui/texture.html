@@ -2,355 +2,1239 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SMB4 Texture Tool</title>
 <link rel="stylesheet" href="theme.css">
 <style>
-  body { display: grid; grid-template-rows: auto auto 1fr auto; gap: 10px; padding: 12px 16px; height: 100vh; }
-  body.showlog { grid-template-rows: auto auto 1fr auto auto; }
+  body {
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    height: 100vh;
+    overflow: hidden;
+    background: var(--bg);
+  }
+  body.showlog {
+    grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+  }
   body > * { min-width: 0; }
-  button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible {
-    outline: 2px solid var(--cyan); outline-offset: 2px;
+  .hidden { display: none !important; }
+
+  /* Compact flat topbar matching mm.html / logo.html / sound.html */
+  header.topbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 58px;
+    padding: 8px 18px;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg);
+    min-width: 0;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+  }
+  .brand svg { height: 34px; width: auto; display: block; }
+  .brand .ver {
+    font-size: 12px;
+    color: var(--dim);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
 
-  /* Header matching mm.html + texture-a.html */
-  header { display: grid; grid-template-columns: 215px auto minmax(0, 1fr); gap: 12px; align-items: stretch; }
-  .brand { display: flex; flex-direction: column; justify-content: center; }
-  .brand svg { width: 205px; height: auto; display: block; }
-  .brand .ver { font-size: 11px; color: var(--muted); margin: -2px 0 0 60px; }
-  .hcard { padding: 9px 13px; display: flex; flex-direction: column; gap: 6px; justify-content: center; }
-  .hcard .row { display: flex; gap: 8px; align-items: center; flex-wrap: nowrap; }
-  .mode-tabs { display: inline-flex; gap: 4px; background: #0c1938; padding: 3px; border-radius: 8px; border: 1px solid var(--line); }
+  /* Calm status pill (replaces old full-width green bar) */
+  #status {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 30px;
+    padding: 0 11px;
+    border-radius: 999px;
+    border: 1px solid var(--green-line);
+    background: var(--green-bg);
+    color: var(--green-text);
+    font-size: 12.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    flex: none;
+  }
+  #status.warn {
+    border-color: var(--amber-line);
+    background: var(--amber-bg);
+    color: var(--amber-text);
+    font-weight: 600;
+  }
+  #status .icon { width: 14px; height: 14px; flex: none; }
+  #statusIcon { display: flex; flex: none; }
+
+  .top-spacer { flex: 1; min-width: 8px; }
+
+  .mode-tabs {
+    display: inline-flex;
+    gap: 2px;
+    background: var(--bg2);
+    padding: 3px;
+    border-radius: var(--radius);
+    border: 1px solid var(--line);
+    flex: none;
+  }
   .mode-tab {
-    border: none; background: transparent; color: var(--muted); height: 26px; padding: 0 11px; border-radius: 6px;
-    cursor: pointer; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; transition: all .12s;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    height: 26px;
+    padding: 0 12px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    font-size: 12.5px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    transition: background var(--ease), color var(--ease), border-color var(--ease);
   }
   .mode-tab:hover:not(:disabled) { color: var(--text); }
   .mode-tab:disabled { opacity: .45; cursor: default; }
-  .mode-tab.active { background: linear-gradient(180deg, #1fa3e6, var(--cyan2)); color: #fff; box-shadow: 0 1px 6px rgba(14,143,208,.45); }
+  .mode-tab.active {
+    background: var(--panel3);
+    border-color: var(--line2);
+    color: var(--text);
+    font-weight: 600;
+  }
+
   .editing-pill {
-    display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 6px; font-size: 11.5px;
-    background: rgba(41, 182, 246, .14); border: 1px solid rgba(41, 182, 246, .45); color: #cbeeff; white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 9px;
+    border-radius: 5px;
+    font-size: 12px;
+    font-weight: 500;
+    background: var(--panel2);
+    border: 1px solid var(--line);
+    color: var(--muted);
+    white-space: nowrap;
+    flex: none;
   }
-  .game { justify-self: end; min-width: 240px; max-width: 520px; width: 100%; }
+
+  /* Game folder settings button & popover */
+  #gameMenuBtn {
+    position: relative;
+    flex: none;
+    color: var(--muted);
+  }
+  #gameMenuBtn:hover:not(:disabled) { color: var(--text); }
+  #gameMenuBtn.missing::after {
+    content: "";
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--amber);
+    border: 1.5px solid var(--bg);
+  }
+  .popover {
+    position: fixed;
+    z-index: 45;
+    width: min(380px, 92vw);
+    padding: 14px;
+    background: var(--panel2);
+    border: 1px solid var(--line2);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .popover[hidden] { display: none; }
+  .popover-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .game-pop-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
   #gamePath {
-    flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 32px;
-    line-height: 30px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line2); background: #0c1938;
+    flex: 1;
+    min-width: 0;
+    height: 30px;
+    line-height: 28px;
+    padding: 0 10px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line);
+    background: var(--bg2);
+    color: var(--muted);
+    font-size: 12px;
+    user-select: text;
   }
-  #gamePath.missing { color: var(--red2); }
-
-  /* Green looks-only bar matching mm.html */
-  #status {
-    display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-radius: var(--radius);
-    font-weight: 600; border: 1px solid #4fd27a; background: linear-gradient(90deg, #1e7a3c, #2a9a4e);
+  #gamePath.missing {
+    color: var(--red-text);
+    border-color: var(--red-line);
+    background: var(--red-bg);
   }
-  #status .icon { width: 18px; height: 18px; }
-  #status .sub { font-weight: 400; opacity: .94; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-  #status .right-note { margin-left: auto; font-size: 12px; font-weight: 600; opacity: .95; white-space: nowrap; flex: none; }
 
-  /* 3-column workbench */
-  main { display: grid; grid-template-columns: 280px minmax(0, 1fr) 268px; gap: 12px; min-height: 0; }
-  .col { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  /* Quiet hint line above the workbench (receives #statusText) */
+  .quiet-hint {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 30px;
+    padding: 4px 18px;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg2);
+    font-size: 12px;
+    color: var(--muted);
+    min-width: 0;
+  }
+  .quiet-hint.warn {
+    background: var(--amber-bg);
+    border-bottom-color: var(--amber-line);
+    color: var(--amber-text);
+    font-weight: 500;
+  }
+  #statusText {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #changedSummary {
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--dim);
+    white-space: nowrap;
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+  .quiet-hint.warn #changedSummary { color: var(--amber-text); opacity: .85; }
+
+  /* 3-column workbench — canvas is the hero */
+  main {
+    display: grid;
+    grid-template-columns: 262px minmax(0, 1fr) 268px;
+    gap: 10px;
+    padding: 10px 14px;
+    min-height: 0;
+  }
+  .col {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+    border-radius: var(--radius-lg);
+  }
   .col-head {
-    padding: 10px 12px; border-bottom: 1px solid var(--line); background: rgba(9, 18, 40, .35);
-    display: flex; flex-direction: column; gap: 8px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg2);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: none;
   }
-  .col-scroll { flex: 1; overflow-y: auto; padding: 8px; }
+  .col-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px;
+    min-height: 0;
+  }
 
-  /* Left: Piece / Gear Browser */
+  /* Left: Piece / Gear browser */
   .search-wrap { position: relative; }
-  .search-wrap .icon { position: absolute; left: 9px; top: 8px; color: var(--muted); pointer-events: none; }
-  .search-wrap input { width: 100%; padding-left: 30px; height: 30px; font-size: 12.5px; }
-  .toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); cursor: pointer; }
+  .search-wrap .icon {
+    position: absolute;
+    left: 9px;
+    top: 8px;
+    width: 14px;
+    height: 14px;
+    color: var(--dim);
+    pointer-events: none;
+  }
+  .search-wrap input {
+    width: 100%;
+    padding-left: 29px;
+    height: 30px;
+    font-size: 12.5px;
+    background: var(--panel);
+    border-color: var(--line);
+  }
+  .search-wrap input:focus { border-color: var(--accent-hi); }
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--muted);
+    cursor: pointer;
+  }
   .group-hdr {
-    font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--muted);
-    padding: 8px 6px 4px; display: flex; justify-content: space-between;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--dim);
+    padding: 10px 6px 5px;
+    display: flex;
+    justify-content: space-between;
+    font-variant-numeric: tabular-nums;
   }
   .piece-row {
-    display: flex; align-items: center; gap: 9px; padding: 6px 8px; border-radius: 7px; cursor: pointer;
-    border: 1px solid transparent; margin-bottom: 3px; transition: background .1s, border-color .1s; width: 100%;
-    background: transparent; text-align: left;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 6px 8px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    border: 1px solid transparent;
+    margin-bottom: 2px;
+    transition: background var(--ease), border-color var(--ease);
+    width: 100%;
+    background: transparent;
+    text-align: left;
   }
-  .piece-row:hover { background: rgba(255,255,255,.04); border-color: rgba(58,84,148,.5); }
-  .piece-row.sel { background: rgba(41, 182, 246, .2); border-color: var(--cyan); }
+  .piece-row:hover {
+    background: var(--panel2);
+    border-color: var(--line);
+  }
+  .piece-row.sel {
+    background: var(--accent-bg);
+    border-color: transparent;
+    box-shadow: inset 2px 0 0 var(--accent-hi);
+  }
   .piece-row.disabled { opacity: .5; cursor: not-allowed; }
+  .piece-row.unused { opacity: .55; }
+  .piece-row.unused .piece-sub { font-style: italic; }
   .piece-thumb {
-    width: 44px; height: 44px; border-radius: 6px; border: 1px solid var(--line); background: #0c1938;
-    flex: none; overflow: hidden; display: grid; place-items: center; font-size: 10px; color: var(--muted);
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line);
+    background: var(--bg2);
+    flex: none;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    color: var(--dim);
   }
   .piece-thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
   .piece-meta { min-width: 0; flex: 1; }
-  .piece-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .piece-sub { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .piece-title {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .piece-sub {
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .badge-mod {
-    font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 5px;
-    background: rgba(63, 191, 99, .18); color: #7ef09c; border: 1px solid rgba(63, 191, 99, .5); flex: none;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: var(--green-bg);
+    color: var(--green-text);
+    border: 1px solid var(--green-line);
+    flex: none;
   }
 
   /* Equipment 3-col tile grid */
-  .gear-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
-  .gear-tile {
-    display: flex; flex-direction: column; align-items: center; text-align: center; gap: 5px; padding: 6px 4px;
-    border-radius: 8px; border: 1px solid var(--line); background: #101f44; cursor: pointer; position: relative;
-    transition: border-color .12s, background .12s; min-width: 0;
+  .gear-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    margin-bottom: 8px;
   }
-  .gear-tile:hover { border-color: var(--cyan); background: #152957; }
-  .gear-tile.sel { border-color: var(--gold); background: rgba(245, 197, 66, .14); box-shadow: inset 0 0 0 1px var(--gold); }
+  .gear-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 5px;
+    padding: 6px 4px;
+    border-radius: var(--radius);
+    border: 1px solid var(--line);
+    background: var(--panel);
+    cursor: pointer;
+    position: relative;
+    transition: border-color var(--ease), background var(--ease);
+    min-width: 0;
+  }
+  .gear-tile:hover {
+    border-color: var(--accent);
+    background: var(--panel2);
+  }
+  .gear-tile.sel {
+    border-color: var(--accent-hi);
+    background: var(--accent-bg);
+    box-shadow: inset 0 0 0 1px var(--accent-hi);
+  }
   .gear-tile .thumb {
-    width: 58px; height: 58px; border-radius: 6px; background: #0c1938; display: grid; place-items: center;
-    overflow: hidden; border: 1px solid rgba(42, 63, 114, .6);
+    width: 54px;
+    height: 54px;
+    border-radius: var(--radius-sm);
+    background: var(--bg2);
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    border: 1px solid var(--line);
   }
   .gear-tile .thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
   .gear-tile .dot {
-    position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--green2);
-    box-shadow: 0 0 0 2px #101f44;
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--green2);
+    box-shadow: 0 0 0 2px var(--panel);
   }
-  .gear-tile .glabel { font-size: 11px; line-height: 1.2; color: var(--text); word-break: break-word; }
+  .gear-tile .glabel {
+    font-size: 12px;
+    line-height: 1.25;
+    color: var(--text);
+    word-break: break-word;
+  }
 
-  /* Center: Open-piece tabs (from texture-b) + Canvas */
+  /* Center hero card */
+  #centerCol {
+    background: #101318;
+    border-color: var(--line);
+  }
+
+  /* Prominent One piece / Whole park | On a player switch bar */
+  #wholeBar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+    flex-wrap: wrap;
+    flex: none;
+  }
+  .whole-switch {
+    display: inline-flex;
+    gap: 3px;
+    padding: 3px;
+    border-radius: var(--radius);
+    background: var(--bg2);
+    border: 1px solid var(--line2);
+    flex: none;
+  }
+  .whole-switch .btn {
+    height: 28px;
+    padding: 0 12px;
+    font-size: 12.5px;
+    font-weight: 500;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    border-radius: var(--radius-sm);
+    gap: 6px;
+  }
+  .whole-switch .btn:hover:not(.active) {
+    color: var(--text);
+    background: var(--panel2);
+  }
+  .whole-switch .btn.active {
+    background: var(--panel3);
+    border-color: var(--accent);
+    color: var(--text);
+    font-weight: 600;
+  }
+  .whole-switch .btn.active .icon { color: var(--accent-hi); }
+
+  .whole-tools {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  #playerTools select {
+    width: auto;
+    max-width: 170px;
+    height: 28px;
+    padding: 0 8px;
+    font-size: 12px;
+    background: var(--bg2);
+    border-color: var(--line2);
+  }
+  .whole-bar-spacer { flex: 1; min-width: 4px; }
+  .whole-bar-hint {
+    font-size: 12px;
+    color: var(--dim);
+    white-space: nowrap;
+  }
+
+  /* Edge-to-edge Whole Park / On a Player 3D viewport */
+  #stageWhole {
+    position: relative;
+    flex: 1 1 0;
+    min-height: 0;
+    background: #101318;
+    overflow: hidden;
+  }
+  #stageWhole canvas:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
+  .whole-on > #sheetTabs,
+  .whole-on > #canvasBar,
+  .whole-on > #canvasStage,
+  .whole-on > #canvasHint,
+  .whole-on > #hint3d { display: none; }
+
+  /* Floating camera presets toolbar inside #stageWhole */
+  .float-cam-bar {
+    position: absolute;
+    left: 50%;
+    bottom: 14px;
+    transform: translateX(-50%);
+    z-index: 6;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 4px;
+    border-radius: var(--radius-lg);
+    background: rgba(17, 20, 25, .86);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--line2);
+    box-shadow: var(--shadow);
+    max-width: calc(100% - 28px);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .float-cam-bar::-webkit-scrollbar { display: none; }
+  .float-cam-bar .cam-btn {
+    height: 28px;
+    padding: 0 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    flex: none;
+    transition: background var(--ease), color var(--ease), border-color var(--ease);
+  }
+  .float-cam-bar .cam-btn:hover { color: var(--text); background: var(--panel2); }
+  .float-cam-bar .cam-btn.active {
+    background: var(--panel3);
+    border-color: var(--line2);
+    color: var(--text);
+    font-weight: 600;
+  }
+  .float-cam-bar .cam-sep {
+    width: 1px;
+    height: 18px;
+    background: var(--line2);
+    margin: 0 2px;
+    flex: none;
+  }
+  .float-cam-bar #wholeFly {
+    height: 28px;
+    padding: 0 10px;
+    font-size: 12px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+  }
+  .float-cam-bar #wholeFly:hover { color: var(--text); background: var(--panel2); }
+  .float-cam-bar #wholeFly.active {
+    background: var(--accent-bg);
+    border-color: var(--accent);
+    color: var(--accent-hi);
+    font-weight: 600;
+  }
+
+  /* Floating info button + popover (replaces permanent "what isn't shown" paragraph) */
+  .float-info-wrap {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    z-index: 7;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+  }
+  .float-info-btn {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: 50%;
+    border: 1px solid var(--line2);
+    background: rgba(17, 20, 25, .86);
+    backdrop-filter: blur(8px);
+    color: var(--text);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    box-shadow: var(--shadow-sm);
+    transition: background var(--ease), border-color var(--ease);
+  }
+  .float-info-btn:hover { background: var(--panel2); border-color: var(--accent); }
+  .float-info-btn.active { background: var(--panel3); border-color: var(--accent); color: var(--accent-hi); }
+  .float-info-btn .icon { width: 16px; height: 16px; }
+  .float-info-pop {
+    width: min(320px, calc(100vw - 40px));
+    padding: 12px 14px;
+    border-radius: var(--radius);
+    background: rgba(21, 24, 30, .96);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--line2);
+    box-shadow: var(--shadow);
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .float-info-pop .pop-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .float-info-pop .pop-controls {
+    font-size: 12px;
+    color: var(--dim);
+    border-top: 1px solid var(--line);
+    padding-top: 8px;
+  }
+
+  /* Floating picked-piece pill inside Whole park view (#wholeInfo keeps ID) */
+  #wholeInfo {
+    position: absolute;
+    left: 12px;
+    top: 12px;
+    z-index: 6;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    max-width: calc(100% - 68px);
+    padding: 6px 10px;
+    border-radius: var(--radius);
+    background: rgba(17, 20, 25, .86);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--line2);
+    box-shadow: var(--shadow-sm);
+    font-size: 12.5px;
+    color: var(--text);
+  }
+  #wholeInfo.quiet-empty { display: none !important; }
+  #wholeText {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  #wholeEdit {
+    height: 26px;
+    padding: 0 10px;
+    font-size: 12px;
+    flex: none;
+  }
+
+  /* Designed loading progress overlay for Whole Park (up to 30 s first time) */
+  #msgWhole {
+    position: absolute;
+    inset: 0;
+    z-index: 8;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(13, 15, 18, .72);
+    backdrop-filter: blur(4px);
+    pointer-events: auto;
+  }
+  .whole-progress-card {
+    width: min(360px, 100%);
+    padding: 20px 22px;
+    border-radius: var(--radius-lg);
+    background: var(--panel);
+    border: 1px solid var(--line2);
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .whole-progress-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .whole-progress-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text);
+    min-width: 0;
+  }
+  .whole-progress-pct {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--accent-hi);
+    font-variant-numeric: tabular-nums;
+    flex: none;
+  }
+  .whole-progress-sub {
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.4;
+  }
+  .whole-progress-card.error .whole-progress-title { color: var(--red-text); }
+  .whole-progress-card.error .progress-track { display: none; }
+  .whole-progress-card.error .whole-progress-pct { display: none; }
+  .spin-ring {
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    border: 2px solid var(--line2);
+    border-top-color: var(--accent-hi);
+    animation: spin .85s linear infinite;
+    flex: none;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Open-piece tabs */
   .sheet-tabs {
-    display: flex; align-items: flex-end; gap: 4px; padding: 7px 10px 0; border-bottom: 1px solid var(--line);
-    background: rgba(9, 18, 40, .48); overflow-x: auto; min-height: 36px; flex: none;
+    display: flex;
+    align-items: flex-end;
+    gap: 4px;
+    padding: 6px 10px 0;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg2);
+    overflow-x: auto;
+    min-height: 36px;
+    flex: none;
   }
   .sheet-tab {
-    display: inline-flex; align-items: center; gap: 4px; padding: 0 6px 0 0; border-radius: 8px 8px 0 0;
-    border: 1px solid transparent; border-bottom: none; background: rgba(255,255,255,.03); color: var(--muted);
-    font-weight: 600; font-size: 12px; white-space: nowrap; flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 5px 0 0;
+    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+    border: 1px solid transparent;
+    border-bottom: none;
+    background: transparent;
+    color: var(--muted);
+    font-weight: 500;
+    font-size: 12px;
+    white-space: nowrap;
+    flex: none;
+    transition: background var(--ease), color var(--ease);
   }
-  .sheet-tab:hover { color: var(--text); background: rgba(255,255,255,.06); }
+  .sheet-tab:hover { color: var(--text); background: var(--panel); }
   .sheet-tab.active {
-    background: var(--panel2); color: var(--text); border-color: var(--line2);
-    box-shadow: inset 0 2px 0 var(--cyan);
+    background: var(--panel);
+    color: var(--text);
+    border-color: var(--line2);
+    font-weight: 600;
+    box-shadow: inset 0 2px 0 var(--accent-hi);
   }
   .sheet-tab .tab-btn {
-    border: none; background: transparent; color: inherit; cursor: pointer; display: inline-flex;
-    align-items: center; gap: 7px; padding: 6px 4px 6px 10px; font-weight: inherit;
+    border: none;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 4px 6px 10px;
+    font-weight: inherit;
   }
-  .sheet-tab .mod-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green2); flex: none; }
+  .sheet-tab .mod-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--green2);
+    flex: none;
+  }
   .sheet-tab .close-x {
-    border: none; background: transparent; color: inherit; opacity: .65; font-size: 14px; line-height: 1;
-    padding: 2px 5px; border-radius: 4px; cursor: pointer;
+    border: none;
+    background: transparent;
+    color: inherit;
+    opacity: .65;
+    font-size: 14px;
+    line-height: 1;
+    padding: 2px 5px;
+    border-radius: 4px;
+    cursor: pointer;
   }
-  .sheet-tab .close-x:hover { opacity: 1; background: rgba(255,255,255,.14); }
+  .sheet-tab .close-x:hover { opacity: 1; background: var(--panel3); }
 
+  /* Single-piece canvas toolbar */
   .canvas-bar {
-    padding: 7px 12px; border-bottom: 1px solid var(--line); background: rgba(9, 18, 40, .35);
-    display: flex; align-items: center; gap: 7px; flex-wrap: wrap; flex: none;
+    padding: 7px 12px;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg2);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+    flex: none;
   }
-  .canvas-bar .piece-name { font-weight: 700; font-size: 14px; margin-right: 4px; }
+  .canvas-bar .piece-name {
+    font-weight: 600;
+    font-size: 13.5px;
+    margin-right: 4px;
+    color: var(--text);
+  }
   .canvas-bar .btn { height: 27px; padding: 0 9px; font-size: 12px; }
-  .view-tabs { display: inline-flex; gap: 2px; background: #0c1938; padding: 2px; border-radius: 7px; border: 1px solid var(--line); margin-right: 4px; }
-  .view-tabs .btn { height: 23px; border: none; background: transparent; }
-  .view-tabs .btn.active { background: var(--cyan2); color: #fff; }
-  .stage3d { position: absolute; inset: 0; }
-  .stage-prev { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; }
-  .stage-prev img { max-width: 100%; max-height: calc(100% - 40px); object-fit: contain; border-radius: 6px;
-    box-shadow: 0 6px 24px rgba(0, 0, 0, .45); }
-  .prev-note { font-size: 11.5px; color: var(--muted, #9fb0d0); text-align: center; max-width: 640px; line-height: 1.4; }
+  .view-tabs {
+    display: inline-flex;
+    gap: 2px;
+    background: var(--panel);
+    padding: 2px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line);
+    margin-right: 4px;
+  }
+  .view-tabs .btn {
+    height: 23px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+  }
+  .view-tabs .btn.active {
+    background: var(--panel3);
+    color: var(--text);
+    border-color: var(--line2);
+    font-weight: 600;
+  }
+
+  .stage3d { position: absolute; inset: 0; background: #101318; }
+  .stage-prev {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 16px;
+  }
+  .stage-prev img {
+    max-width: 100%;
+    max-height: calc(100% - 40px);
+    object-fit: contain;
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow);
+  }
+  .prev-note {
+    font-size: 12px;
+    color: var(--muted);
+    text-align: center;
+    max-width: 640px;
+    line-height: 1.45;
+  }
   .stage3d .msg3d {
-    position: absolute; left: 50%; top: 16px; transform: translateX(-50%); max-width: 80%; text-align: center;
-    padding: 8px 14px; border-radius: 8px; background: rgba(9, 18, 40, .85); border: 1px solid var(--line2);
-    font-size: 12.5px; line-height: 1.45; pointer-events: none;
+    position: absolute;
+    left: 50%;
+    top: 16px;
+    transform: translateX(-50%);
+    max-width: 80%;
+    text-align: center;
+    padding: 8px 14px;
+    border-radius: var(--radius);
+    background: rgba(17, 20, 25, .9);
+    border: 1px solid var(--line2);
+    font-size: 12.5px;
+    line-height: 1.45;
+    pointer-events: none;
+    color: var(--text);
+    box-shadow: var(--shadow-sm);
   }
   #hint3d { flex-wrap: nowrap; white-space: nowrap; }
   #hint3d > span { flex: none; }
   #hint3d #places3d, #hint3d .muted { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   #hint3d .muted { text-align: right; }
-  .piece-row.unused { opacity: .55; }
-  .piece-row.unused .piece-sub { font-style: italic; }
-  .zoom-pct { font-size: 11.5px; color: var(--muted); min-width: 38px; text-align: center; }
-  .sel-pill {
-    margin-left: auto; padding: 3px 10px; border-radius: 6px; font-size: 12px; font-weight: 600;
-    background: rgba(245, 197, 66, .16); color: var(--gold); border: 1px solid rgba(245, 197, 66, .45);
+  #hint3d .btn { height: 26px; padding: 0 9px; font-size: 12px; }
+
+  .zoom-pct {
+    font-size: 12px;
+    color: var(--muted);
+    min-width: 40px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
   }
+  .sel-pill {
+    margin-left: auto;
+    padding: 3px 10px;
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    font-weight: 500;
+    background: var(--amber-bg);
+    color: var(--amber-text);
+    border: 1px solid var(--amber-line);
+  }
+
   .canvas-stage {
-    flex: 1; position: relative; overflow: auto; display: grid; place-items: center; padding: 14px; min-height: 0;
-    background-color: #09132b;
+    flex: 1;
+    position: relative;
+    overflow: auto;
+    display: grid;
+    place-items: center;
+    padding: 14px;
+    min-height: 0;
+    background-color: #101318;
     background-image:
-      linear-gradient(45deg, rgba(255,255,255,.03) 25%, transparent 25%),
-      linear-gradient(-45deg, rgba(255,255,255,.03) 25%, transparent 25%),
-      linear-gradient(45deg, transparent 75%, rgba(255,255,255,.03) 75%),
-      linear-gradient(-45deg, transparent 75%, rgba(255,255,255,.03) 75%);
+      linear-gradient(45deg, rgba(255,255,255,.025) 25%, transparent 25%),
+      linear-gradient(-45deg, rgba(255,255,255,.025) 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, rgba(255,255,255,.025) 75%),
+      linear-gradient(-45deg, transparent 75%, rgba(255,255,255,.025) 75%);
     background-size: 24px 24px;
     background-position: 0 0, 0 12px, 12px -12px, -12px 0;
   }
   .tex-frame {
-    position: relative; flex: none;
-    border: 2px solid var(--line2); border-radius: 4px; overflow: hidden; box-shadow: 0 12px 32px rgba(0,0,0,.55);
-    cursor: crosshair; user-select: none; background: #0c1938;
+    position: relative;
+    flex: none;
+    border: 1px solid var(--line2);
+    border-radius: 4px;
+    overflow: hidden;
+    box-shadow: var(--shadow);
+    cursor: crosshair;
+    user-select: none;
+    background: var(--bg2);
   }
   .tex-frame.gear-mode { cursor: default; }
   .tex-frame img { width: 100%; height: 100%; display: block; pointer-events: none; }
   #hintImg { position: absolute; inset: 0; opacity: .78; }
   .panel-overlay { position: absolute; inset: 0; }
   .wall-panel {
-    position: absolute; border: 1.5px dashed rgba(255,255,255,.85); background: rgba(255,255,255,.03);
-    cursor: pointer; transition: background .12s, border-color .12s;
+    position: absolute;
+    border: 1.5px dashed rgba(255,255,255,.82);
+    background: rgba(255,255,255,.03);
+    cursor: pointer;
+    transition: background var(--ease), border-color var(--ease);
   }
-  .wall-panel:hover { background: rgba(41, 182, 246, .18); border-color: var(--cyan); }
-  .wall-panel.active { border: 2.5px solid var(--gold); background: rgba(245, 197, 66, .16); box-shadow: inset 0 0 0 1px rgba(0,0,0,.4); }
+  .wall-panel:hover {
+    background: var(--accent-bg);
+    border-color: var(--accent-hi);
+  }
+  .wall-panel.active {
+    border: 2.5px solid var(--gold);
+    background: rgba(240, 188, 94, .16);
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,.4);
+  }
   .wall-panel .plabel {
-    position: absolute; top: 3px; left: 4px; font-size: 11px; font-weight: 800; color: #fff;
-    background: rgba(11, 23, 48, .78); padding: 1px 5px; border-radius: 4px;
+    position: absolute;
+    top: 3px;
+    left: 4px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #fff;
+    background: rgba(13, 15, 18, .82);
+    padding: 1px 6px;
+    border-radius: 4px;
   }
   .wall-panel.active .plabel { background: var(--gold); color: #1b1503; }
   .panel-hidden {
-    position: absolute; background: repeating-linear-gradient(45deg, rgba(16,22,36,.76), rgba(16,22,36,.76) 6px, rgba(35,46,70,.76) 6px, rgba(35,46,70,.76) 12px);
-    display: grid; place-items: center; color: #cbd7f2; font-size: 11.5px; font-weight: 600; pointer-events: none;
-    border-top: 1px solid rgba(255,255,255,.15); text-align: center; padding: 2px;
+    position: absolute;
+    background: repeating-linear-gradient(45deg, rgba(13,15,18,.78), rgba(13,15,18,.78) 6px, rgba(34,39,49,.78) 6px, rgba(34,39,49,.78) 12px);
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 500;
+    pointer-events: none;
+    border-top: 1px solid rgba(255,255,255,.12);
+    text-align: center;
+    padding: 2px;
   }
-  .custom-box { position: absolute; border: 2px solid var(--gold); background: rgba(245, 197, 66, .14); pointer-events: none; }
+  .custom-box {
+    position: absolute;
+    border: 2px solid var(--gold);
+    background: rgba(240, 188, 94, .14);
+    pointer-events: none;
+  }
   .canvas-hint {
-    padding: 7px 12px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted);
-    display: flex; justify-content: space-between; align-items: center; gap: 10px; background: rgba(9, 18, 40, .35);
+    padding: 7px 12px;
+    border-top: 1px solid var(--line);
+    font-size: 12px;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    background: var(--bg2);
     flex: none;
   }
 
-  /* Empty / Start screen inside center stage */
+  /* Empty / start screen inside center stage */
   .stage-empty {
-    max-width: 500px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 14px;
+    max-width: 480px;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
     padding: 24px;
   }
-  .stage-empty h2 { margin: 0; font-size: 18px; }
-  .start-cards { display: flex; flex-direction: column; gap: 9px; width: 100%; }
-  .start-card {
-    display: flex; align-items: center; gap: 12px; padding: 12px 14px; text-align: left;
-    border-radius: 9px; border: 1px solid var(--line2); background: linear-gradient(180deg, #1b3166, #14254f);
-    cursor: pointer; transition: border-color .12s, filter .12s;
+  .stage-empty h2 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--text);
   }
-  .start-card:hover:not(:disabled) { border-color: var(--cyan); filter: brightness(1.12); }
+  .start-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    margin-top: 4px;
+  }
+  .start-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    text-align: left;
+    border-radius: var(--radius);
+    border: 1px solid var(--line);
+    background: var(--panel);
+    cursor: pointer;
+    transition: border-color var(--ease), background var(--ease);
+  }
+  .start-card:hover:not(:disabled) {
+    border-color: var(--accent);
+    background: var(--panel2);
+  }
   .start-card:disabled { opacity: .45; cursor: default; }
-  .start-card .stitle { font-weight: 700; font-size: 14px; }
-  .start-card .sdesc { font-size: 12px; color: var(--muted); }
+  .start-card .icon { width: 20px; height: 20px; color: var(--accent-hi); }
+  .start-card .stitle { font-weight: 600; font-size: 13.5px; color: var(--text); }
+  .start-card .sdesc { font-size: 12px; color: var(--muted); margin-top: 1px; }
 
-  /* Right: Inspector & Actions */
-  .aside-body { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 9px; }
+  /* Right inspector */
+  .aside-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+  }
   .aside-body > * { flex: none; }
   .divider { height: 1px; background: var(--line); margin: 2px 0; }
-  .seg-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+  .seg-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
   .seg-3 .chip { justify-content: center; padding: 0 6px; font-size: 12px; height: 28px; }
   .watch-pill {
-    display: flex; align-items: center; gap: 7px; padding: 6px 9px; border-radius: 7px; font-size: 11.5px;
-    background: rgba(41, 182, 246, .12); border: 1px solid rgba(41, 182, 246, .35); color: #bfeaff;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 10px;
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    background: var(--accent-bg);
+    border: 1px solid rgba(59, 130, 246, .35);
+    color: var(--accent-hi);
+    line-height: 1.4;
   }
   .zone-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; padding: 2px 0; }
-  .swatch { width: 16px; height: 16px; border-radius: 4px; border: 1px solid rgba(255,255,255,.35); flex: none; }
+  .swatch {
+    width: 15px;
+    height: 15px;
+    border-radius: 4px;
+    border: 1px solid rgba(255,255,255,.32);
+    flex: none;
+  }
   .warn-box {
-    padding: 7px 9px; border-radius: 7px; font-size: 11.5px; background: var(--amber-bg);
-    border: 1px solid rgba(224, 165, 38, .45); color: #ffd984; line-height: 1.35; white-space: pre-line;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    background: var(--amber-bg);
+    border: 1px solid var(--amber-line);
+    color: var(--amber-text);
+    line-height: 1.4;
+    white-space: pre-line;
   }
   .sample-card {
-    border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: #0c1938;
-    display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 10px;
+    background: var(--bg2);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    text-align: center;
   }
-  .sample-card img { max-width: 140px; max-height: 140px; border-radius: 6px; display: block; }
+  .sample-card img { max-width: 140px; max-height: 140px; border-radius: var(--radius-sm); display: block; }
 
-  /* Log & Footer */
-  #logbox {
-    display: none; height: 105px; overflow: auto; padding: 8px 12px; font: 12px Consolas, monospace;
-    color: #bcd0f5; white-space: pre-wrap; user-select: text;
-  }
-  body.showlog #logbox { display: block; }
-  footer { display: flex; gap: 10px; align-items: center; flex-wrap: nowrap; padding: 9px 14px; }
-  footer .field { display: flex; align-items: center; gap: 7px; }
-  footer .field label { font-size: 12px; color: var(--muted); white-space: nowrap; }
-  footer .actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
-  #busy { color: var(--cyan); display: none; font-weight: 600; white-space: nowrap; }
-  body.busy #busy { display: inline; }
-
-  /* Open Pack modal rows (from texture-b / mm.js) */
-  .packlist { border: 1px solid var(--line); border-radius: 8px; overflow: auto; max-height: 46vh; background: #0c1938; }
-  .packrow {
-    display: flex; gap: 10px; align-items: center; padding: 8px 10px; cursor: pointer;
-    border-bottom: 1px solid rgba(42, 63, 114, .55);
-  }
-  .packrow:last-child { border-bottom: none; }
-  .packrow:hover { background: rgba(255,255,255,.04); }
-  .packrow.sel { background: rgba(41, 182, 246, .2); box-shadow: inset 3px 0 0 var(--cyan); }
-  .packrow img, .packrow .noimg { width: 44px; height: 44px; border-radius: 6px; background: #13234a; object-fit: cover; flex: none; border: 1px solid var(--line); }
-  .packrow .noimg { display: grid; place-items: center; color: var(--dim); font-size: 11px; }
-  /* Stickers: field map (Flat view of a field sticker) + the sticker's controls */
-  #status.warn { border-color: rgba(224, 165, 38, .8); background: linear-gradient(90deg, #6b4a0c, #8a5f12); }
-  #fieldCanvas { width: 100%; height: 100%; display: block; touch-action: none; background: #09132b; }
-  .add-sticker { margin: 0 0 6px; height: 30px; font-size: 12.5px; }
+  /* Stickers, gear looks & sleeve logos */
+  #fieldCanvas { width: 100%; height: 100%; display: block; touch-action: none; background: #101318; }
+  .add-sticker { margin: 0 0 6px; height: 30px; font-size: 12.5px; justify-content: center; }
   .stk-head { display: flex; gap: 10px; align-items: center; }
-  .stk-head .piece-thumb { width: 56px; height: 56px; }
+  .stk-head .piece-thumb { width: 52px; height: 52px; }
   .num-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; }
-  .num-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: var(--muted); }
-  .num-grid input, .turn-row input[type=number] { width: 100%; }
+  .num-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+  .num-grid input, .turn-row input[type=number] { width: 100%; font-variant-numeric: tabular-nums; }
   .turn-row { display: grid; grid-template-columns: 1fr 64px; gap: 8px; align-items: center; }
-  .small-note { font-size: 11.5px; line-height: 1.4; }
-  /* Who wears it (one-team gear, sleeve logos) */
+  .small-note { font-size: 12px; line-height: 1.45; }
   .stack { display: flex; flex-direction: column; gap: 6px; }
   .stack select { width: 100%; }
   .wear-chips { display: flex; flex-wrap: wrap; gap: 5px; }
-  .wear-chips .chip { height: 27px; padding: 0 9px; font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-  .wear-chips .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green2); margin-right: 5px; flex: none; }
+  .wear-chips .chip { height: 28px; padding: 0 9px; font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .wear-chips .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green2); margin-right: 4px; flex: none; }
   .look-row { display: grid; grid-template-columns: 1fr 40px 92px; gap: 8px; align-items: center; font-size: 12.5px; }
   .look-row input { width: 100%; height: 28px; }
   .look-row input[type=color] { padding: 1px; cursor: pointer; }
   .look-row input.unset { opacity: .35; }
   .look-dots { flex-wrap: wrap; align-content: center; justify-content: center; gap: 4px; padding: 3px; }
-  .look-dots span { width: 13px; height: 13px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .5); }
+  .look-dots span { width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .45); }
   .slide-row { display: grid; grid-template-columns: 1fr 64px; gap: 2px 8px; align-items: center; }
-  .slide-row label { grid-column: 1 / -1; font-size: 11.5px; color: var(--muted); }
-  .slide-row input { width: 100%; }
-  .hidden { display: none !important; }
+  .slide-row label { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
+  .slide-row input { width: 100%; font-variant-numeric: tabular-nums; }
+
+  /* Log drawer & flat footer */
+  #logbox {
+    display: none;
+    height: 120px;
+    overflow: auto;
+    padding: 8px 16px;
+    font: 12px/1.5 Consolas, "Cascadia Mono", monospace;
+    background: #0c0e12;
+    color: #b7c2d4;
+    border-top: 1px solid var(--line);
+    white-space: pre-wrap;
+    user-select: text;
+  }
+  body.showlog #logbox { display: block; }
+
+  footer.bottombar {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: nowrap;
+    padding: 9px 18px;
+    border-top: 1px solid var(--line);
+    background: var(--bg);
+    min-width: 0;
+  }
+  footer.bottombar .field { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  footer.bottombar .field label { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  footer.bottombar .actions { margin-left: auto; display: flex; gap: 8px; align-items: center; flex: none; }
+  #packName { width: 200px; min-width: 110px; height: 30px; font-size: 13px; }
+  #packAuthor { width: 130px; min-width: 80px; height: 30px; font-size: 13px; }
+  #busy { color: var(--accent-hi); display: none; font-size: 12.5px; font-weight: 500; white-space: nowrap; }
+  body.busy #busy { display: inline; }
+
+  /* Open Pack modal list */
+  .packlist {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    overflow: auto;
+    max-height: 46vh;
+    background: var(--bg2);
+  }
+  .packrow {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    padding: 8px 10px;
+    cursor: pointer;
+    border-bottom: 1px solid var(--line);
+  }
+  .packrow:last-child { border-bottom: none; }
+  .packrow:hover { background: var(--panel); }
+  .packrow.sel {
+    background: var(--accent-bg);
+    box-shadow: inset 2px 0 0 var(--accent-hi);
+  }
+  .packrow img, .packrow .noimg {
+    width: 44px;
+    height: 44px;
+    border-radius: var(--radius-sm);
+    background: var(--panel2);
+    object-fit: cover;
+    flex: none;
+    border: 1px solid var(--line);
+  }
+  .packrow .noimg { display: grid; place-items: center; color: var(--dim); font-size: 12px; }
+
+  @media (max-width: 1180px) {
+    header.topbar { padding: 8px 12px; gap: 8px; }
+    .quiet-hint { padding: 4px 12px; }
+    main { grid-template-columns: 232px minmax(0, 1fr) 248px; gap: 8px; padding: 8px 10px; }
+    footer.bottombar { padding: 8px 12px; gap: 8px; }
+    #packName { width: 150px; }
+    #packAuthor { width: 100px; }
+    .whole-bar-hint { display: none; }
+  }
 </style>
 </head>
 <body>
 
-<header>
+<header class="topbar">
   <div class="brand">
-    <svg viewBox="0 0 230 76" role="img" aria-label="SMB4 Texture Tool">
-      <defs>
-        <linearGradient id="wg" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c9d8ff"/>
-        </linearGradient>
-      </defs>
-      <g transform="translate(6 6)">
-        <circle cx="27" cy="27" r="24" fill="#f4f6fb" stroke="#29b6f6" stroke-width="3"/>
-        <path d="M10 12 C20 22 20 32 10 42" fill="none" stroke="#e04848" stroke-width="2.2" stroke-dasharray="3 3"/>
-        <path d="M44 12 C34 22 34 32 44 42" fill="none" stroke="#e04848" stroke-width="2.2" stroke-dasharray="3 3"/>
+    <svg viewBox="0 0 142 36" role="img" aria-label="SMB4 Texture Tool">
+      <g transform="translate(2 3)">
+        <rect x="0" y="0" width="30" height="30" rx="7" fill="#1b1f27" stroke="#343b49" stroke-width="1"/>
+        <path d="M9 11h12M9 15.5h8M9 20h10" stroke="#9aa3b2" stroke-width="1.6" stroke-linecap="round"/>
+        <rect x="17" y="13" width="6" height="9" rx="1.5" fill="none" stroke="#3b82f6" stroke-width="1.7"/>
       </g>
-      <text x="66" y="40" font-family="Segoe UI, Arial, sans-serif" font-size="38" font-weight="900" font-style="italic"
-            fill="url(#wg)" stroke="#0e8fd0" stroke-width="1.2" letter-spacing="1">SMB4</text>
-      <rect x="64" y="48" width="158" height="20" rx="4" fill="#c62828" transform="skewX(-12)"/>
-      <text x="141" y="63" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12.5"
-            font-weight="800" fill="#ffffff" letter-spacing="1.6">TEXTURE TOOL</text>
+      <text x="40" y="16" font-family="Segoe UI Variable Text, Segoe UI, system-ui, sans-serif" font-size="14" font-weight="700" fill="#eceff4" letter-spacing="0.02em">SMB4</text>
+      <text x="40" y="30" font-family="Segoe UI Variable Text, Segoe UI, system-ui, sans-serif" font-size="12" font-weight="500" fill="#9aa3b2">Texture Tool</text>
     </svg>
-    <div class="ver" id="ver"></div>
+    <span class="ver" id="ver"></span>
   </div>
 
-  <div class="card hcard">
-    <div class="label">What Are You Making?</div>
-    <div class="row">
-      <div class="mode-tabs" role="tablist" aria-label="Pack Type">
-        <button class="mode-tab" id="tabStadium" role="tab" aria-selected="false">Stadium Pack</button>
-        <button class="mode-tab" id="tabEquipment" role="tab" aria-selected="false">Equipment Pack</button>
-      </div>
-      <button class="btn" id="openPackBtn">Open Pack...</button>
-      <span class="editing-pill hidden" id="editingPill"></span>
-    </div>
+  <div id="status" title="Texture packs only change looks — fine for online play.">
+    <span id="statusIcon"></span>
+    <span id="statusLabel">Fine online: looks only</span>
   </div>
 
-  <div class="card hcard game">
-    <div class="label">Game Folder</div>
-    <div class="row">
-      <div id="gamePath"></div>
-      <button class="btn primary" id="pickGame">Change...</button>
-    </div>
+  <div class="top-spacer"></div>
+
+  <div class="mode-tabs" role="tablist" aria-label="Pack type">
+    <button type="button" class="mode-tab" id="tabStadium" role="tab" aria-selected="false">Stadium</button>
+    <button type="button" class="mode-tab" id="tabEquipment" role="tab" aria-selected="false">Equipment</button>
   </div>
+
+  <button type="button" class="btn sm" id="openPackBtn">Open</button>
+  <span class="editing-pill hidden" id="editingPill"></span>
+
+  <button type="button" class="btn ghost icon-only sm" id="gameMenuBtn" aria-label="Game folder settings" aria-haspopup="dialog" aria-expanded="false" title="Game folder settings"></button>
 </header>
 
-<div id="status">
-  <span id="statusIcon"></span>
-  <span id="statusLabel">LOOKS-ONLY MOD:</span>
-  <span class="sub" id="statusText">Texture packs only change looks — fine for online play.</span>
-  <span class="right-note" id="changedSummary"></span>
+<div class="quiet-hint" id="quietHint">
+  <span id="statusText">Texture packs only change looks — fine for online play.</span>
+  <span id="changedSummary"></span>
 </div>
 
 <main>
-  <!-- LEFT COLUMN: Piece List / Gear Grid -->
+  <!-- Left column: piece / gear browser -->
   <section class="card col">
     <div class="col-head hidden" id="leftHeaderStadium">
       <div style="display:flex; flex-direction:column; gap:5px;">
@@ -368,13 +1252,13 @@
     </div>
 
     <div class="col-head hidden" id="leftHeaderGear">
-      <div class="label">Gear Pieces</div>
+      <div class="label">Gear pieces</div>
       <div class="muted" style="font-size:12px;">Pick any piece to paint its colour zones in your photo editor.</div>
     </div>
 
     <div class="col-head" id="leftHeaderEmpty">
       <div class="label">Pieces</div>
-      <div class="muted" style="font-size:12px;">Choose Stadium Pack or Equipment Pack above to begin.</div>
+      <div class="muted" style="font-size:12px;">Choose Stadium or Equipment above to begin.</div>
     </div>
 
     <div class="col-scroll" id="leftScroll">
@@ -384,20 +1268,81 @@
     </div>
   </section>
 
-  <!-- CENTER COLUMN: Open-piece Tabs (from texture-b) + Interactive Canvas -->
-  <section class="card col">
+  <!-- Center hero column: obvious view switch + edge-to-edge canvas -->
+  <section class="card col" id="centerCol">
+    <div class="hidden" id="wholeBar">
+      <span class="whole-switch" role="group" aria-label="What to show">
+        <button type="button" class="btn active" id="wholeOff" aria-pressed="true">One piece</button>
+        <button type="button" class="btn" id="wholeOn" aria-pressed="false">Whole park</button>
+      </span>
+      <span class="whole-tools hidden" id="playerTools">
+        <select id="pwLeague" aria-label="League"></select>
+        <select id="pwTeam" aria-label="Team"></select>
+        <select id="pwPlayer" aria-label="Player"></select>
+        <select id="pwUniform" aria-label="Uniform"></select>
+        <select id="pwDoing" aria-label="What the player is doing">
+          <option value="batting">At bat</option><option value="fielding">In the field</option><option value="catching">Catching</option>
+        </select>
+      </span>
+      <span class="whole-bar-spacer"></span>
+      <span class="whole-bar-hint" id="wholeBarHint">Click a part of the park to edit it</span>
+    </div>
+
+    <div class="hidden" id="stageWhole">
+      <!-- Floating camera presets toolbar (Whole park mode) -->
+      <div class="float-cam-bar hidden" id="parkTools" role="toolbar" aria-label="Camera presets">
+        <select id="wholeCam" class="sr-only" aria-label="Look from" tabindex="-1"></select>
+        <div id="wholeCamBtns" style="display:inline-flex; gap:2px;"></div>
+        <span class="cam-sep" aria-hidden="true"></span>
+        <button type="button" class="btn" id="wholeFly" aria-pressed="false" title="Dragging looks around from where you stand, instead of turning the park">Fly</button>
+      </div>
+
+      <!-- Floating info button & popover (replaces permanent "what isn't shown" paragraph) -->
+      <div class="float-info-wrap">
+        <button type="button" class="float-info-btn" id="wholeInfoBtn" aria-label="View notes and controls" aria-expanded="false" title="Notes and controls"></button>
+        <div class="float-info-pop hidden" id="wholeInfoPop" role="dialog" aria-label="View notes">
+          <div class="pop-title" id="wholePopTitle">About this view</div>
+          <div id="wholePopBody">Click any part of the park to see what it is.</div>
+          <div class="pop-controls">Drag: turn · Right-drag or W A S D: move · Scroll: zoom</div>
+        </div>
+      </div>
+
+      <!-- Floating picked-part pill (Whole park click-to-edit) -->
+      <div class="quiet-empty" id="wholeInfo">
+        <span id="wholeText"></span>
+        <button type="button" class="btn sm accent-outline hidden" id="wholeEdit">Edit this piece</button>
+      </div>
+
+      <!-- Designed loading progress overlay for Whole Park (up to 30 s first time) -->
+      <div class="hidden" id="msgWhole" role="status" aria-live="polite">
+        <div class="whole-progress-card" id="wholeProgressCard">
+          <div class="whole-progress-top">
+            <div class="whole-progress-title">
+              <span class="spin-ring" id="wholeSpinner" aria-hidden="true"></span>
+              <span id="wholeStageLabel">Reading the whole park...</span>
+            </div>
+            <span class="whole-progress-pct" id="wholePct">0%</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="wholeBarFill"></div>
+          </div>
+          <div class="whole-progress-sub" id="wholeProgressSub">Only slow the first time — saved on your PC for next time.</div>
+        </div>
+      </div>
+    </div>
+
     <div class="sheet-tabs hidden" id="sheetTabs" role="tablist" aria-label="Open pieces"></div>
 
     <div class="canvas-bar hidden" id="canvasBar">
       <span class="piece-name" id="canvasTitle"></span>
       <span class="view-tabs hidden" id="viewTabs" role="tablist" aria-label="View">
-        <button class="btn active" id="viewFlat" role="tab">Flat</button>
-        <button class="btn" id="view3d" role="tab">3D</button>
+        <button type="button" class="btn active" id="viewFlat" role="tab">Flat</button>
+        <button type="button" class="btn" id="view3d" role="tab">3D</button>
       </span>
-      <button class="btn" id="zoomFit">Fit</button>
-      <button class="btn" id="zoom100">100%</button>
-      <button class="btn" id="zoomIn">+</button>
-      <button class="btn" id="zoomOut">−</button>
+      <button type="button" class="btn" id="zoomFit">Fit</button>
+      <button type="button" class="btn" id="zoom100">100%</button>
+      <button type="button" class="btn" id="zoomIn">+</button>
+      <button type="button" class="btn" id="zoomOut">−</button>
       <span class="zoom-pct" id="zoomPct"></span>
       <span class="sel-pill hidden" id="selectionPill"></span>
     </div>
@@ -407,24 +1352,24 @@
         <h2 id="stageEmptyTitle">What do you want to make?</h2>
         <div class="muted" id="stageEmptySub">Pick a kind of pack or open an existing one to edit.</div>
         <div class="start-cards" id="startCards">
-          <button class="start-card" id="startStadium">
+          <button type="button" class="start-card" id="startStadium">
             <span id="startStadiumIcon"></span>
             <div>
-              <div class="stitle">Stadium Pack</div>
+              <div class="stitle">Stadium pack</div>
               <div class="sdesc">New look for one park's walls, ad boards, scoreboard, seats...</div>
             </div>
           </button>
-          <button class="start-card" id="startEquipment">
+          <button type="button" class="start-card" id="startEquipment">
             <span id="startGearIcon"></span>
             <div>
-              <div class="stitle">Equipment Pack</div>
+              <div class="stitle">Equipment pack</div>
               <div class="sdesc">Bats, gloves, cleats, catcher's gear, the ball, and logos on jersey sleeves</div>
             </div>
           </button>
-          <button class="start-card" id="startOpen">
+          <button type="button" class="start-card" id="startOpen">
             <span id="startOpenIcon"></span>
             <div>
-              <div class="stitle">Open a Texture Pack...</div>
+              <div class="stitle">Open a texture pack...</div>
               <div class="sdesc">Edit a saved pack from your SMB4 Texture Packs folder</div>
             </div>
           </button>
@@ -456,16 +1401,16 @@
     </div>
     <div class="canvas-hint hidden" id="hint3d">
       <span id="places3d"></span>
-      <span>
-        <button class="btn" id="prev3d">◀ Prev</button>
-        <button class="btn" id="next3d">Next ▶</button>
-        <button class="btn" id="reset3d">Reset view</button>
+      <span style="display:inline-flex; gap:5px;">
+        <button type="button" class="btn" id="prev3d">Prev</button>
+        <button type="button" class="btn" id="next3d">Next</button>
+        <button type="button" class="btn" id="reset3d">Reset view</button>
       </span>
       <span class="muted" title="Drag to turn, right-drag (or Shift-drag) to move, scroll to zoom">Drag: turn · Right-drag: move · Scroll: zoom</span>
     </div>
   </section>
 
-  <!-- RIGHT COLUMN: Actions & Gear Guide -->
+  <!-- Right inspector column -->
   <aside class="card col">
     <div class="col-head">
       <div class="label" id="rightTitle">Actions</div>
@@ -477,62 +1422,61 @@
       </div>
     </div>
 
-    <!-- Stadium Actions -->
+    <!-- Stadium actions -->
     <div class="aside-body hidden" id="stadiumActions">
       <div class="hidden" id="colourBlock" style="display:flex; flex-direction:column; gap:6px;">
         <div class="label">Colour</div>
         <input type="color" id="colourInput" aria-label="Colour" style="width:100%; height:38px; cursor:pointer;">
-        <div class="muted" style="font-size:11.5px; line-height:1.4;" id="colourNote">The game tints this part with the colour you pick.</div>
+        <div class="muted" style="font-size:12px; line-height:1.4;" id="colourNote">The game tints this part with the colour you pick.</div>
         <div class="divider"></div>
       </div>
-      <button class="btn primary block" id="putPicBtn">Put a Picture Here...</button>
+      <button type="button" class="btn accent-outline block" id="putPicBtn">Put a picture here...</button>
       <div class="hidden" id="onlySpotBlock" style="display:flex; flex-direction:column; gap:4px;">
         <label class="check"><input type="checkbox" id="onlySpot"> Only this spot</label>
         <div class="muted small-note" id="onlySpotNote">Your picture goes on one panel in one place only: click the panel, then pick the spot with Prev / Next in the 3D view.</div>
       </div>
 
       <div style="display:flex; flex-direction:column; gap:5px;" id="fitBlock">
-        <div class="label">How Picture Fits</div>
+        <div class="label">How picture fits</div>
         <div class="seg-3" role="group" aria-label="Picture fit mode">
-          <button class="chip active" data-fit="fit">Fit</button>
-          <button class="chip" data-fit="fill">Fill</button>
-          <button class="chip" data-fit="stretch">Stretch</button>
+          <button type="button" class="chip active" data-fit="fit">Fit</button>
+          <button type="button" class="chip" data-fit="fill">Fill</button>
+          <button type="button" class="chip" data-fit="stretch">Stretch</button>
         </div>
-        <div class="muted" style="font-size:11.5px;" id="fitDesc">Whole picture stays visible inside the box.</div>
+        <div class="muted" style="font-size:12px;" id="fitDesc">Whole picture stays visible inside the box.</div>
       </div>
 
       <div class="divider"></div>
 
-      <button class="btn block" id="editOutsideBtn">Edit in My Photo Editor</button>
+      <button type="button" class="btn block" id="editOutsideBtn">Edit in photo editor</button>
       <div class="watch-pill hidden" id="watchPill">
         <span id="watchPillText"></span>
       </div>
-      <button class="btn block" id="blankBtn">Start from Blank</button>
-      <button class="btn block" id="undoBtn">Undo Last</button>
-      <button class="btn block danger" id="resetBtn">Reset This Piece</button>
+      <button type="button" class="btn block" id="blankBtn">Start from blank</button>
+      <button type="button" class="btn block" id="undoBtn">Undo last</button>
+      <button type="button" class="btn block ghost danger" id="resetBtn">Reset this piece</button>
 
       <div id="testBlock" style="display:flex; flex-direction:column; gap:inherit;">
-      <div class="divider"></div>
-
-      <div class="label">Not Sure Where It Shows?</div>
-      <button class="btn block" id="testPatternBtn">Test Pattern...</button>
-      <div class="muted" style="font-size:11.5px; line-height:1.4;">
-        Saves a separate pack with a labelled grid on this piece. Turn it on, look in the game which squares show, then turn it off.
-      </div>
+        <div class="divider"></div>
+        <div class="label">Not sure where it shows?</div>
+        <button type="button" class="btn block" id="testPatternBtn">Test pattern...</button>
+        <div class="muted" style="font-size:12px; line-height:1.4;">
+          Saves a separate pack with a labelled grid on this piece. Turn it on, look in the game which squares show, then turn it off.
+        </div>
       </div>
     </div>
 
-    <!-- Sticker Actions (a sticker picked in the Stickers group) -->
+    <!-- Sticker actions -->
     <div class="aside-body hidden" id="stickerActions">
       <div class="stk-head">
         <div class="piece-thumb"><img id="stkThumb" alt=""></div>
         <div style="min-width:0;">
-          <div style="font-weight:700; font-size:14px;" id="stkName"></div>
+          <div style="font-weight:600; font-size:14px;" id="stkName"></div>
           <div class="muted small-note" id="stkWhere"></div>
         </div>
       </div>
       <div id="stkFieldBlock" style="display:flex; flex-direction:column; gap:8px;">
-        <div class="label">Place and Size</div>
+        <div class="label">Place and size</div>
         <div class="num-grid">
           <label>Across (m)<input type="number" id="stkAcross" step="0.5" title="Metres right (+) or left (-) of the line from home plate to centre field"></label>
           <label>Deep (m)<input type="number" id="stkDeep" step="0.5" title="Metres from home plate towards centre field"></label>
@@ -548,51 +1492,54 @@
         <label class="check"><input type="checkbox" id="stkPaint"> Paint look</label>
         <div class="muted small-note">Paint look: soft, slightly ragged edges, as if painted on the grass.</div>
       </div>
-      <div class="muted small-note" id="stkWallBlock">Use ◀ Prev / Next ▶ under the 3D view to move it to another spot with the same panel.</div>
+      <div class="muted small-note" id="stkWallBlock">Use Prev / Next under the 3D view to move it to another spot with the same panel.</div>
       <div class="divider"></div>
-      <button class="btn block" id="stkUndoBtn">Undo Last</button>
-      <button class="btn block danger" id="stkRemoveBtn">Remove Sticker</button>
+      <button type="button" class="btn block" id="stkUndoBtn">Undo last</button>
+      <button type="button" class="btn block ghost danger" id="stkRemoveBtn">Remove sticker</button>
     </div>
 
-    <!-- Gear Look Actions (a look picked in the Gear looks group) -->
+    <!-- Gear look actions -->
     <div class="aside-body hidden" id="lookActions">
       <div>
-        <div style="font-weight:700; font-size:14px;" id="lookName"></div>
+        <div style="font-weight:600; font-size:14px;" id="lookName"></div>
         <div class="muted small-note" id="lookNote"></div>
       </div>
-      <div class="label">Who Wears It</div>
+      <div class="label">Who wears it</div>
       <div class="stack" id="lookTeam"></div>
       <div class="stack" id="lookPlayer"></div>
       <div class="stack" id="lookStyleBlock">
         <div class="label">Shape</div>
         <div class="wear-chips" id="lookStyles" role="group" aria-label="Shape"></div>
       </div>
-      <div class="label">Colours</div>
-      <div class="stack" id="lookColours"></div>
-      <div class="muted small-note">Pick a colour or type its hex code. Empty the box to get the game's own colour back.</div>
+      <div class="stack" id="lookColourBlock">
+        <div class="label">Colours</div>
+        <div class="stack" id="lookColours"></div>
+        <div class="muted small-note" id="lookColourNote"></div>
+      </div>
       <div class="divider"></div>
-      <button class="btn block" id="lookUndoBtn">Undo Last</button>
-      <button class="btn block danger" id="lookRemoveBtn">Remove Gear Look</button>
+      <button type="button" class="btn block hidden" id="lookLogoBtn">Put a logo on it...</button>
+      <button type="button" class="btn block" id="lookUndoBtn">Undo last</button>
+      <button type="button" class="btn block ghost danger" id="lookRemoveBtn">Remove this look</button>
     </div>
 
-    <!-- Sleeve Logo Actions (a logo picked in the Sleeve logos group) -->
+    <!-- Sleeve logo actions -->
     <div class="aside-body hidden" id="sleeveActions">
       <div class="stk-head">
         <div class="piece-thumb"><img id="slvThumb" alt=""></div>
         <div style="min-width:0;">
-          <div style="font-weight:700; font-size:14px;" id="slvName"></div>
+          <div style="font-weight:600; font-size:14px;" id="slvName"></div>
           <div class="muted small-note" id="slvWhere"></div>
         </div>
       </div>
-      <button class="btn block" id="slvPicBtn">Choose Another .png...</button>
-      <div class="label">Who Wears It</div>
+      <button type="button" class="btn block" id="slvPicBtn">Choose another .png...</button>
+      <div class="label">Who wears it</div>
       <div class="stack" id="slvTeam"></div>
       <div class="divider"></div>
       <div class="label">Sleeve</div>
       <div class="seg-3" role="group" aria-label="Which sleeve">
-        <button class="chip" data-side="left" title="The player's left arm">Left</button>
-        <button class="chip" data-side="right" title="The player's right arm">Right</button>
-        <button class="chip" data-side="both">Both</button>
+        <button type="button" class="chip" data-side="left" title="The player's left arm">Left</button>
+        <button type="button" class="chip" data-side="right" title="The player's right arm">Right</button>
+        <button type="button" class="chip" data-side="both">Both</button>
       </div>
       <div class="slide-row"><label for="slv_size">Size (cm)</label>
         <input type="range" id="slv_size" min="2" max="30" step="0.5"><input type="number" id="slv_size_n" min="1" max="30" step="0.5" aria-label="Size in cm"></div>
@@ -604,19 +1551,56 @@
         <input type="range" id="slv_turn" min="-180" max="180" step="1"><input type="number" id="slv_turn_n" min="-360" max="360" step="1" aria-label="Turn in degrees"></div>
       <div class="divider"></div>
       <div class="stack">
-        <label class="label" for="slvBody">Show It On</label>
+        <label class="label" for="slvBody">Show it on</label>
         <select id="slvBody"></select>
         <div class="muted small-note">The logo is made for all 7 player bodies. The preview jersey is plain; in the game your logo sits on the team's own jersey.</div>
       </div>
       <div class="divider"></div>
-      <button class="btn block" id="slvUndoBtn">Undo Last</button>
-      <button class="btn block danger" id="slvRemoveBtn">Remove Sleeve Logo</button>
+      <button type="button" class="btn block" id="slvUndoBtn">Undo last</button>
+      <button type="button" class="btn block ghost danger" id="slvRemoveBtn">Remove sleeve logo</button>
     </div>
 
-    <!-- Equipment Actions & Legend -->
+    <!-- Patch actions -->
+    <div class="aside-body hidden" id="patchActions">
+      <div class="stk-head">
+        <div class="piece-thumb"><img id="patThumb" alt=""></div>
+        <div style="min-width:0;">
+          <div style="font-weight:600; font-size:14px;" id="patName"></div>
+          <div class="muted small-note" id="patNote"></div>
+        </div>
+      </div>
+      <button type="button" class="btn block" id="patPicBtn">Choose another .png...</button>
+      <div class="label">Who wears it</div>
+      <div class="stack" id="patTeam"></div>
+      <div class="stack" id="patPlayer"></div>
+      <div class="divider"></div>
+      <div class="stack">
+        <label class="label" for="patPlace">Place</label>
+        <select id="patPlace"></select>
+        <label class="check" id="patHideRow"><input type="checkbox" id="patHide">Hide the team logo there</label>
+      </div>
+      <div class="slide-row"><label for="pat_size">Size (cm)</label>
+        <input type="range" id="pat_size" min="1" max="40" step="0.5"><input type="number" id="pat_size_n" min="1" max="40" step="0.5" aria-label="Size in cm"></div>
+      <div class="slide-row"><label for="pat_up">Down / up (cm)</label>
+        <input type="range" id="pat_up" min="-30" max="30" step="0.5"><input type="number" id="pat_up_n" min="-30" max="30" step="0.5" aria-label="Up in cm"></div>
+      <div class="slide-row"><label for="pat_across">Left / right (cm)</label>
+        <input type="range" id="pat_across" min="-30" max="30" step="0.5"><input type="number" id="pat_across_n" min="-30" max="30" step="0.5" aria-label="Across in cm"></div>
+      <div class="slide-row"><label for="pat_turn">Turn (degrees)</label>
+        <input type="range" id="pat_turn" min="-180" max="180" step="1"><input type="number" id="pat_turn_n" min="-360" max="360" step="1" aria-label="Turn in degrees"></div>
+      <div class="stack" id="patBodyBlock">
+        <label class="label" for="patBody">Show it on</label>
+        <select id="patBody"></select>
+      </div>
+      <div class="muted small-note">The preview cloth is plain; in the game your patch sits on the team's own uniform. "On a player" shows it on a whole player.</div>
+      <div class="divider"></div>
+      <button type="button" class="btn block" id="patUndoBtn">Undo last</button>
+      <button type="button" class="btn block ghost danger" id="patRemoveBtn">Remove patch</button>
+    </div>
+
+    <!-- Equipment actions & legend -->
     <div class="aside-body hidden" id="gearActions">
-      <div style="font-weight:700; font-size:14px;" id="gearItemName"></div>
-      <div class="muted" style="font-size:12px; line-height:1.35;" id="gearScopeNote"></div>
+      <div style="font-weight:600; font-size:14px;" id="gearItemName"></div>
+      <div class="muted" style="font-size:12px; line-height:1.4;" id="gearScopeNote"></div>
       <div class="warn-box hidden" id="gearMirrorNote"></div>
       <div class="stack" id="gearWear"></div>
       <div class="divider"></div>
@@ -625,12 +1609,12 @@
 
       <div class="divider"></div>
 
-      <button class="btn primary block" id="gearEditBtn">Edit in My Photo Editor</button>
+      <button type="button" class="btn accent-outline block" id="gearEditBtn">Edit in photo editor</button>
       <div class="watch-pill hidden" id="gearWatchPill">
         <span id="gearWatchPillText"></span>
       </div>
-      <button class="btn block" id="gearUndoBtn">Undo Last</button>
-      <button class="btn block danger" id="gearResetBtn">Start Over</button>
+      <button type="button" class="btn block" id="gearUndoBtn">Undo last</button>
+      <button type="button" class="btn block ghost danger" id="gearResetBtn">Start over</button>
 
       <label class="toggle-row hidden" id="hintToggleRow">
         <span>Show where game puts colours</span>
@@ -638,39 +1622,53 @@
       </label>
 
       <div class="hidden" id="sexRow" style="display:flex; flex-direction:column; gap:5px;">
-        <div class="label">Player Body</div>
+        <div class="label">Player body</div>
         <div class="seg-3" style="grid-template-columns:1fr 1fr;">
-          <button class="chip active" data-sex="0">Male</button>
-          <button class="chip" data-sex="1">Female</button>
+          <button type="button" class="chip active" data-sex="0">Male</button>
+          <button type="button" class="chip" data-sex="1">Female</button>
         </div>
       </div>
 
       <div class="sample-card">
-        <div class="label" id="sampleTitle">Sample Team Colours</div>
+        <div class="label" id="sampleTitle">Sample team colours</div>
         <img id="gearPreviewImg" alt="">
       </div>
     </div>
   </aside>
 </main>
 
-<div class="card" id="logbox"></div>
+<div id="logbox"></div>
 
-<footer class="card">
+<footer class="bottombar">
   <div class="field">
     <label for="packName">Pack name</label>
-    <input type="text" id="packName" placeholder="My stadium pack" style="width:210px;">
+    <input type="text" id="packName" placeholder="My stadium pack">
   </div>
   <div class="field">
     <label for="packAuthor">Made by</label>
-    <input type="text" id="packAuthor" placeholder="Optional" style="width:140px;">
+    <input type="text" id="packAuthor" placeholder="Optional">
   </div>
-  <button class="btn" id="logToggle">Log</button>
+  <button type="button" class="btn sm ghost" id="logToggle">Log</button>
   <span id="busy">Working...</span>
   <div class="actions">
-    <button class="btn" id="savePackBtn">Save Pack (.zip)</button>
-    <button class="btn go" id="saveAddBtn">Save &amp; Add to Mod Manager</button>
+    <button type="button" class="btn" id="savePackBtn">Save pack (.zip)</button>
+    <button type="button" class="btn go" id="saveAddBtn">Save and add to mod manager</button>
   </div>
 </footer>
+
+<!-- Game folder settings popover (kept quiet behind the settings button at top right) -->
+<div class="popover" id="gamePopover" role="dialog" aria-label="Game folder settings" hidden>
+  <div class="popover-head">
+    <span>Game folder</span>
+  </div>
+  <div class="game-pop-row">
+    <div id="gamePath"></div>
+    <button type="button" class="btn sm" id="pickGame">Change...</button>
+  </div>
+  <div class="muted" style="font-size:12px; line-height:1.4;">
+    Used to read stadium textures, gear guides, and 3D previews. Never modified directly by this tool.
+  </div>
+</div>
 
 <script>if (location.search.indexOf("?mock") === 0) { var s = document.createElement("script"); s.src = "mock_texture.js"; document.head.appendChild(s); }</script>
 <script src="icons.js"></script>

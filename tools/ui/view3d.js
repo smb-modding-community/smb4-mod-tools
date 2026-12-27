@@ -178,7 +178,8 @@
       render();
     },
     // An entry may have view: [theta, phi] (where the camera stands for it) or rest: true (shown, never stepped to).
-    setPiece(list, imageUrl) {
+    setPiece(list, imageUrl, keep) {                 // keep: the camera stays (the same piece, a little different)
+      const was = cur;
       clearGroup(pieces);
       places = [];
       for (const p of list) {
@@ -190,7 +191,7 @@
       cur = -1;
       if (!imageUrl && material.map) { material.map.dispose(); material.map = null; material.needsUpdate = true; url = null; }
       V.setImage(imageUrl);
-      V.reset();
+      if (keep) { cur = was; render(); } else V.reset();
     },
     clearPiece() {
       clearGroup(pieces);
@@ -264,3 +265,186 @@
   };
   window.View3D = V;
 })();
+
+// A whole scene with its own pictures: the "Whole Park" and "On a Player" views. Its own canvas; View3D above stays as it is.
+// const s = Scene3D(el); s.add(id, {pos, uv, tri, nrm?}, {color?, mode?, bumps?}); s.picture(id, url, bumpsUrl); s.look([x, y, z], [x, y, z]);
+// s.fly(on): drag looks around instead of turning round; W A S D / arrows move, Q E down and up, Shift is faster. s.onPick(fn(id or null)).
+window.Scene3D = function (el) {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  const canvas = renderer.domElement;
+  canvas.style.cssText = "width:100%;height:100%;display:block;touch-action:none;outline-offset:-2px";
+  canvas.tabIndex = 0;
+  canvas.setAttribute("aria-label", "3D view: drag to turn, scroll to zoom, W A S D to move");
+  el.prepend(canvas);
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(50, 1, 0.5, 5000);
+  const sky = new THREE.HemisphereLight(0xffffff, 0x9a917f, 1.6), sun = new THREE.DirectionalLight(0xfff4e0, 1.4);
+  scene.add(sky, sun, sun.target);
+  const items = new Map(), target = new THREE.Vector3(), keys = new Set(), loader = new THREE.TextureLoader();
+  const at = { theta: 0, phi: 1.2, dist: 10 };        // the camera stands at target + this
+  let flying = false, speed = 25, pickFn = null, asked = 0, last = 0;
+
+  const offset = () => new THREE.Vector3().setFromSphericalCoords(at.dist, at.phi, at.theta);
+  function render() {
+    if (asked) return;
+    asked = requestAnimationFrame((now) => {
+      asked = 0;
+      if (keys.size) move(Math.min((now - last) / 1000, 0.1));
+      last = now;
+      stand();
+      renderer.render(scene, camera);
+      if (keys.size) render();
+    });
+  }
+  function stand() {
+    camera.position.copy(target).add(offset());
+    camera.lookAt(target);
+    camera.updateMatrixWorld();
+  }
+  function move(dt) {
+    const step = speed * dt * (keys.has("shift") ? 4 : 1), ahead = offset().normalize().negate();
+    const side = new THREE.Vector3().crossVectors(ahead, camera.up).normalize();
+    const on = (...k) => k.some((x) => keys.has(x)) ? step : 0;
+    target.addScaledVector(ahead, on("w", "arrowup") - on("s", "arrowdown"));
+    target.addScaledVector(side, on("d", "arrowright") - on("a", "arrowleft"));
+    target.y += on("e") - on("q");
+  }
+  function resize() {
+    const w = el.clientWidth || 1, h = el.clientHeight || 1;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    render();
+  }
+  new ResizeObserver(resize).observe(el);
+
+  const MOVES = ["w", "a", "s", "d", "q", "e", "shift", "arrowup", "arrowdown", "arrowleft", "arrowright"];
+  canvas.addEventListener("keydown", (e) => {
+    const k = e.key.toLowerCase();
+    if (e.ctrlKey || e.metaKey || e.altKey || !MOVES.includes(k)) return;
+    e.preventDefault();
+    if (!keys.size) last = performance.now();
+    keys.add(k);
+    render();
+  });
+  canvas.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
+  canvas.addEventListener("blur", () => keys.clear());
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+  let drag = null;
+  canvas.addEventListener("pointerdown", (e) => {
+    canvas.focus();
+    canvas.setPointerCapture(e.pointerId);
+    drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey, far: 0 };
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    drag.x = e.clientX; drag.y = e.clientY; drag.far += Math.abs(dx) + Math.abs(dy);
+    if (drag.pan) {
+      const k = at.dist * 0.0015, m = camera.matrix.elements;
+      target.addScaledVector(new THREE.Vector3(m[0], m[1], m[2]), -dx * k).addScaledVector(new THREE.Vector3(m[4], m[5], m[6]), dy * k);
+    } else {
+      const here = target.clone().add(offset()), k = flying ? 0.003 : 0.006;
+      at.theta -= dx * k;
+      at.phi = Math.min(Math.max(at.phi - dy * k, 0.02), 3.1);
+      if (flying) target.copy(here).sub(offset());     // the camera stays, what it looks at moves
+    }
+    render();
+  });
+  canvas.addEventListener("pointerup", (e) => {
+    const was = drag;
+    drag = null;
+    if (!was || was.far > 4 || e.button !== 0 || !pickFn) return;
+    const r = canvas.getBoundingClientRect(), ray = new THREE.Raycaster();
+    stand();
+    ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), camera);
+    const hit = ray.intersectObjects(scene.children.filter((o) => o.isMesh))[0];
+    pickFn(hit ? hit.object.userData.id : null);
+  });
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const k = Math.exp(e.deltaY * 0.001);
+    if (flying) target.addScaledVector(offset().normalize(), Math.sign(e.deltaY) * speed * 0.3);
+    else at.dist = Math.min(Math.max(at.dist * k, 0.3), 3000);
+    render();
+  }, { passive: false });
+
+  function texture(url, colour, done) {
+    loader.load(url, (t) => {
+      t.flipY = false;
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.anisotropy = 4;
+      if (colour) t.colorSpace = THREE.SRGBColorSpace;
+      done(t);
+    });
+  }
+  function drop(id) {
+    const m = items.get(id);
+    if (!m) return;
+    scene.remove(m);
+    m.geometry.dispose();
+    for (const k of ["map", "normalMap"]) if (m.material[k] && !m.userData.shared) m.material[k].dispose();
+    m.material.dispose();
+    items.delete(id);
+  }
+
+  const me = {
+    canvas, resize, drop,
+    // o: color [r, g, b] in linear light, mode solid | cut | blend | glow, smooth (use / work out the shape's own shading)
+    add(id, g, o) {
+      drop(id);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(g.pos, 3));
+      geo.setAttribute("uv", new THREE.BufferAttribute(g.uv, 2));
+      geo.setIndex(new THREE.BufferAttribute(g.tri, 1));
+      if (g.nrm) geo.setAttribute("normal", new THREE.BufferAttribute(g.nrm, 3));
+      else if (o.smooth) geo.computeVertexNormals();
+      const set = { side: THREE.DoubleSide, alphaTest: o.mode === "cut" ? 0.4 : 0 };
+      if (o.mode === "blend") Object.assign(set, { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+      const mat = o.mode === "glow" ? new THREE.MeshBasicMaterial(set) : o.smooth ? new THREE.MeshStandardMaterial({ ...set, roughness: 0.75 })
+        : new THREE.MeshLambertMaterial({ ...set, flatShading: true });
+      if (o.color) mat.color.setRGB(...o.color);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.userData = { id, shared: !!o.shared };
+      mesh.renderOrder = o.order || 0;
+      items.set(id, mesh);
+      scene.add(mesh);
+      render();
+      return mesh;
+    },
+    texture,
+    paint(id, map, bumps) {
+      const m = items.get(id);
+      if (!m) return;
+      m.material.map = map;
+      if (bumps) { m.material.normalMap = bumps; m.material.normalScale.set(1, -1); }
+      m.material.needsUpdate = true;
+      render();
+    },
+    show(ids) { for (const [id, m] of items) m.visible = ids.has(id); render(); },
+    clear() { for (const id of [...items.keys()]) drop(id); render(); },
+    // Camera at one point, looking at another ([x, y, z], Y up). near / far suit the size of what is shown.
+    look(from, to, o) {
+      const d = new THREE.Vector3(...from).sub(new THREE.Vector3(...to)), s = new THREE.Spherical().setFromVector3(d);
+      target.set(...to);
+      Object.assign(at, { dist: s.radius, phi: s.phi, theta: s.theta });
+      if (o && o.near) { camera.near = o.near; camera.far = o.far; camera.updateProjectionMatrix(); speed = o.speed; }
+      render();
+    },
+    sun(x, y, z) { sun.position.set(x, y, z); render(); },
+    // How far something stands from a point in a direction, or null: where the wall is on a foul line.
+    reach(from, dir, min) {
+      const ray = new THREE.Raycaster(new THREE.Vector3(...from), new THREE.Vector3(...dir).normalize(), min, 400);
+      const hit = ray.intersectObjects([...items.values()])[0];
+      return hit ? hit.distance : null;
+    },
+    background(c) { scene.background = new THREE.Color(c); render(); },
+    fly(on) { flying = on; canvas.style.cursor = on ? "crosshair" : ""; },
+    onPick(fn) { pickFn = fn; },
+    info: () => ({ ...renderer.info.render, ...renderer.info.memory }),
+    timed() { const t = performance.now(); renderer.render(scene, camera); renderer.getContext().readPixels(0, 0, 1, 1, 6408, 5121, new Uint8Array(4)); return performance.now() - t; },
+  };
+  me.sun(60, 120, 50);
+  resize();
+  return me;
+};

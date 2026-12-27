@@ -277,9 +277,73 @@ def _append_copies(d, li, templates, fix):
     return n
 
 
-def team_shapes(d, pairs, uniform, but=()):
+def add_rules(d, rows):
+    """Many material rules in one go. rows: [(kind, param, mesh, condition, value)]; kind Int32/Float: a number; Texture2D:
+    the file; ColorID/ColorRgba: the name of one of the player's colours (SkinColor)."""
+    nodes, by = _Nodes(d), {}
+    for r in rows:
+        by.setdefault(r[0], []).append(r)
+    for kind, rs in by.items():
+        li, second = _list(d, kind + "CharacterMaterialArgument"), {"Texture2D": FILE}.get(kind, 15)
+        params, like = _params(d, li), {}
+        plain = {f["object"] for f in d.fixups["pointer"][li] if f["source"] == COND and f["member_flag"] == 1 and f["user"] is None}
+        for k, p in params.items():
+            if k in plain:
+                like.setdefault(p, k)
+        some, users = next(iter(like.values())), {}
+        for p in {r[1] for r in rs} - set(like):         # a setting no stock rule touches
+            old = next(f["user"] for f in d.fixups["pointer"][li] if f["object"] == some and f["user"] is not None)
+            users[p] = I.add_user_fixup(d, d.user[old][0], p.encode() + b"\0")
+        numbers = kind in ("Int32", "Float")
+
+        def fix(table, g, i):
+            _, p, mesh, cond, value = rs[i]
+            if table == "array":
+                text = mesh if g["source"] == 0 else value[:-len(STREAM)] if g["source"] == ASSET_ID and kind == "Texture2D" else \
+                    value if g["source"] == second and not numbers else None
+                if text is not None:
+                    g["offset"], g["count"] = I.append_aligned(d, li, text.encode("ascii")), len(text)
+            elif g["user"] is not None:
+                g["user"] = users.get(p, g["user"])
+            elif g["source"] == COND:
+                g["target"], g["array_index"] = nodes.add(cond), len(cond)
+        n, size = _append_copies(d, li, [like.get(r[1], some) for r in rs], fix), I.object_size(d, li)
+        for i, r in enumerate(rs):
+            struct.pack_into("<I", d.lists[li].objects, size * (n + i) + COND_COUNT, len(r[3]))
+            if numbers:
+                struct.pack_into("<i" if kind == "Int32" else "<f", d.lists[li].objects, size * (n + i + 1) - 4, r[4])
+
+
+def _unbaked(c, cat):
+    """A condition without its "OR IsMapBakedown=True": while the game bakes a player's picture that shows every shape at
+    once, so a picture rule with it holds for all of them and the first one wins (blue knees, in game 2026-12-27)."""
+    if len(c) == 1:
+        return [] if c[0][2] is not None and cat[c[0][2]] == "IsMapBakedown" else c
+    a = c[1:1 + c[1][1]]
+    kids = [_unbaked(k, cat) for k in (a, c[1 + len(a):]) if k]
+    left = [k for k in kids if k]
+    return [(c[0][0], 1 + sum(map(len, left)), None)] + sum(left, []) if len(left) == len(kids) else sum(left, [])
+
+
+def shape_conditions(d, files, only=None):
+    """{shape file: when the game shows it}, for the rules of its pictures. only: just these options of the condition ("Body")."""
+    li, nodes, cat = _list(d, "CharacterPartMesh"), _Nodes(d), _strings(d, _list(d, "Option"), 0)
+    name = {k: f for k, f in _strings(d, li, 2).items() if f in files}
+    out = {}
+    for f in d.fixups["pointer"][li]:
+        if f["object"] in name and f["source"] == PART_COND and f["list"] == nodes.li:
+            c = nodes.read(f["target"], f["array_index"])
+            if only is not None:                         # the first of each: a player left out of his team's look comes later
+                c = _all([[next(n for n in c if n[2] is not None and cat[n[2]] == o)] for o in only])
+            out[name[f["object"]]] = c if only is not None else _unbaked(c, cat)
+    return out
+
+
+def team_shapes(d, pairs, uniform, but=(), only=None, rest=""):
     """Give one team's uniform its own shape files (but: as in picture_layer). pairs: [(stock, new)], 'assets/....DAE.mt.stream' of the same length
-    (the detail levels' names start with the file's name, here and inside the new file)."""
+    (the detail levels' names start with the file's name, here and inside the new file).
+    only: the new ones ask nothing but these options of the stock rule ("Body"); rest: the player part whose other stock
+    shapes the team doesn't wear any more ("Socks")."""
     team, li, ps, nodes = _without(d, _team(d, uniform), but), _list(d, "CharacterPartMesh"), _list(d, "PString"), _Nodes(d)
     files, byfile, jobs = _strings(d, li, 2), {}, []
     for k, f in files.items():
@@ -330,9 +394,19 @@ def team_shapes(d, pairs, uniform, but=()):
         k = jobs[i][0]
         f = rows[k][PART_COND]
         have = nodes.read(f["target"], f["array_index"])
-        for obj, fx, cond in ((n + i, g, _all([have, team])), (k, f, _all([have, [(NOT, 1 + len(team), None)] + team]))):
+        mine = have if only is None else shape_conditions(d, [files[k]], only)[files[k]]
+        for obj, fx, cond in ((n + i, g, _all([mine, team])), (k, f, _all([have, [(NOT, 1 + len(team), None)] + team]))):
             fx["target"], fx["array_index"] = nodes.add(cond), len(cond)
             struct.pack_into("<I", d.lists[li].objects, size * obj + PART_COND - 4, len(cond))
+    done = set(rows)
+    others = [k for k, mesh in _strings(d, li, 0).items() if rest and mesh == rest and k < n and k not in done]
+    if others:
+        fx = {f["object"]: f for f in d.fixups["pointer"][li] if f["source"] == PART_COND and f["list"] == nodes.li}
+        for k in others:
+            f = fx[k]
+            cond = _all([nodes.read(f["target"], f["array_index"]), [(NOT, 1 + len(team), None)] + team])
+            f["target"], f["array_index"] = nodes.add(cond), len(cond)
+            struct.pack_into("<I", d.lists[li].objects, size * k + PART_COND - 4, len(cond))
     return len(jobs)
 
 

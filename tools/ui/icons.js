@@ -29,6 +29,26 @@ const ICONS = {
   link: ["M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1", "M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"],
   log: ["M4 6h16", "M4 12h16", "M4 18h10"],
   refresh: ["M20 11a8 8 0 1 0-2.3 5.7", "M20 4v7h-7"],
+  layers: ["M12 3l9 5-9 5-9-5z", "M3 13l9 5 9-5", "M3 17.5l9 5 9-5"],
+  box: ["M12 3l8 4.5v9L12 21l-8-4.5v-9z", "M12 12l8-4.5", "M12 12v9", "M12 12L4 7.5"],
+  download: ["M12 4v11", "M7 10l5 5 5-5", "M4 19h16"],
+  settings: ["M12 15.5a3.5 3.5 0 1 0 0-7a3.5 3.5 0 1 0 0 7z", "M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1-2 2-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5v.2h-2.8v-.2a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1-2-2 .1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H4.9v-2.8h.2a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1 2-2 .1.1a1.6 1.6 0 0 0 1.8.3 1.6 1.6 0 0 0 1-1.5v-.2h2.8v.2a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1 2 2-.1.1a1.6 1.6 0 0 0-.3 1.8 1.6 1.6 0 0 0 1.5 1h.2v2.8h-.2a1.6 1.6 0 0 0-1.5 1z"],
+  more: ["M5 12h.01", "M12 12h.01", "M19 12h.01"],
+  shield: ["M12 3l8 3.2v5.3c0 4.6-3.4 8.2-8 9.5-4.6-1.3-8-4.9-8-9.5V6.2z", "M8.8 12l2.2 2.2 4.4-4.4"],
+  info: ["M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18", "M12 11v5", "M12 8h.01"],
+  panel: ["M3 5h18v14H3z", "M15 5v14"],
+  external: ["M14 5h5v5", "M10 14L19 5", "M19 14v5H5V5h5"],
+  chevronDown: ["M6 9l6 6 6-6"],
+  left: ["M15 6l-6 6 6 6"],
+  right: ["M9 6l6 6-6 6"],
+  sliders: ["M4 7h10", "M18 7h2", "M14 5v4", "M4 17h4", "M12 17h8", "M8 15v4"],
+  wrench: ["M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-2.5z"],
+  wifiOff: ["M2 2l20 20", "M16.7 11.1a7 7 0 0 1 1.7 1.3", "M5.6 12.4a10.5 10.5 0 0 1 5-2.8", "M10.7 5.1A14 14 0 0 1 21 9", "M3 9a14 14 0 0 1 3.7-2.4", "M8.5 16a5 5 0 0 1 5.9-.5", "M12 20h.01"],
+  users: ["M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20", "M10 11a3.5 3.5 0 1 0 0-7a3.5 3.5 0 1 0 0 7z", "M20 20v-1.5a3.5 3.5 0 0 0-2.5-3.35", "M15.5 4.2a3.5 3.5 0 0 1 0 6.6"],
+  copy: ["M9 9h10v11H9z", "M5 15H4V4h11v1"],
+  upload: ["M12 15V4", "M7 9l5-5 5 5", "M4 19h16"],
+  cube: ["M12 3l8 4.5v9L12 21l-8-4.5v-9z", "M12 12l8-4.5", "M12 12v9", "M12 12L4 7.5"],
+  compass: ["M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18", "M15.5 8.5l-2 5-5 2 2-5z"],
 };
 
 function icon(name, cls) {
@@ -36,6 +56,19 @@ function icon(name, cls) {
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("class", "icon" + (cls ? " " + cls : ""));
+  svg.setAttribute("aria-hidden", "true");
+  if (name === "more") {
+    for (const cx of [5, 12, 19]) {
+      const c = document.createElementNS(ns, "circle");
+      c.setAttribute("cx", String(cx));
+      c.setAttribute("cy", "12");
+      c.setAttribute("r", "2");
+      c.setAttribute("fill", "currentColor");
+      c.setAttribute("stroke", "none");
+      svg.appendChild(c);
+    }
+    return svg;
+  }
   for (const d of ICONS[name] || []) {
     const p = document.createElementNS(ns, "path");
     p.setAttribute("d", d);

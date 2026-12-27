@@ -126,7 +126,7 @@ function drawRows() {
   } else if (!S.rows.length) {
     box.appendChild(el("div", {
       cls: "empty-state",
-      text: "No logos yet. Click 'Add Logo PNGs...' to choose one or more PNG logos.",
+      text: "No logos yet. Click 'Add logo PNGs...' to choose one or more PNG logos.",
     }));
   } else {
     for (const r of S.rows) {
@@ -162,14 +162,14 @@ function renderCard(r) {
 
   const topRow = el("div", { cls: "logo-top" },
     el("span", { cls: "filename", text: r.file }),
-    el("span", { cls: "tag", text: isGame ? "Recolourable in Game" : "Full Colour PNG" }));
+    el("span", { cls: "tag", text: isGame ? "Recolourable in game" : "Full colour PNG" }));
 
   const pieceRow = el("div", { cls: "field-row" },
     el("span", { cls: "field-lbl", text: "Replaces" }),
     el("div", { cls: "piece-pill", title: r.piece.type + ": " + r.piece.label + " (" + r.piece.roles + ")" },
       el("span", { cls: "piece-mini" }, el("img", { src: r.piece.image, alt: "" })),
       el("span", { cls: "piece-name-txt", text: r.piece.type + ": " + r.piece.label })),
-    el("button", { cls: "btn", text: "Choose Piece...", disabled: busy, onclick: () => openPicker(r) }));
+    el("button", { cls: "btn sm", text: "Choose piece...", disabled: busy, onclick: () => openPicker(r) }));
 
   const inputId = "logoName_" + r.id;
   let lastSentLabel = r.label;
@@ -251,7 +251,7 @@ function renderCard(r) {
   }
 
   const removeBtn = el("button", {
-    cls: "btn danger",
+    cls: "btn sm ghost danger",
     disabled: busy,
     onclick: () => removeRow(r.id),
   }, icon("trash"), "Remove");
@@ -377,7 +377,7 @@ async function openPicker(row) {
     hoverBar);
 
   const picked = await ui.modal(
-    "Pick the Piece Your Logo Replaces",
+    "Pick the piece your logo replaces",
     body,
     [{ text: "Cancel", value: null, cancel: true }],
     {
@@ -415,7 +415,7 @@ async function addPngs() {
     }
   }
   if (r.skipped && r.skipped.length) {
-    await ui.alert("Some PNGs Could Not Be Added", r.skipped.join("\n"), true);
+    await ui.alert("Some PNGs could not be added", r.skipped.join("\n"), true);
   }
 }
 
@@ -459,7 +459,7 @@ async function saveMod() {
   kids.push(el("div", {
     text: "In the game: a team > Edit Team Logos > Create Layer > Image, then pick " + (res.picks || []).join(", ") + ".",
   }));
-  await ui.modal("Mod Saved", el("div", { cls: "save-summary" }, kids), [
+  await ui.modal("Mod saved", el("div", { cls: "save-summary" }, kids), [
     { text: "OK", value: true, cls: "primary", cancel: true },
   ]);
 }
@@ -490,7 +490,7 @@ ui.on("error", async (msg) => {
 });
 
 // ---------- wiring ----------
-$("statusIcon").appendChild(icon("okc"));
+$("statusIcon").appendChild(icon("shield"));
 $("changeGameBtn").prepend(icon("folder"));
 $("addPngsBtn").prepend(icon("plus"));
 $("footerAddBtn").prepend(icon("plus"));

@@ -508,7 +508,7 @@ BODIES = [f"Player_{b}" for b in ("Female_Athletic", "Female_Petite", "Female_Be
 
 
 def files(piece, style):
-    if guardshape.STYLES.get(piece) == style:
+    if style in guardshape.STYLES.get(piece, ()):
         return [f"characters/baseball/Bodies/export/meshes/{b}_{guardshape.FILES[piece]}_{side}.DAE.mt.stream"
                 for b in BODIES for side in ("Left", "Right")]
     if (piece, style) != ("catcher_mask", "hockey"):
@@ -529,8 +529,8 @@ def restyle(blob, style, path):
     piece = next((k for k, name in guardshape.FILES.items() if name in path), None)
     if piece:
         tri = np.frombuffer(blob, "<u2", icount, ioff).reshape(-1, 3).astype(np.int64)
-        big, small = guardshape.shapes(piece, p, tri, "Left" if "_Left." in path else "Right", path)
-        return write(blob, [big if len(big[0]) <= n and big[3].size <= i else small for n, i, _, _ in levels])
+        sizes = guardshape.shapes(piece, p, tri, "Left" if "_Left." in path else "Right", path, style)
+        return write(blob, [next((x for x in sizes if len(x[0]) <= n and x[3].size <= i), sizes[-1]) for n, i, _, _ in levels])
     fit = fit_to(p, path[len(HEADS):path.index("_CatchersMask")])
     return write(blob, [hockey(fit, k) for k in range(4)])
 

@@ -3,6 +3,25 @@
 From 2.2.0 on, each release is one program: `SMB4ModManager.exe` (Mod Manager, Texture Tool and Logo Tool in one)
 plus `SHA256SUMS.txt`. (2.1.0 was `SMB4ModTools-<version>.zip` with three programs.)
 
+## 2.14.0 (2026-12-27): new look, much faster Apply, clothes, patches, whole-park and on-a-player 3D
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **Much faster:** Apply only does what changed. With nothing changed it takes under a second, and a mod you turn off and on again comes back in
+  seconds. The first Apply after this update, or after a game update, puts everything together once and takes longer.
+- **New design** for the Mod Manager and all its tools: mods, packs, settings and tools each have their own page, with one clear Play button.
+- **See everything in 3D (Texture Tool):** **Whole park** shows the complete stadium with your changes, with camera positions and a fly mode. **On a player**
+  shows a real player from your league in uniform, wearing your gear. Team logos, names and numbers are not drawn there.
+- **Clothes:** pants above the knee (bare knee, compression underneath, or high socks), an elastic waistband with stripes, mock neck and
+  1990s-style turtleneck with room for logos, and necklaces (chain, rope, cord,
+  pearls), for a team or for one player, in your colours.
+- **Patches:** your own picture in 29 places on the jersey, cap, batting helmet, pants and turtleneck.
+- **New guards:** a moulded elbow guard in one or two pieces, and a leg guard with a separate foot piece. Each part has its own colour.
+- **Different gear per uniform:** when the game can't tell two uniforms of a team apart, the tool can make them different for you. It changes a hidden setting in
+  that league's save, asks first, backs your saves up and can undo it. Custom leagues only, not franchises.
+- **Team looks (new page, try-out):** save your team's gear as one file, send it to a friend, and add theirs. Both show a check code, so you can see that you
+  have the same version. Not proven in an online game yet.
+- Clothes, patches and the new guards were seen in offline games. They have not been tried online.
+
 ## 2.13.0 (2026-12-23): sleeve logos and gear looks are fine online
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 

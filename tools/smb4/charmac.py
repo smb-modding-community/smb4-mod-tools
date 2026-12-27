@@ -3,7 +3,7 @@
 Option (packed 28 B): u32 @1 = mCategoryID (= save optionKey), u32 @6 = mOptionID (= stored value). Names come from
 array fixups (count, offset into the Option list's array area): source 0 = category name, source 5 = option name.
 Condition nodes (9 B): u32 code, u32 size (= node count of the subtree, prefix order), u8 option-pointer placeholder.
-  6 = option leaf, 7 = state leaf (HeadGear / FieldingPosition / PlayerState only), 3 = AND, 4 = OR, 5 = NOT.
+  6 = option leaf, 7 = "is NOT this option" leaf (HeadGear, FieldingPosition, PlayerState), 3 = AND, 4 = OR, 5 = NOT.
   Leaf -> Option via pointer fixups of the node list (all point into the Option list).
 A ConditionExpression (part mesh @21, material argument @6) is a pointer fixup into the node list: target = first
 node, array_index = node count (= the root node's size). No pointer = no condition (always applies).
