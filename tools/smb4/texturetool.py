@@ -726,7 +726,7 @@ LOOK_OPS = ("sleeve_logo", "patch", "gear_style", "gear_colour", "clothes")     
 
 
 def look_library(piece):
-    """The module of a look's piece: gearlook (guards, masks, pads) or clothes (pants, waistband, collar, necklace)."""
+    """The module of a look's piece: gearlook (guards, masks, pads) or clothes (pants, waistband, collar, necklace, jersey buttons)."""
     from smb4 import clothes, gearlook
     return clothes if piece in clothes.PIECES else gearlook
 

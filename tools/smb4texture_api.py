@@ -32,7 +32,7 @@ from smb4 import teams  # noqa: E402
 from smb4.modmgr import ModError  # noqa: E402
 from smb4.uiapi import Bridge  # noqa: E402
 
-VERSION = "2.14.2"
+VERSION = "2.15.0"
 TITLE = f"SMB4 Texture Tool {VERSION}"
 THUMB = 48
 GEAR_TILE = 92
@@ -41,6 +41,7 @@ MAX_SLEEVES = 60
 FIELD = {"Grass": "The grass", "Dirt": "The dirt"}      # the whole park's names for what isn't a piece of the list
 MAX_LOOKS = MAX_PATCHES = 40
 LOOKS = {**GL.PIECES, **CL.PIECES}               # everything a gear look can be made for
+NO_BUTTONS = "This jersey has no buttons: pick a uniform with a buttoned jersey."
 WHOLE_TEAM = "A %s is part of the uniform: pick the whole team, not one player."
 # where the camera of the patch view stands: seen from -> (round the player, down from above)
 PATCH_VIEW = {P.FRONT: (0.15, 1.45), P.BACK: (3.3, 1.45), P.LEFT: (1.45, 1.35), P.RIGHT: (-1.45, 1.35), P.TOP: (0.2, 0.7)}
@@ -1870,6 +1871,8 @@ class TextureApi(Bridge):
         """Why a look can't be saved yet, or None."""
         if LOOKS[r["piece"]].get("team_only") and (r["target"] or {}).get("player"):
             return WHOLE_TEAM % LOOKS[r["piece"]]["label"].lower()
+        if r["piece"] == "jersey" and r["style"] != "game" and r["target"] and not any(CL.buttons(u["values"]) for u in r["target"]["uniforms"]):
+            return NO_BUTTONS
         same = [x for x in self._looks if x is not r and x["piece"] == r["piece"]]
         return GL.problem(r, same)
 
@@ -1906,6 +1909,10 @@ class TextureApi(Bridge):
 
     def _look_warnings(self, r):
         who, out = r["target"].get("player"), []
+        if r.get("piece") == "jersey" and r["style"] != "game":
+            none = [u["name"] for u in r["target"]["uniforms"] if not CL.buttons(u["values"])]
+            if none and len(none) < len(r["target"]["uniforms"]):
+                out.append("No buttons on the " + " and ".join(none) + " jersey: it stays as it is.")
         if not who or not r["target"].get("team_id"):
             return out
         same = [p for p in self._players(r["target"]) if p["values"] == who["values"]]

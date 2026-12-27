@@ -62,7 +62,7 @@ def texapi_clothes_and_patches():
         api.set_look_team(1, lid, reds, ['Home'])
         for n, piece in enumerate(list(CL.PIECES)[1:], 2):
             r = look(api.add_look(piece), n)
-            assert r['target']['team'] == 'Reds' and r['parts'] and r['parts'][0]['usual'][0] == '#', r
+            assert r['target']['team'] == 'Reds' and (piece == 'jersey' or r['parts'] and r['parts'][0]['usual'][0] == '#'), r
         for n, piece in enumerate(CL.PIECES, 1):
             seen = set()
             for s, _ in CL.PIECES[piece]['styles']:
@@ -71,6 +71,7 @@ def texapi_clothes_and_patches():
                 assert d['body']['tri'] and (d['places'] or s == 'game'), (piece, s)
                 seen.add(json.dumps(d['places']))
             assert len(seen) == len(CL.PIECES[piece]['styles']), piece
+        assert list(CL.PIECES)[-1] == 'jersey' and 'error' not in api.remove_look(len(CL.PIECES))
         part = look(api.state(), 3)['parts'][0]['id']
         for bad in ({'style': 'shell'}, {'colours': {part: 'red'}}, {'colours': {'hat': '#112233'}}):
             assert 'error' in api.update_look(3, bad), bad
@@ -255,6 +256,19 @@ def texapi_uniform_tag():
 
 
 @test
+def open_buttons_need_a_buttoned_jersey():
+    # a pullover: refused in the tool; a team with both kinds: said, and only the buttoned ones get it
+    from smb4 import clothes as CL
+    from smb4texture_api import NO_BUTTONS, TextureApi as Api
+    u = lambda name, style: {'name': name, 'values': {'JerseyStyle': style}}
+    r = lambda *us: {'n': 1, 'piece': 'jersey', 'style': 'open', 'colours': {}, 'target': {'team': 'T', 'player': None, 'uniforms': list(us)}}
+    me = type('A', (), {'_looks': [], '_players': lambda *a: []})()
+    assert Api._look_problem(me, r(u('Home', 6))) == NO_BUTTONS and Api._look_problem(me, r(u('Home', 6), u('Away', 0))) is None
+    assert 'Home' in Api._look_warnings(me, r(u('Home', 6), u('Away', 0)))[0] and not Api._look_warnings(me, r(u('Away', 0)))
+    assert CL.buttons({'JerseyStyle': '25'}) and not CL.buttons({'JerseyStyle': 22})
+
+
+@test
 def texapi_none_takes_a_necklace_off():
     # a player's necklace set to "None" with none on the team: saved (it was refused), nothing is worn, and the pack opens again with it
     from smb4 import packs
@@ -319,13 +333,15 @@ def player3d_wears_clothes_and_patches():
                                                'hide_logo': False, 'target': t}
     wear = lambda **k: {p['name']: p for p in w.dress(st, who['colours'], who['slot'], D.changes(st, **k))}
     plain = wear()
-    pieces = {'pants': 'short', 'waistband': 'elastic', 'neck': 'turtle', 'necklace': 'chain'}
+    pieces = {'pants': 'short', 'waistband': 'elastic', 'neck': 'turtle', 'necklace': 'chain_under', 'jersey': 'open'}
     for piece, style in pieces.items():
         got = wear(looks=[look(piece, style)])
         new = {n for n in got if n not in plain or got[n]['id'] != plain[n]['id']}
-        assert new == {'pants': {'Pants', 'Socks'}, 'waistband': {'Pants'}, 'neck': {'HeadMesh'}, 'necklace': {'JerseyMesh'}}[piece], (piece, new)
+        assert new == {'pants': {'Pants', 'Socks'}, 'waistband': {'Pants'}, 'neck': {'HeadMesh'}, 'necklace': {'JerseyMesh'}, 'jersey': {'JerseyMesh'}}[piece], (piece, new)
         assert any(got[n]['image'] != plain.get(n, {}).get('image') for n in new), piece
     assert {n: p['id'] for n, p in wear(looks=[look('pants', 'short'), look('pants', 'game', me)]).items()} == {n: p['id'] for n, p in plain.items()}
+    opened = [{p['name']: p['id'] for p in w.dress(dict(st, Undershirt=v), who['colours'], who['slot'], D.changes(st, looks=[look('jersey', 'open')]))}['JerseyMesh'] for v in (0, 4)]
+    assert opened[0] != opened[1]                    # skin or the undershirt shows in the opening
     got = wear(patches=[patch('nape', (255, 0, 0, 255)), patch('cap_front', (255, 0, 0, 255)), patch('thigh_left', (255, 0, 0, 255))])
     assert {n for n in got if got[n]['id'] != plain[n]['id']} == {'JerseyMesh', 'Hat', 'Pants'}
     both = D.changes(st, patches=[patch('nape', (255, 0, 0, 255)), patch('nape', (0, 255, 0, 255), me)])['patches']

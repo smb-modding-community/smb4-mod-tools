@@ -140,7 +140,8 @@ hands: if you change those in the player editor, open the pack, pick the player 
   whole team, never for one player. It starts with one uniform; add another waistband and it takes the team's next uniform, with its own colours.
 - **Undershirt collar**: a mock neck or a 1990s-style turtleneck, with a colour for the cloth and the edge. **Put a logo on it...**
   adds your own **.png** on the left, right, front or back of the neck.
-- **Necklace**: a thin chain, a thick rope chain, a braided cord or pearls.
+- **Necklace**: a thin chain, a thick rope chain, a braided cord or pearls, **over or under the jersey**.
+- **Jersey buttons**: the top two open. A player who wears an undershirt shows it, the others show skin. Only for jerseys with buttons; a pullover stays as it is.
 
 Pick the team, its uniforms and, if you like, one player (not for a waistband), then a shape and colours, as for a gear look. An empty colour box
 shows the usual colour that is used.

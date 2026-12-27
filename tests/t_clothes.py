@@ -128,7 +128,7 @@ def clothes_ops_and_shapes():
         assert C.check(dict(o[0], style='x')) and C.check(dict(o[0], colours={'band': 'red'})) and C.check(dict(o[0], piece='hat'))
     import phyretex
     read = lambda rel: phyretex.to_image(phyretex.parse(phyretex.inflate(open(stock_file(rel), 'rb').read())))
-    for piece, style in (('pants', 'short'), ('pants', 'short_tights'), ('waistband', 'elastic'), ('neck', 'turtle'), ('necklace', 'pearls')):      # the 3D view
+    for piece, style in (('pants', 'short'), ('pants', 'short_tights'), ('waistband', 'elastic'), ('neck', 'turtle'), ('necklace', 'pearls'), ('necklace', 'chain_under'), ('jersey', 'open')):      # the 3D view
         for t in (None, {'team': 'x', 'uniforms': [], 'player': {'name': 'B', 'values': dict(who['values'], Gender=1, Body=1)}}):
             rec = {'piece': piece, 'style': style, 'colours': {}, 'target': t}
             [(pos, uv, tri)], (around, at) = C.places(rec, A)
@@ -265,6 +265,46 @@ def clothes_necklaces():
     assert all(70 < mean(s, c) < 125 for s in C.METAL for c in (C.SAMPLE['necklace']['main'], '#C9CED6')) and mean('pearls', '#F4EFE4') > 200
     got = {k: (shows(w, '.DAE'), shows(w, '/Necklace_')) for k, w in dict(me=me, mate=mate, rival=rival).items()}
     assert [(len(a), len(b)) for a, b in got.values()] == [(1, 1), (1, 1), (1, 0)] and len({a[0] for a, _ in got.values()}) == 3, got
+
+
+@test
+def clothes_open_jersey():
+    # the top two buttons open, on every body and cut and all four detail levels: whole shapes, chest and buttonholes in their part of the
+    # picture; the undershirt's colour for players who wear one, else skin, or the cloth of a mock neck; pullovers stay as they are
+    import numpy as np
+    from smb4 import clothes as C, partmesh as PM, unbutton as U
+    need_game()
+    A = os.path.join(smb4.GAME, 'D3D12', 'assets')
+    for name, neck in (('Player_Male_Beefy_Jersey_Classic', 'rope_under'), ('Player_Female_Petite_Jersey_Sleeveless', None), ('Player_Male_Average_Jersey_Classic_WithGuard_Left', 'chain')):
+        p = C._part(name, A)
+        n, box = [len(l.P) for l in p.levels], C._free(p.levels[0])
+        got = PM.Part(C.top(p, name, dict({'jersey': 'open'}, **({'necklace': neck} if neck else {})), box).save())
+        a = U.areas(box)['chest']
+        assert len(got.levels) == 4 and len(got.levels[0].P) < 65536
+        for k, l in zip(n, p.levels):
+            assert np.isfinite(l.P).all() and np.isfinite(l.UV).all() and np.abs(l.W[k:].sum(1) - 1).max() < 1e-2, name
+            assert np.abs(np.linalg.norm(l.N[np.unique(l.T)], axis=1) - 1).max() < 1e-2 and np.ptp(l.P[l.T], 1).max() < .5, name
+            on = ((l.UV[k:] >= (a[0], a[2])) & (l.UV[k:] <= (a[1], a[3]))).all(1)
+            assert on.sum() >= 16, name
+    assert set(U.PAINTED) == {f'{b}_{c}' for b in C.BODIES for c in ('Classic', 'Sleeveless')}
+    keep, C.JERSEYS = C.JERSEYS, ['Player_Male_Average_Jersey_Classic']
+    try:
+        one = dict(_TEAM, JerseyStyle=0, Gender=0, HeadShape=25, HairStyle=18, FacialHairStyle=2, Body=4)
+        op = lambda piece, style, u, c={}: {'op': 'clothes', 'piece': piece, 'style': style, 'colours': c, 'uniform': u}
+        team = dict(_TEAM, JerseyStyle=0)
+        asks = [r'Male_Average_J\w+\.DAE|/(Chest|Skin|Shirt|Necklace)_']
+        added, _, words, shows = _Build().rules([op('jersey', 'open', team), op('necklace', 'chain_under', one)], *asks)
+        over = _Build().rules([op('jersey', 'open', team), op('neck', 'mock', team, {'cloth': '#112233'})], *asks)
+        pullover = _Build().rules([op('jersey', 'open', dict(team, JerseyStyle=6))], *asks)
+    finally:
+        C.JERSEYS = keep
+    mate = dict(words(dict(one, HairStyle=2)), PlayerState='Defense', FieldingPosition='SS', ElbowGuard='No', JerseyCut='Classic', IsMapBakedown='False')
+    for shirt, has in (('None', '/Skin_'), ('WristLength', '/Shirt_')):
+        w = dict(mate, Undershirt=shirt)
+        assert len(shows(w, has)) == 1 and not shows(w, {'/Skin_': '/Shirt_', '/Shirt_': '/Skin_'}[has]) and not shows(w, '/Necklace_'), (shirt, shows(w, '_'))
+        assert len(shows(dict(w, **words(one)), '/Necklace_')) == 1 and len(shows(dict(w, **words(one)), has)) == 1
+        assert over[3](w, '/Shirt_') and not over[3](w, '/Skin_')
+    assert not pullover[0] and pullover[3](dict(mate, JerseyStyle='Style07'), '.DAE') == ['Player_Male_Average_Jersey_Classic.DAE.mt.stream']
 
 
 @test

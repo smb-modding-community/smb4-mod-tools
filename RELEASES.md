@@ -3,6 +3,17 @@
 From 2.2.0 on, each release is one program: `SMB4ModManager.exe` (Mod Manager, Texture Tool and Logo Tool in one)
 plus `SHA256SUMS.txt`. (2.1.0 was `SMB4ModTools-<version>.zip` with three programs.)
 
+## 2.15.0 (2026-12-27): open jersey buttons, necklaces over or under the jersey
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **Jersey buttons (Texture Tool, Add gear or clothes):** the top two buttons open, for a team or for one player. A player who wears an undershirt shows
+  it in the opening, the others show skin, and with a mock neck or turtleneck its cloth shows. Only for jerseys with buttons: the tool tells you when a
+  uniform is a pullover and leaves it as it is.
+- **Necklaces over or under the jersey:** every necklace has the choice now. Under an open jersey it lies on the chest, under a buttoned one you see it
+  at the sides of the neck.
+- Both were checked in the tool's own 3D pictures and **not in the game yet**, also not during a swing or a throw. If something looks wrong, turn the pack
+  off and tell us which body, jersey and uniform it was.
+
 ## 2.14.2 (2026-12-27): "None" takes a necklace off again
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 

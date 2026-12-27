@@ -1,4 +1,4 @@
-# Clothing looks: short pants, elastic waistband, undershirt collar, necklaces
+# Clothing looks: short pants, elastic waistband, undershirt collar, necklaces, open jersey buttons
 
 Worked out offline (🔬) unless a line says otherwise. ✅ Seen in game 2026-12-27: the short pants (22 players home and away, every
 pants length), the elastic waistband with its stripes, the collar, chain, rope and pearls, and that grown part files load. Not seen
@@ -17,7 +17,8 @@ The tool makes waistbands per uniform for the whole team only (`team_only`, user
 | `pants` | `short` (bare knee), `short_tights` (compression down into the socks), `short_socks` (socks pulled up under the hem) | `under` (compression; without it the uniform's own sock colour); the rest is the team's | all 42 `Pants` files + 7 knee socks |
 | `waistband` | `elastic` | `band`, `stripe1` (outer two), `stripe2` (middle) | the same `Pants` files |
 | `neck` | `mock`, `turtle` (thick roll) | `cloth`, `edge`; logos: `patch` ops with a place `collar_...` | all 58 `HeadMesh` files |
-| `necklace` | `chain`, `rope`, `cord`, `pearls` | `main`, `second` | all 22 `JerseyMesh` files |
+| `necklace` | `chain`, `rope`, `cord`, `pearls`, each also as `..._under` (worn under the jersey) | `main`, `second` | all 22 `JerseyMesh` files |
+| `jersey` | `open` (top two buttons) | none: undershirt colour, skin or the mock neck's cloth | the same `JerseyMesh` files |
 
 ## How each look works 🔬
 - **Short pants.** The game has no leg skin and a boot-cut player has no sock shape at all. Each pants file is cut 6 cm above
@@ -40,6 +41,15 @@ The tool makes waistbands per uniform for the whole team only (`team_only`, user
   metal (painted dark, like the game's own metals), pearls glossy (roughness 0.2, no metal), cord is cloth (0.85).
   It is on the jersey and not on the head because the jersey is what it has to lie on for every head and body.
 
+  **Under the jersey** (`_under`, 2026-12-27): round the neck just above the collar and down inside it; with open buttons it lies on the
+  chest in the opening. For one player it is fitted to that head's neck, for a team to a rather thick neck of six heads.
+- **Open jersey** (`unbutton.py`, 2026-12-27, not seen in game yet). Buttons are only painted, in 17 of the 26 jersey styles (`STYLES`); the
+  others are pullovers and stay as they are. The game's own cloth is cut along the flap's edge from below the second button to the
+  collar and pulled apart: along the chest, and round the neck at the collar. The flap gets plain cloth and buttonholes over the
+  painted buttons, the edge underneath raised buttons in the painted ones' colour. Places measured per body and cut (`PAINTED`).
+  Behind it is a chest on layer 10 with a flat relief: `SkinColor` when the option `Undershirt` is None, else `UndershirtColor`; layer 11
+  has the painted shadows and the buttonholes. The free square of the jersey's picture is shared with the necklace (`areas`).
+
 ## Facts for other mods
 - **Player parts can be rewritten with more points** (`partmesh.Part.save`): counts are in `PDataBlock`, `PMeshSegment`,
   `CPUDataBlock`, `CPUDataMeshDatablock`, their array fixups and header words 18/19; both buffers are repeated at the end of
@@ -57,5 +67,6 @@ The tool makes waistbands per uniform for the whole team only (`team_only`, user
 - The tool's own 3D view has no reflections, so chains look darker there than they should in game.
 - Women's sock stripes step about 1 cm at the side seam when the socks are pulled up (their stripe pictures are drawn askew
   to fit their own sock shape).
+- Far away (the fourth detail level) an open jersey shows no loose buttons, only the opening.
 - Necklaces lie under the catcher's chest protector (measured on 5 bodies; on the petite woman a few points of the pearls and
   the rope come out at its edge). A collar against long hair at the nape: not checked.

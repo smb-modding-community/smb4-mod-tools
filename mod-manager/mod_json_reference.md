@@ -527,7 +527,7 @@ that mix in a low-passed game hit (corr 0.30-0.84; pure synth <= 0.05); its othe
   Not covered: the guards, one-player looks, `team_picture`, `patch`, `clothes`.
   Test `sticker_looks_only_rule`.
 - **Clothing looks** (✅ in game 2026-12-27; compression, 90s turtleneck and its logos seen in the player editor): `clothes` (`piece`: `pants` short / short_tights / short_socks; `waistband` elastic; `neck`
-  mock / turtle; `necklace` chain / rope / cord / pearls; `style`, `colours`, `uniform`), per team or per player, `smb4/clothes.py`,
+  mock / turtle; `necklace` chain / rope / cord / pearls, each also `_under` the jersey; `jersey` open; `style`, `colours`, `uniform`), per team or per player, `smb4/clothes.py`,
   `knowledge-base/formats/clothes.md`. Looks-only.
 - **Tool windows (2.2.0, 2026-12-14):** one exe. The window's **Make a texture pack...** / logo buttons
   (`MmApi.open_tool`) open the Texture Tool / Logo Tool as more pywebview windows of the same process, each with its

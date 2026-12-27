@@ -208,8 +208,8 @@
 
   // Runtime state in mock
   let state = {
-    version: "2.14.2",
-    title: "SMB4 Texture Tool 2.14.2 (preview)",
+    version: "2.15.0",
+    title: "SMB4 Texture Tool 2.15.0 (preview)",
     game: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Super Mega Baseball 4",
     mode: "stadium",
     park: "Stadium05",
@@ -241,7 +241,9 @@
       styles: [["short", "Short pants"], ["game", "The game's own"]] },
     { id: "waistband", label: "Waistband", note: "", clothes: true, team_only: true, styles: [["elastic", "Elastic band"], ["game", "The game's own"]],
       parts: [["band", "Band", "#F2F2F2"], ["stripe1", "Stripe 1", "#1F2D5A"], ["stripe2", "Stripe 2"]] },
-    { id: "necklace", label: "Necklace", note: "", clothes: true, styles: [["chain", "Chain"], ["rope", "Rope"], ["game", "The game's own"]], parts: [["main", "Colour", "#D9B24A"]] }];
+    { id: "necklace", label: "Necklace", note: "", clothes: true, styles: [["chain", "Chain"], ["rope", "Rope"], ["chain_under", "Chain, under the jersey"], ["rope_under", "Rope, under the jersey"], ["game", "The game's own"]],
+      parts: [["main", "Colour", "#D9B24A"]] },
+    { id: "jersey", label: "Jersey buttons", note: "The top two buttons open.", clothes: true, styles: [["open", "Top two open"], ["game", "Buttoned (the game's own)"]], parts: [] }];
   let patches = [], patHist = [], tags = [], tagPlan = null;
   const PLACES = [["chest_left", "Left chest", "Jersey"], ["chest_right", "Right chest", "Jersey"], ["nape", "Back of the neck", "Jersey"], ["sleeve_left", "Left sleeve", "Jersey"],
     ["cap_front", "Cap front", "Cap"], ["helmet_left", "Helmet, left side", "Batting helmet"], ["thigh_left", "Left thigh", "Pants"]].map(([id, label, group]) => ({ id, label, group }));

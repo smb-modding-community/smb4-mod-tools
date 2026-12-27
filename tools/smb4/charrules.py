@@ -154,6 +154,12 @@ def _without(d, team, but):
     return team
 
 
+def undershirt(d):
+    """The conditions "wears no undershirt" and "wears one"."""
+    none = [(LEAF, 1, options(d)["Undershirt", 0])]
+    return none, [(NOT, 2, None)] + none
+
+
 def head(d, uniform):
     """The head a one-player uniform names (Head_Male_26), or None when it is for the whole team."""
     if "HeadShape" not in uniform or "Gender" not in uniform:

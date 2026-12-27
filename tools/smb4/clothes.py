@@ -27,13 +27,18 @@ PIECES = {
     "neck": {"label": "Undershirt collar", "note": "A ribbed collar on the neck, under the jersey, made to the measure of each head.",
              "styles": [("game", "None (the game's own)"), ("mock", "Mock neck"), ("turtle", "Turtleneck")],
              "parts": [("cloth", "Cloth", None), ("edge", "Top edge", None)]},
-    "necklace": {"label": "Necklace", "note": "Lies on the jersey, round the collar and on the chest.",
+    "necklace": {"label": "Necklace", "note": "Over the jersey, or under it: then it shows on the neck, and on the chest when the top buttons are open.",
                  "styles": [("game", "None (the game's own)"), ("chain", "Thin chain"), ("rope", "Thick rope chain"),
-                            ("cord", "Braided cord"), ("pearls", "Pearls")],
+                            ("cord", "Braided cord"), ("pearls", "Pearls"),
+                            ("chain_under", "Thin chain, under the jersey"), ("rope_under", "Thick rope chain, under the jersey"),
+                            ("cord_under", "Braided cord, under the jersey"), ("pearls_under", "Pearls, under the jersey")],
                  "parts": [("main", "Colour", None), ("second", "Second colour", None)]},
+    "jersey": {"label": "Jersey buttons", "note": "The top two buttons open. Shows the undershirt when the player wears one, else the chest. Only for jerseys with buttons.",
+               "styles": [("game", "Buttoned (the game's own)"), ("open", "Top two open")], "parts": []},
 }
 SAMPLE = {"necklace": {"main": "#C79A45"}, "waistband": {"band": "#F2F2F2"}, "neck": {"cloth": "#1B1D22"}}
 LEGS = ("pants", "waistband")                            # looks in the same shape file
+TOPS = ("jersey", "necklace")
 HEX = re.compile(r"#[0-9A-Fa-f]{6}")
 BODY = "characters/baseball/Bodies/export/meshes/"
 EXT = ".DAE.mt.stream"
@@ -553,6 +558,8 @@ JERSEYS = [f"Player_{b}_Jersey_{v}" for b in BODIES for v in ("Classic", "Sleeve
 DROP = {"chain": .105, "rope": .080, "cord": .045, "pearls": .055}       # how far below the collar it hangs
 THICK = {"chain": .0021, "rope": .0046, "cord": .0036, "pearls": .0046}  # radius
 METAL = ("chain", "rope")
+UNDER_IT = "_under"                                      # ending of the styles worn under the jersey
+HOLE = "#34363B"                                         # a buttonhole
 
 
 def _free(level, size=256):
@@ -574,6 +581,42 @@ def _free(level, size=256):
     if lo < 7:
         raise ValueError("no room in the jersey's picture")
     return tuple(float(x) for x in ((at[1] + 2) / size, (at[1] + lo - 2) / size, (at[0] + 2) / size, (at[0] + lo - 2) / size))
+
+
+@functools.lru_cache(8)
+def _neck(heads, assets):
+    """How thick the neck is: (heights, radius for each of the 73 directions of a necklace's line); heads: the usual one of them."""
+    ys, R = np.arange(1.49, 1.601, .01), []
+    for h in heads:
+        l = PM.Part(gear3d._part(HEAD + h + ".DAE", assets or gear3d.T.smb4paths.ASSETS)).levels[0]
+        R.append([_section(l.P, l.T, y, AXIS) for y in ys])
+    R = np.where(np.isnan(R), .05, R)
+    r = np.sort(R, 0)[int(len(R) * .7)]                  # rather a little off a thin neck than inside a thick one
+    turn = np.r_[_ANGLES, 2 * np.pi]
+    return ys, np.array([np.interp(np.linspace(0, 2 * np.pi, 73), turn, np.r_[q, q[:1]]) for q in r])
+
+
+def _under(l, heads, assets, chest=None):
+    """The line of a necklace worn under the jersey: round the neck just above the collar, then down inside it. chest: from
+    unbutton(), for the part that shows in the opening."""
+    from .unbutton import _gap, rim
+    turn = np.linspace(0, 2 * np.pi, 73)
+    ring, off = rim(l)(np.where(turn > np.pi, turn - 2 * np.pi, turn)), np.degrees(np.minimum(turn, 2 * np.pi - turn))
+    top_ = ring[:, 1] + .010
+    low = chest[2] + .032 if chest else top_[0] - .06
+    y = low + (top_ - low) * _ease(off, 8, 78)
+    ys, R = _neck(heads, assets)
+    r = np.array([np.interp(v, ys, R[:, j]) for j, v in enumerate(y)])
+    r = np.minimum(r, np.hypot(*(ring[:, [0, 2]] - AXIS).T) - .007 + 2 * np.maximum(y - ring[:, 1] - .003, 0))      # inside the collar
+    P, out = np.stack([AXIS[0] + np.sin(turn) * r, y, AXIS[1] + np.cos(turn) * r], 1), PM.unit(np.stack([np.sin(turn), 0 * turn + .25, np.cos(turn)], 1))
+    if not chest:
+        return P, out
+    on, e, k = chest[0], .003, _ease(np.cos(turn), .45, .75)[:, None]
+    x = P[:, 0] - .004 * k[:, 0]
+    skin = PM.unit(np.stack([(on(x - e, y) - on(x + e, y)) / (2 * e), (on(x, y - e) - on(x, y + e)) / (2 * e), np.ones(73)], 1))
+    left, right = _gap(np.clip((y - low + .032) / .10, 0, 1))
+    past = np.maximum(chest[1] - left - x, x - chest[1] - right)         # metres behind the cloth
+    return P * (1 - k) + np.stack([x, y, on(x, y) - .008 * _ease(past, .002, .012)], 1) * k, PM.unit(out * (1 - k) + skin * k)
 
 
 def _loop(l, style):
@@ -598,9 +641,10 @@ def _loop(l, style):
     return P, out
 
 
-def necklace(part, style, box=None):
-    """A chain, rope chain, braided cord or string of pearls that lies on a jersey."""
-    box, (P, out) = box or _free(part.levels[0]), _loop(part.levels[0], style)
+def necklace(part, style, box=None, line=None):
+    """A chain, rope chain, braided cord or string of pearls on a jersey. line: its place, when it is not on top."""
+    style = style.removesuffix(UNDER_IT)
+    box, (P, out) = box or _free(part.levels[0]), line or _loop(part.levels[0], style)
     for rank, l in enumerate(part.levels):
         R = THICK[style] * (1 + .15 * rank)
         s = np.r_[0, np.linalg.norm(np.diff(P, axis=0), axis=1).cumsum()]
@@ -652,10 +696,41 @@ def necklace(part, style, box=None):
     return part
 
 
+def top(part, name, looks, box=None, head=None, assets=None):
+    """A jersey with open buttons and/or a necklace. name: its file; looks: {piece: style}; head: the player's, when it is for one."""
+    from . import unbutton as U
+    box, chest, style = box or _free(part.levels[0]), None, looks.get("necklace")
+    under, stock = style and style.endswith(UNDER_IT), part.levels[0]
+    collar_ = PM.Level()                                 # the collar as it was: the opening moves its points
+    collar_.P, collar_.T = stock.P.copy(), stock.T
+    line = _loop(stock, style) if style and not under else None
+    if "jersey" in looks:
+        chest = U.unbutton(part, re.sub(r"^Player_|_Jersey|_WithGuard_\w+$", "", name), box)
+        box = U.areas(box)["necklace"]
+        if line:                                         # on the loose cloth, straight across the opening
+            P, out = line
+            k = _ease(np.cos(np.linspace(0, 2 * np.pi, 73)), .5, .8)
+            on = U.Front(stock).cloth(P[:, 0], P[:, 1])[:, 2]
+            on = np.max([np.roll(on, i) for i in (-2, -1, 0, 1, 2)], 0)
+            line = np.c_[P[:, :2], P[:, 2] * (1 - k) + np.maximum(_round(on, 7), P[:, 2]) * k], out
+    if not style:
+        return part
+    sex = name.split("_")[1]
+    heads = (head,) if head else tuple(f"Head_{sex}_{n:02d}" for n in range(1, 13, 2))
+    return necklace(part, style, box, _under(collar_, heads, assets, chest) if under else line)
+
+
+def buttons(uniform):
+    """Does this uniform's jersey have buttons?"""
+    from .unbutton import STYLES
+    return int(uniform["JerseyStyle"]) in STYLES
+
+
 def necklace_picture(style, colours, size=(64, 64)):
     """The necklace's surface: links, strands or a plain ball; the second colour alternates with the first. Metal is painted
     dark (about 100 of 255 on average, as the game's own cage and helmet metals): the game adds the reflection on top."""
     from PIL import Image
+    style = style.removesuffix(UNDER_IT)
     w, h = size
     rgb = lambda c: np.array([int(c[i:i + 2], 16) for i in (1, 3, 5)], float)
     x, y = np.meshgrid((np.arange(w) + .5) / w, (np.arange(h) + .5) / h)
@@ -730,7 +805,15 @@ def picture(rec, read, size=1024, logos_=()):
     from PIL import Image
     body, _, pants = _shown(rec)
     c, piece, style = colours(rec), rec["piece"], rec["style"]
-    if piece in LEGS:
+    if piece == "jersey":
+        from . import unbutton as U
+        out, add = Image.new("RGBA", (size, size), "#C9CCD2"), []
+        if style != "game":
+            area = U.areas(_free(_part(f"Player_{body}_Jersey_Classic").levels[0]))
+            chest = Image.new("RGBA", (256, 192), "#B98563")
+            chest.alpha_composite(U.shades(False))
+            add = [(area["chest"], chest), (area["hole"], Image.new("RGB", (8, 8), HOLE))]
+    elif piece in LEGS:
         area = _areas(lid(_part(pants).levels[0]))
         out = read(f"characters/baseball/Bodies/maps/{pants}_AO.png.mt.stream").convert("L").resize((size, size)).convert("RGBA")
         add = ([(area["skin"], Image.new("RGB", (8, 8), "#B98563"))] if style == "short" else []) + \
@@ -761,12 +844,16 @@ def places(rec, assets=None, logos_=()):
         elif style != "game":
             waistband(p)
         shapes = [mesh(p.levels[0])]
+    elif piece == "jersey":
+        around, p = [head], _part(jersey, assets)
+        p.levels = p.levels[:1]
+        shapes = [mesh((top(p, jersey, {"jersey": style}) if style != "game" else p).levels[0])]
     else:
         around = [head, jersey]
         p = PM.Part(gear3d._part(HEAD + head + ".DAE", assets or gear3d.T.smb4paths.ASSETS)) if piece == "neck" else _part(jersey, assets)
         n = len(p.levels[0].P)
         if style != "game":
-            collar(p, style, logos_) if piece == "neck" else necklace(p, style)
+            collar(p, style, logos_) if piece == "neck" else top(p, jersey, {piece: style}, head=head, assets=assets)
         shapes = [mesh(p.levels[0], n)] if style != "game" else []
     pos, tri = gear3d.joined(around, assets)
     for q, t in extra:
@@ -840,8 +927,11 @@ def apply(mm, rules, ops_, added, stuck=()):
     ops_: [(mod id, op)], the last one wins; stuck: the patch ops on collars, "png" as a full path."""
     ops_ = _with_logos(mm, ops_, stuck) if stuck else ops_
     uniforms = {json.dumps(o["uniform"], sort_keys=True): o["uniform"] for _, o in ops_}
-    for group, wear in ((LEGS, _legwear), (("neck",), _neckwear), (("necklace",), _necklace)):
+    for group, wear in ((LEGS, _legwear), (("neck",), _neckwear), (TOPS, _topwear)):
         mine = [(mid, o) for mid, o in ops_ if o["piece"] in group]
+        if group == TOPS:                                # a mock neck or turtleneck shows in the opening
+            opened = [o["uniform"] for _, o in mine if o["piece"] == "jersey"]
+            mine += [(mid, o) for mid, o in ops_ if o["piece"] == "neck" and any(o["uniform"].items() <= u.items() or u.items() <= o["uniform"].items() for u in opened)]
         asked = [u for u in uniforms.values() if any(o["uniform"] == u for _, o in mine)]
         shapes = {}                                      # shape file and look -> its new content, the same for every uniform
         for u in sorted(asked, key=len):
@@ -850,9 +940,11 @@ def apply(mm, rules, ops_, added, stuck=()):
                 if o["uniform"].items() <= u.items():
                     looks[o["piece"]] = (mid, o)
             looks = {p: x for p, x in looks.items() if x[1]["style"] != "game"}
-            if looks:
+            if "jersey" in looks and not buttons(u):
+                mm.say(f"{looks.pop('jersey')[0]}: open buttons, but {mm._who({'uniform': u})} wears a jersey without buttons: left out")
+            if looks.keys() & set(group):
                 wear(mm, rules, u, looks, [v for v in asked if v.items() > u.items()], shapes, added)
-                mm.say(f"{next(iter(looks.values()))[0]}: {' and '.join(PIECES[p]['label'].lower() for p in looks)} for {mm._who({'uniform': u})}")
+                mm.say(f"{next(x for p, x in looks.items() if p in group)[0]}: {' and '.join(PIECES[p]['label'].lower() for p in looks if p in group)} for {mm._who({'uniform': u})}")
 
 
 def _read(mm, rel):
@@ -879,6 +971,7 @@ def _put_picture(mm, mid, like, new, img, added):
 
 CLEAR = "characters/baseball/Heads/maps/Head_Male_InnerMouth.png.mt.stream"             # see-through, 1024
 MASK = "characters/baseball/Heads/maps/Head_Female_01_Eyeblack_01_MSK.png.mt.stream"    # where a colour goes, 1024
+RELIEF = "characters/baseball/Bodies/maps/Player_Male_Arm_WristTape_WristOnly_NRM.png.mt.stream"
 
 
 def _layer(mesh, n, cond, options):
@@ -980,30 +1073,65 @@ def _neckwear(mm, rules, uniform, looks, but, shapes, added):
                                                            ("Float", "Layer7_Skinness", "HeadMesh", team, 0.0)])
 
 
-def _necklace(mm, rules, uniform, looks, but, shapes, added):
-    mid, op = looks["necklace"]
-    one = R.body(rules, uniform)
+def _topwear(mm, rules, uniform, looks, but, shapes, added):
+    """Open buttons and the necklace: the jersey."""
+    from PIL import Image
+    from . import unbutton as U
+    mid = next(x for p, x in looks.items() if p in TOPS)[0]
+    wear = {p: looks[p][1]["style"] for p in TOPS if p in looks}
+    one, head = R.body(rules, uniform), R.head(rules, uniform) if wear.get("necklace", "").endswith(UNDER_IT) else None
+    look = json.dumps([wear, head])
     names = [n for n in JERSEYS if one is None or n.startswith(one + "_")]
-    tag, team, style = _tag(op["style"], uniform), R._without(rules, R._team(rules, uniform), but), op["style"]
+    under = colours(looks["neck"][1])["cloth"] if "neck" in looks else None
+    tag, team = _tag(wear, uniform), R._without(rules, R._team(rules, uniform), but)
     if "boxes" not in shapes:
         shapes["boxes"] = _boxes({n: _free(_part(n, mm.assets).levels[0]) for n in JERSEYS}, .02, .02)
     pairs, boxes = [], shapes["boxes"]
     for n in names:
         mm._cancel_point()
         stock = f"{BODY}{n}{EXT}"
-        if (stock, style) not in shapes:
-            shapes[stock, style] = necklace(_part(n, mm.assets), style, boxes[n]).save()
-        pairs.append(_put_shape(mm, mid, stock, stock.replace("_Jersey_", f"_J{tag}N_"), shapes[stock, style], added))
+        if (stock, look) not in shapes:
+            shapes[stock, look] = top(_part(n, mm.assets), n, wear, boxes[n], head, mm.assets).save()
+        pairs.append(_put_shape(mm, mid, stock, stock.replace("_Jersey_", f"_J{tag}N_"), shapes[stock, look], added))
     when = R.shape_conditions(rules, [s for s, _ in pairs])
     R.team_shapes(rules, pairs, uniform, but)
-    rows = _layer("JerseyMesh", 9, team, 341) + [("Float", "Layer9_Roughness", "JerseyMesh", team, .85 if style == "cord" else .2),
-                                                 ("Float", "Layer9_Metalness", "JerseyMesh", team, 1.0 if style in METAL else 0.0),
-                                                 ("Float", "Layer9_Skinness", "JerseyMesh", team, 0.0)]
-    pics, cloth = {}, necklace_picture(style, colours(op))
-    for n, (stock, _) in zip(names, pairs):
+    rows, pics, plain = [], {}, lambda c: Image.new("RGB", (8, 8), c)
+    bare, shirt = R.undershirt(rules)
+    bare, shirt = R._all([team, bare]), R._all([team, shirt])
+    if "necklace" in wear:
+        style = wear["necklace"].removesuffix(UNDER_IT)
+        rows += _layer("JerseyMesh", 9, team, 341) + [("Float", "Layer9_Roughness", "JerseyMesh", team, .85 if style == "cord" else .2),
+                                                      ("Float", "Layer9_Metalness", "JerseyMesh", team, 1.0 if style in METAL else 0.0),
+                                                      ("Float", "Layer9_Skinness", "JerseyMesh", team, 0.0)]
+    if "jersey" in wear:                                 # layer 10: the chest or undershirt, 11: its shadows and the buttonholes
+        if under:
+            rows += _layer("JerseyMesh", 10, team, 645) + [("Float", "Layer10_Roughness", "JerseyMesh", team, .85)]
+        else:
+            for cond, colour, options in ((bare, "SkinColor", 708), (shirt, "UndershirtColor", 644)):
+                rows += _layer("JerseyMesh", 10, cond, options) + [
+                    ("Float", "Layer10_Roughness", "JerseyMesh", cond, .6 if colour == "SkinColor" else .85),
+                    ("ColorID", "Layer10_ColorID", "JerseyMesh", cond, colour), ("ColorRgba", "Layer10_Albedo", "JerseyMesh", cond, colour)]
+            rows.append(("Float", "Layer10_Skinness", "JerseyMesh", bare, 1.0))
+        rows += _layer("JerseyMesh", 11, team, 257)
+        flat = _put_picture(mm, mid, RELIEF, f"characters/baseball/Bodies/maps/Chest_{tag}_NRM.png.mt.stream", Image.new("RGB", (512, 512), "#8080FF"), added)      # no creases of the jersey
+        rows.append(("Texture2D", "Layer10_NormalMap", "JerseyMesh", team, flat))
+
+    def put(kind, like, img):
+        return _put_picture(mm, mid, like, f"characters/baseball/Bodies/maps/{kind}_{tag}_{k}_{'MSK' if like == MASK else 'ALB'}.png.mt.stream", img, added)
+    for n, (stock, _) in zip(names, pairs):              # one picture per area, used by all jerseys that have it
         box = boxes[n]
         if box not in pics:
-            k = sorted(set(boxes.values())).index(box)
-            pics[box] = _put_picture(mm, mid, CLEAR, f"characters/baseball/Bodies/maps/Necklace_{tag}_{k}_ALB.png.mt.stream", _fill_box(1024, box, cloth, 2), added)
-        rows.append(("Texture2D", "Layer9_AlbedoMap", "JerseyMesh", R._all([when[stock], team]), pics[box]))
+            k, area, pics[box] = sorted(set(boxes.values())).index(box), U.areas(box), []
+            if "necklace" in wear:
+                pics[box].append(("Layer9_AlbedoMap", team, put("Necklace", CLEAR, _fill_box(
+                    1024, area["necklace"] if "jersey" in wear else box, necklace_picture(style, colours(looks["necklace"][1])), 2))))
+            if "jersey" in wear:
+                pics[box].append(("Layer10_LayerMaskMap", team, put("Chest", MASK, _fill_box(1024, area["chest"], plain("white"), 2).getchannel("A").convert("RGB"))))
+                if under:
+                    pics[box].append(("Layer10_AlbedoMap", team, put("Chest", CLEAR, _fill_box(1024, area["chest"], plain(under), 2))))
+                for cond, has in ((team, True),) if under else ((bare, False), (shirt, True)):
+                    img = _fill_box(1024, area["chest"], U.shades(has), 2)
+                    img.alpha_composite(_fill_box(1024, area["hole"], plain(HOLE), 2))
+                    pics[box].append(("Layer11_AlbedoMap", cond, put("Shirt" if has else "Skin", CLEAR, img)))
+        rows += [("Texture2D", param, "JerseyMesh", R._all([when[stock], cond]), pic) for param, cond, pic in pics[box]]
     R.add_rules(rules, rows)

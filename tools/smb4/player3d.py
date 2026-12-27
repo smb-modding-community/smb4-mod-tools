@@ -22,7 +22,7 @@ import sqlite3
 import struct
 import zlib
 
-from . import clothes as C, gear, gear3d, gearshape, guardshape, partmesh, patches as P, sleeves, teams, texturetool as T  # gear3d adds the user site-packages (numpy)
+from . import clothes as C, gear, gear3d, gearshape, guardshape, partmesh, patches as P, sleeves, teams, texturetool as T, unbutton  # gear3d adds the user site-packages (numpy)
 from .charrules import ARCHIVE, ASSET, STREAM
 
 import numpy as np  # noqa: E402
@@ -34,7 +34,7 @@ WORN = ("JerseyStyle", "PantPattern", "SockPattern", "Stirrups", "JerseyLabelFon
 SKIP = ("Umpire",)
 MISSING = "Team logos, the name and the numbers are drawn by the game itself, so this view leaves them out."
 RUNTIME = 2048                                   # LayerOptions: a picture the game draws while it runs (team logo, name, number)
-CLOTHED = {"Pants": ("pants", "waistband"), "Socks": ("pants",), "HeadMesh": ("neck",), "JerseyMesh": ("necklace",)}   # part -> the clothes that change it
+CLOTHED = {"Pants": ("pants", "waistband"), "Socks": ("pants",), "HeadMesh": ("neck",), "JerseyMesh": C.TOPS}   # part -> the clothes that change it
 PATCHED = {"JerseyMesh": "jersey", "Hat": "cap", "HelmetLeft": "helmet", "HelmetRight": "helmet", "Pants": "pants", "HeadMesh": "collar"}      # part -> its patches
 ARCHIVES = (ARCHIVE, "StaticAssetsCharacterShared", "StaticAssetsStadiumShared")
 BIG = ("HeadMesh", "JerseyMesh")                 # parts that get a 1024 picture, the others 512
@@ -276,6 +276,12 @@ class Wardrobe:
             clothes = {p: pack["clothes"][p] for p in CLOTHED.get(name, ()) if p in pack["clothes"]}
             patches = [(t, o) for t, o in pack["patches"] if P.part(o) == PATCHED.get(name) and (name != "HeadMesh" or clothes)]
             leg = {k: "#%02X%02X%02X" % tuple(_srgb(self.colour(c, colours, slot))) for k, c in (("skin", "SkinColor"), ("under", "SockBody"))} if "pants" in clothes else None
+            if "jersey" in clothes:          # what shows in the opening
+                shirt = "neck" in pack["clothes"] or st["Undershirt"] != 0
+                leg = {"shirt": shirt, "chest": C.colours(pack["clothes"]["neck"])["cloth"] if "neck" in pack["clothes"] else
+                       "#%02X%02X%02X" % tuple(_srgb(self.colour("UndershirtColor" if shirt else "SkinColor", colours, slot)))}
+            if name == "JerseyMesh" and clothes.get("necklace", {}).get("style", "").endswith(C.UNDER_IT):      # it lies on this neck
+                leg = {**(leg or {}), "head": os.path.basename(self.outfit(st)["HeadMesh"]["mesh"]).split(".")[0]}
             tag = json.dumps([args, tints, style, [t for t, _ in extra], [t for t, _ in patches], leg,
                               [[p, r["style"], r["colours"]] for p, r in clothes.items()],
                               [pack["pictures"][v.lower()][0] for v in files.values() if v.lower() in pack["pictures"]]], sort_keys=True)
@@ -286,10 +292,13 @@ class Wardrobe:
             if part["id"] not in self._done:
                 size = 1024 if name in BIG else 512
                 see = lambda f: pack["pictures"][f.lower()][1](self.picture(f)) if f.lower() in pack["pictures"] else self.picture(f)
-                own, tops = self._clothed(args["mesh"], body, clothes, leg, [o for _, o in patches]) if clothes else (None, [])
+                own, tops, chest = self._clothed(args["mesh"], body, clothes, leg, [o for _, o in patches]) if clothes else (None, [], None)
                 if patches and name != "HeadMesh":
                     tops = [P.bake([o for _, o in patches], _patch_shape(args["mesh"]), self.assets)] + tops
                 rgb, bumps = paint(args, lambda c: np.float32(tints[c]), see, size, [im for _, im in extra] + tops)
+                if chest and bumps is not None:      # no creases of the jersey on what shows in the opening
+                    u0, u1, v0, v1 = (round(x * size) for x in chest)
+                    bumps[v0:v1, u0:u1] = .5, .5, 1
                 m = self._shape(name, stem, own or self.mesh(args["mesh"]), piece, style)
                 if style != "game":
                     bumps = None                     # the pictures' relief belongs to the game's own shape
@@ -300,11 +309,12 @@ class Wardrobe:
         return out
 
     def _clothed(self, path, body, clothes, leg, patches=()):
-        """(shape as mesh() gives it, pictures on top of the part's own) of a part with a pack's clothes on it. body: "Male_Average"; clothes: {piece: record};
-        leg: the player's own colours of bare "skin" and of compression wear, "under", without a picked one;
+        """(shape as mesh() gives it, pictures on top of the part's own, the area of an open jersey's chest) of a part with a pack's clothes on it. body: "Male_Average"; clothes: {piece: record};
+        leg: the player's own colours of bare "skin" and of compression wear, "under", without a picked one; for an open
+        jersey the colour of the "chest" and whether that is a "shirt"; the "head" for a necklace under the jersey;
         patches: a collar's logos."""
         part = partmesh.Part(gear3d._part(path[len("assets/"):-len(".mt.stream")], self.assets))
-        part.levels, tops = part.levels[:1], []          # the view shows the most detailed one only
+        part.levels, tops, chest = part.levels[:1], [], None          # the view shows the most detailed one only
         style = {p: r["style"] for p, r in clothes.items()}
         if "_Pants_" in path:
             box = C.lid(part.levels[0])
@@ -322,12 +332,18 @@ class Wardrobe:
             on = C.logos(patches)
             C.collar(part, style["neck"], on)
             tops.append(C._fill_box(1024, C.NECK_BOX, C.collar_picture(C.colours(clothes["neck"]), logos_=on), 3))
-        elif "necklace" in style:
+        elif style:
             box = C._free(part.levels[0])
-            C.necklace(part, style["necklace"], box)
-            tops.append(C._fill_box(1024, box, C.necklace_picture(style["necklace"], C.colours(clothes["necklace"])), 2))
+            C.top(part, os.path.basename(path).split(".")[0], style, box, (leg or {}).get("head"), self.assets)
+            if "jersey" in style:
+                area = unbutton.areas(box)
+                box, chest = area["necklace"], area["chest"]
+                tops += [C._fill_box(1024, area["chest"], _plain(leg["chest"]), 2), C._fill_box(1024, area["chest"], unbutton.shades(leg["shirt"]), 2),
+                         C._fill_box(1024, area["hole"], _plain(C.HOLE), 2)]
+            if "necklace" in style:
+                tops.append(C._fill_box(1024, box, C.necklace_picture(style["necklace"], C.colours(clothes["necklace"])), 2))
         l = part.levels[0]
-        return {"pos": l.P, "nrm": l.N, "tri": l.T, "uv": [l.UV]}, tops
+        return {"pos": l.P, "nrm": l.N, "tri": l.T, "uv": [l.UV]}, tops, chest
 
     def _shape(self, name, stem, m, piece, style):
         pos, nrm, uv, tri = m["pos"], m["nrm"], m["uv"][0], m["tri"]

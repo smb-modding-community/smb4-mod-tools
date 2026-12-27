@@ -1371,10 +1371,13 @@
     playerPicker($("lookPlayer"), x, (id) => lookCall(pywebview.api.set_look_player(x.n, id)));
     const st = clear($("lookStyles"));
     $("lookStyleBlock").classList.toggle("hidden", x.styles.length < 2);
-    for (const s of x.styles) {
-      st.appendChild(el("button", { type: "button", cls: "chip" + (s.id === x.style ? " active" : ""), disabled: saving,
-        "aria-pressed": String(s.id === x.style), onclick: () => lookCall(pywebview.api.update_look(x.n, { style: s.id })) }, s.label));
-    }
+    const chip = (box, label, id, on) => box.appendChild(el("button", { type: "button", cls: "chip" + (on ? " active" : ""), disabled: saving,
+      "aria-pressed": String(on), onclick: () => lookCall(pywebview.api.update_look(x.n, { style: id })) }, label));
+    const has = (id) => x.styles.some((s) => s.id === id), base = x.style.replace(/_under$/, ""), under = base !== x.style;
+    for (const s of x.styles) if (!s.id.endsWith("_under")) chip(st, s.label, under && has(s.id + "_under") ? s.id + "_under" : s.id, s.id === base);
+    const wear = clear($("lookWear"));           // a necklace: over or under the jersey
+    wear.classList.toggle("hidden", !has(base + "_under"));
+    if (has(base + "_under")) { chip(wear, "Over the jersey", base, !under); chip(wear, "Under the jersey", base + "_under", under); }
     const box = clear($("lookColours"));
     $("lookColourBlock").classList.toggle("hidden", !x.parts.length || (x.clothes && x.style === "game"));
     const team = (x.target && x.target.colours) || [];
