@@ -208,8 +208,8 @@
 
   // Runtime state in mock
   let state = {
-    version: "2.14.1",
-    title: "SMB4 Texture Tool 2.14.1 (preview)",
+    version: "2.14.2",
+    title: "SMB4 Texture Tool 2.14.2 (preview)",
     game: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Super Mega Baseball 4",
     mode: "stadium",
     park: "Stadium05",

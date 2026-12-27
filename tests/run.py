@@ -5604,7 +5604,7 @@ def gear_look_records():
     ops = [o for r in (a, b, c) for o in GL.ops(r)]
     assert [len(GL.ops(r)) for r in (a, b, c)] == [4, 4, 2] and GL.records(ops) == [a, b, c], GL.records(ops)
     assert GL.ops(dict(a, style='game'))[0]['colours'] == {'cap': '#FF6A00'}          # no back plate on the game's own mask
-    assert GL.problem(a) is GL.problem(b, [a]) is None and 'pick a shape' in GL.problem(b) and 'pick a shape' in GL.problem(dict(b, target=team), [a])
+    assert GL.problem(a) is GL.problem(b, [a]) is GL.problem(b) is None and 'pick a colour' in GL.problem(dict(b, piece='chest_protector'))
     assert 'special' in GL.problem(dict(b, style='hockey', target=dict(team, player=who(40)))) and GL.head(who(3, 1)) == 'Head_Female_04'
     assert GL.head(who(12, 1)) is None and GL.head(who(31)) == 'Head_Male_32'
     with tempfile.TemporaryDirectory() as tmp:

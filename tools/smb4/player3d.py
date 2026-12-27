@@ -2,7 +2,8 @@
 
 The game turns a player's options into shapes, pictures and colours with the rules of Characters.mac
 (knowledge-base/formats/characters_mac.md). This reads those rules, the shapes and the pictures from the player's own install at run
-time (so mods that are applied show too), and teams and players from the league saves. READ ONLY, nothing of the game ships.
+time (the game's own files, also while a pack is applied: else a look taken out of that pack would stay on the player), and
+teams and players from the league saves. READ ONLY, nothing of the game ships.
 
     look = Wardrobe(assets, cache_dir)                          # ~4 s the first time, then cached
     who  = person(league, team, player, "Home")                 # {"options": {key: value}, "colours": {key: (type, value)}, ...}
@@ -17,7 +18,6 @@ import hashlib
 import io
 import json
 import os
-import re
 import sqlite3
 import struct
 import zlib
@@ -36,9 +36,7 @@ MISSING = "Team logos, the name and the numbers are drawn by the game itself, so
 RUNTIME = 2048                                   # LayerOptions: a picture the game draws while it runs (team logo, name, number)
 CLOTHED = {"Pants": ("pants", "waistband"), "Socks": ("pants",), "HeadMesh": ("neck",), "JerseyMesh": ("necklace",)}   # part -> the clothes that change it
 PATCHED = {"JerseyMesh": "jersey", "Hat": "cap", "HelmetLeft": "helmet", "HelmetRight": "helmet", "Pants": "pants", "HeadMesh": "collar"}      # part -> its patches
-# names of the shapes that installed clothes put in place of the game's own (clothes.py apply) -> the game's own names
-STOCK = ((re.compile(r"_P[0-9A-F]{4}_"), "_Pants_"), (re.compile(r"_S[0-9A-F]{4}_"), "_Socks_"), (re.compile(r"_J[0-9A-F]{4}N_"), "_Jersey_"),
-         (re.compile(r"/[0-9A-F]{4}_(?=Male|Female)"), "/Head_"))
+ARCHIVES = (ARCHIVE, "StaticAssetsCharacterShared", "StaticAssetsStadiumShared")
 BIG = ("HeadMesh", "JerseyMesh")                 # parts that get a 1024 picture, the others 512
 SRGB = np.where(np.arange(256) <= 10, np.arange(256) / 255 / 12.92, ((np.arange(256) / 255 + 0.055) / 1.055) ** 2.4).astype(np.float32)
 
@@ -147,8 +145,8 @@ def _parse(mac):
 
 def _key(assets):
     h = hashlib.sha1(f"player{FORMAT}".encode())
-    for a in (ARCHIVE, "StaticAssetsCharacterShared", "StaticAssetsStadiumShared"):
-        for f in gear3d.parkexport.mtarchive.chunk_files(a, assets):
+    for a in ARCHIVES:
+        for f in gear3d.parkexport.mtarchive.chunk_files(a, assets, T._orig(assets, a + ".mt.index")):
             st = os.stat(f)
             h.update(f"{os.path.basename(f)}|{st.st_size}|{st.st_mtime_ns}".encode())
     return h.hexdigest()[:16]
@@ -176,15 +174,16 @@ class Wardrobe:
 
     def _read(self, path):
         arch = gear3d.parkexport.mtarchive
-        blob = arch.inflate_archive(ARCHIVE, self.assets)
+        inflate = lambda a: arch.inflate_archive(a, self.assets, T._orig(self.assets, a + ".mt.index"))
+        blob = inflate(ARCHIVE)
         self.rules = _parse(next(blob[o:o + n] for o, n, nm in arch.clusters(blob) if nm == ASSET))
         del blob
         want = {f for f in {p[1] for p in self.rules["parts"]} | {a[2] for a in self.rules["args"] if isinstance(a[2], str) and "/" in a[2]}
                 if not os.path.isfile(os.path.join(self.assets, f[len("assets/"):]))}
         names = {f.removesuffix(STREAM).lower(): f for f in want}
         self._packed = {}
-        for a in ("StaticAssetsCharacterShared", "StaticAssetsStadiumShared"):
-            blob = arch.inflate_archive(a, self.assets)
+        for a in ARCHIVES[1:]:
+            blob = inflate(a)
             self._packed.update({names[nm.lower()]: blob[o:o + n] for o, n, nm in arch.clusters(blob) if nm.lower() in names})
             del blob
         if path:
@@ -301,14 +300,13 @@ class Wardrobe:
         return out
 
     def _clothed(self, path, body, clothes, leg, patches=()):
-        """(shape as mesh() gives it, pictures on top of the part's own) of a part with a pack's clothes on it: made from the
-        game's own file, whatever clothes are installed now. body: "Male_Average"; clothes: {piece: record};
+        """(shape as mesh() gives it, pictures on top of the part's own) of a part with a pack's clothes on it. body: "Male_Average"; clothes: {piece: record};
         leg: the player's own colours of bare "skin" and of compression wear, "under", without a picked one;
         patches: a collar's logos."""
-        part = partmesh.Part(gear3d._part(_stock(path)[len("assets/"):-len(".mt.stream")], self.assets))
+        part = partmesh.Part(gear3d._part(path[len("assets/"):-len(".mt.stream")], self.assets))
         part.levels, tops = part.levels[:1], []          # the view shows the most detailed one only
         style = {p: r["style"] for p, r in clothes.items()}
-        if "_Pants_" in _stock(path):
+        if "_Pants_" in path:
             box = C.lid(part.levels[0])
             area = C._areas(box)
             if "pants" in style:
@@ -351,7 +349,7 @@ class Wardrobe:
     def _file(self, path):
         if path in self._packed:
             return self._packed[path]
-        with open(os.path.join(self.assets, path[len("assets/"):]), "rb") as f:
+        with open(T._orig(self.assets, path[len("assets/"):]), "rb") as f:
             return zlib.decompressobj(-15).decompress(f.read())
 
     def picture(self, path):
@@ -369,16 +367,9 @@ class Wardrobe:
         return self._meshes[path]
 
 
-def _stock(path):
-    """The game's own file of a part whose shape an installed look replaced."""
-    for rx, own in STOCK:
-        path = rx.sub(own, path)
-    return path
-
-
 def _patch_shape(path):
     """The shape patches.bake() takes for a part: caps and helmets of all heads share a picture, guards don't change it."""
-    stem = os.path.basename(_stock(path)).split(".")[0]
+    stem = os.path.basename(path).split(".")[0]
     for part in ("_Hat", "_Helmet_"):
         if part in stem:
             return P.HEAD + stem[stem.index(part):]

@@ -853,12 +853,14 @@ def _build_pack(pack, items, pid, out_dir, assets):
         read = lambda rel: gear_image(rel, assets)
         for r in sorted(pack["looks"], key=lambda r: r["piece"] not in gearlook.PIECES):     # as read_pack gives them back
             ops += look_library(r["piece"]).ops(r)
+            off = r["style"] == "game" and (r["piece"] not in gearlook.PIECES or not r["colours"])       # "None", or back to the game's own
             shown.append(_look_picture(r, read))
             t = r["target"]
-            names.append("%s for %s" % (look_library(r["piece"]).PIECES[r["piece"]]["label"].lower(),
+            names.append("%s%s for %s" % ("the game's own " if off else "", look_library(r["piece"]).PIECES[r["piece"]]["label"].lower(),
                                         t["player"]["name"] if t.get("player") else "the " + t["team"]))
     if not ops:
-        raise ValueError("nothing changed yet")
+        raise ValueError("everything in this pack is the game's own now, so there is nothing to save. Turn the pack off in the Mod Manager instead"
+                         if pack.get("looks") else "nothing changed yet")
     _one_each(ops)
     where = ""
     if park:

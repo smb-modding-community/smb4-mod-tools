@@ -32,7 +32,7 @@ from smb4 import teams  # noqa: E402
 from smb4.modmgr import ModError  # noqa: E402
 from smb4.uiapi import Bridge  # noqa: E402
 
-VERSION = "2.14.1"
+VERSION = "2.14.2"
 TITLE = f"SMB4 Texture Tool {VERSION}"
 THUMB = 48
 GEAR_TILE = 92
@@ -1871,9 +1871,6 @@ class TextureApi(Bridge):
         if LOOKS[r["piece"]].get("team_only") and (r["target"] or {}).get("player"):
             return WHOLE_TEAM % LOOKS[r["piece"]]["label"].lower()
         same = [x for x in self._looks if x is not r and x["piece"] == r["piece"]]
-        if r["piece"] in CL.PIECES:                  # the same rules as for any gear without special cases; colours alone change nothing
-            r, *same = [dict(x, piece="chest_protector", colours={}) for x in (r, *same)]
-            return (GL.problem(r, same) or "").replace("a shape or a colour", "another shape") or None
         return GL.problem(r, same)
 
     def _for_team(self, r, league, team, uniforms):

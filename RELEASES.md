@@ -3,6 +3,15 @@
 From 2.2.0 on, each release is one program: `SMB4ModManager.exe` (Mod Manager, Texture Tool and Logo Tool in one)
 plus `SHA256SUMS.txt`. (2.1.0 was `SMB4ModTools-<version>.zip` with three programs.)
 
+## 2.14.2 (2026-12-27): "None" takes a necklace off again
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **"None" can be saved (Texture Tool):** setting a necklace or collar to "None", or pants, a mask or a guard back to the game's own, no longer
+  stops you from saving with "pick another shape first".
+- **On a player shows the pack you have open:** it used to start from the mods applied to your game, so a necklace you took off could stay on the
+  player until the next Apply. Other packs that are on in the game no longer show there.
+- **Fixed:** "On a player" stopped with an error for a player whose new guard was already applied to the game.
+
 ## 2.14.1 (2026-12-27): team colours to pick from, a waistband per uniform
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 

@@ -71,18 +71,19 @@ def head(player):
 
 def problem(rec, others=()):
     """Why a look can't be saved yet (a sentence), or None. others: the pack's other looks."""
-    p, t = PIECES[rec["piece"]], rec["target"]
+    t = rec["target"]
     if not t:
         return "pick the team first."
     if not t["uniforms"]:
         return f"tick at least one uniform of the {t['team']}."
     who = t.get("player")
-    if who and p is PIECES["catcher_mask"] and rec["style"] != "game" and not head(who):
+    if who and rec["piece"] == "catcher_mask" and rec["style"] != "game" and not head(who):
         return f"{who['name']} has one of the special heads, which only fit the game's own mask."
     covers = lambda o: o["piece"] == rec["piece"] and o["target"] and not o["target"].get("player") and \
         any(u["values"] == v["values"] for u in o["target"]["uniforms"] for v in t["uniforms"])
-    if rec["style"] == "game" and not rec["colours"] and not (who and any(covers(o) for o in others)):
-        return "pick a shape or a colour first."
+    p = PIECES.get(rec["piece"])                           # None: clothes
+    if p and len(p["styles"]) == 1 and not rec["colours"] and not (who and any(covers(o) for o in others)):
+        return "pick a colour first."
     return None
 
 

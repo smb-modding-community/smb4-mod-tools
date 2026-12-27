@@ -265,3 +265,22 @@ def clothes_necklaces():
     assert all(70 < mean(s, c) < 125 for s in C.METAL for c in (C.SAMPLE['necklace']['main'], '#C9CED6')) and mean('pearls', '#F4EFE4') > 200
     got = {k: (shows(w, '.DAE'), shows(w, '/Necklace_')) for k, w in dict(me=me, mate=mate, rival=rival).items()}
     assert [(len(a), len(b)) for a, b in got.values()] == [(1, 1), (1, 1), (1, 0)] and len({a[0] for a, _ in got.values()}) == 3, got
+
+
+@test
+def clothes_none_for_one_player():
+    # the team wears a necklace and one player "None": that player keeps the game's own jersey; "None" alone adds nothing to the game
+    from smb4 import clothes as C
+    keep, C.JERSEYS = C.JERSEYS, ['Player_Male_Average_Jersey_Classic']
+    try:
+        one = dict(_TEAM, Gender=0, HeadShape=25, HairStyle=18, FacialHairStyle=2, Body=4)
+        op = lambda style, u: {'op': 'clothes', 'piece': 'necklace', 'style': style, 'colours': {}, 'uniform': u}
+        added, _, words, shows = _Build().rules([op('chain', _TEAM), op('game', one)], r'Male_Average_J\w+\.DAE|/Necklace_')
+        alone = _Build().rules([op('game', one)], r'/Necklace_')
+    finally:
+        C.JERSEYS = keep
+    me = dict(words(one), PlayerState='Defense', FieldingPosition='SS', ElbowGuard='No', JerseyCut='Classic', IsMapBakedown='False')
+    mate = dict(me, **words(dict(HairStyle=2)))
+    assert shows(me, '.DAE') == ['Player_Male_Average_Jersey_Classic.DAE.mt.stream'] and not shows(me, '/Necklace_'), shows(me, '.DAE')
+    assert 'Jersey' not in shows(mate, '.DAE')[0] and len(shows(mate, '/Necklace_')) == 1, shows(mate, '.DAE')
+    assert not alone[0] and not alone[1]

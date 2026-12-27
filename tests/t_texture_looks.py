@@ -85,7 +85,6 @@ def texapi_clothes_and_patches():
             assert any(k == 'error' and 'two looks for the necklace' in d for k, d in ev[n0:]), ev[n0:]
         api.remove_look(6)
         api.update_look(5, {'style': 'game'})
-        assert 'pick another shape' in api.save_pack('x')['error'], api.save_pack('x')
         api.update_look(5, {'style': 'cord'}); api.update_look(4, {'style': 'game'})      # the team wears it, one player doesn't
         api.add_look('elbow_guard'); api.update_look(6, {'style': 'srz2'})
         # patches
@@ -256,6 +255,55 @@ def texapi_uniform_tag():
 
 
 @test
+def texapi_none_takes_a_necklace_off():
+    # a player's necklace set to "None" with none on the team: saved (it was refused), nothing is worn, and the pack opens again with it
+    from smb4 import packs
+    from smb4.modmgr import load_mod
+    need_game()
+    who = [{66: 'Bo', 67: 'Test', 54: 3, 20: 1, 0: 0, 12: 4, 15: 2, 16: 0, 14: 0, 22: 4, 4: 1, 5: 1}]
+    with _looks_api(lambda d: os.path.basename(_fake_league(d, players={1: who}))) as (make, tmp, lid):
+        reds = (bytes([1]) * 16).hex()
+        api, ev = make()
+        api.set_mode('equipment')
+        api.add_look('necklace'); api.set_look_team(1, lid, reds, ['Home'])
+        api.set_look_player(1, api.list_players(lid, reds)['ok'][0]['id'])
+        chain = _saved(api, ev)['zip']
+        api, ev = make()
+        api.open_pack(chain); _texapi_wait(api, ev)
+        api.update_look(1, {'style': 'game'})
+        m = load_mod(packs.extract(_saved(api, ev)['zip'], os.path.join(tmp, 'x')))
+        assert [(o['piece'], o['style'], o['player']) for o in m['ops']] == [('necklace', 'game', 'Bo Test')], m['ops']
+        assert "the game's own necklace for Bo Test" in m['description'], m['description']
+        # nothing but the whole team's "None": no pack to make, and it says what to do
+        api.set_look_player(1, None)
+        n0 = len(ev)
+        api.save_pack('Looks')
+        try:
+            _texapi_wait(api, ev); assert False, 'saved'
+        except AssertionError:
+            assert any(k == 'error' and 'Turn the pack off' in d for k, d in ev[n0:]), ev[n0:]
+
+
+@test
+def player3d_reads_the_games_own_files():
+    # with a pack on in the game the view starts from the game's own rules and pictures, else a chain taken out of the pack stays on
+    from smb4 import player3d as D, texturetool as T
+    need_game()
+    asked, orig = [], T._orig
+    T._orig = lambda a, rel: asked.append(rel) or stock_file(rel)
+    try:
+        w = D.Wardrobe(smb4paths.ASSETS)
+        assert {a + '.mt.index' for a in D.ARCHIVES} <= set(asked), asked
+        worn = {p[1] for p in w.rules['parts']}
+        assert not [f for f in worn if __import__("re").search(r'_[PSJ][0-9A-F]{4}N?_|G[0-9A-F]{4}_', f)]
+        pic = next(a[2] for a in w.rules['args'] if a[1] == 'Layer1_AlbedoMap' and a[2] not in w._packed)
+        w.picture(pic)
+        assert asked[-1] == pic[len('assets/'):]
+    finally:
+        T._orig = orig
+
+
+@test
 def player3d_wears_clothes_and_patches():
     # the whole player with a pack's clothes and patches: short pants bring the knee sock, the right parts change and no others,
     # a player's patch replaces the team's on that spot
@@ -282,4 +330,3 @@ def player3d_wears_clothes_and_patches():
     assert {n for n in got if got[n]['id'] != plain[n]['id']} == {'JerseyMesh', 'Hat', 'Pants'}
     both = D.changes(st, patches=[patch('nape', (255, 0, 0, 255)), patch('nape', (0, 255, 0, 255), me)])['patches']
     assert len(both) == 1 and both[0][1]['png'].getpixel((0, 0)) == (0, 255, 0, 255)
-    assert D._stock('assets/x/Player_Male_Average_P6F2F_BootCut.DAE.mt.stream') == 'assets/x/Player_Male_Average_Pants_BootCut.DAE.mt.stream'

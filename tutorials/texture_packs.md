@@ -146,7 +146,7 @@ Pick the team, its uniforms and, if you like, one player (not for a waistband), 
 shows the usual colour that is used.
 
 *New in 2.14.1.* **Team colours:** under every colour box, for clothes and for gear, are the picked team's own colours from the team editor: its
-three team colours, the home cloth and the away cloth. Click one, or pick any other colour as before. To take a team's necklace off one player, add a second one for him with the game's own shape.
+three team colours, the home cloth and the away cloth. Click one, or pick any other colour as before. To take a team's necklace off one player, add a second one for that player and pick **None**.
 
 ### Patches
 *New in 2.14.0.* A patch is your own **.png** on a jersey, cap, batting helmet, pants, or a turtleneck or mock neck:
