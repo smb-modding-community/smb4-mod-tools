@@ -31,7 +31,7 @@ The tool makes waistbands per uniform for the whole team only (`team_only`, user
 - **Waistband.** Belt band, buckle (loose geometry) and loops (only in the normal map) go with the top 4.5 cm of the pants;
   a ribbed ring takes their place, its stripes on layer 5.
 - **Collar.** Fitted to each head's own neck (radius 54 to 95 mm), stops 6 mm under the jaw (turtleneck 3 mm), hangs on the neck's bones,
-  layer 7. The turtleneck follows photos of 1990s major league ones: one soft roll about 8 mm thick from the jaw down into the
+  layer 7. The turtleneck follows photos of 1990s major league ones: one soft roll, about 11 mm thick at the top and tucked in below, from the jaw down into the
   jersey, no step above the jersey, a logo of about 3 cm on the front left.
 - **Logos on a collar.** `patch` ops with the places `collar_left/right/front/back` go to `clothes.apply` (`stuck`), not to layer 8:
   the cells of the collar under a logo get their own piece of `NECK_BOX` (cloth plus logo), equal logos share one. New rows and

@@ -3,6 +3,13 @@
 From 2.2.0 on, each release is one program: `SMB4ModManager.exe` (Mod Manager, Texture Tool and Logo Tool in one)
 plus `SHA256SUMS.txt`. (2.1.0 was `SMB4ModTools-<version>.zip` with three programs.)
 
+## 2.15.2 (2026-12-27): slightly bigger turtleneck
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **Turtleneck (Texture Tool):** slightly taller at the sides and back and fuller at the top, and its front edge no longer pokes through the jersey.
+  The mock neck is the same as before. Checked in the tool's own 3D pictures, not in the game yet.
+- **Already using a turtleneck?** Click Apply once after the update to get the new size.
+
 ## 2.15.1 (2026-12-27): jerseys without buttons stay closed in the pictures
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 
