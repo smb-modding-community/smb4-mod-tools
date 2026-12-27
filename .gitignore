@@ -24,6 +24,7 @@ work/
 __pycache__/
 *.pyc
 smb4.local.json
+tests/.last_ok.json
 # Images and sounds: only the example mods and the template carry their own art
 *.png
 *.wav
