@@ -6774,6 +6774,7 @@ def sound_index_switch_labels():
     # together are "layer n", shortest first; switch states (our guessed names) go in the label.
     import os, smb4paths
     from smb4 import sounds
+    need_game()
     I = sounds.build_index(os.path.join(smb4paths.ASSETS, 'audio', 'wwise'))
     L = lambda c: I['groups']['sb_sfx_foley:%d' % c]['label']
     assert L(587751728) == 'Bat ball impact hit \u00b7 Sweetspot \u00b7 layer 1', L(587751728)
