@@ -107,8 +107,8 @@
           ? "Game build 17068112: " + enabledCount + " mod(s) installed."
           : "Game build 17068112: original game files (no mods installed).";
     return {
-      version: "2.15.3",
-      title: "SMB4 Mod Manager 2.15.3 (preview)",
+      version: "2.16.0",
+      title: "SMB4 Mod Manager 2.16.0 (preview)",
       game: flag === "nogame" ? null : "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Super Mega Baseball 4",
       build: flag === "nogame" ? "" : "17068112",
       profile,

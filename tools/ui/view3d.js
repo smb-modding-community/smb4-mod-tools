@@ -2,10 +2,25 @@
 // Shows every place a picture is used (coloured, plain light) inside a faint grey park outline. Surroundings and
 // pieces are separate groups so later switches (no park / dimmed real park, game light) can swap one alone.
 // API: View3D.mount(el), setOutline(pos, tri), setPiece(places, url), setImage(url), clearPiece(), next(), prev(),
-// go(i), reset(), closeUp(on) (gear: player-sized, plain light from the front), onPlace(fn(i, n)), setStickers([{quad, png}]), focus(quad, fromAbove). pos/uv/tri are Float32Array /
+// go(i), reset(), closeUp(on, rough) (gear: player-sized, plain light from the front; rough 0..1: with reflections), onPlace(fn(i, n)), setStickers([{quad, png}]), focus(quad, fromAbove). pos/uv/tri are Float32Array /
 // Uint32Array (Y-up metres, home plate at 0); a quad is 4 corners [x, y, z], the picture's bottom-left first.
+// What shiny things mirror: a grey room with a bright ceiling and a window.
+function shineOf(renderer) {
+  const room = new THREE.Scene(), gen = new THREE.PMREMGenerator(renderer);
+  room.background = new THREE.Color(0x3a4048);
+  for (const [x, y, z, w, h] of [[0, 8, 0, 9, 9], [7, 3, 6, 4, 5]]) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 6, 6), side: THREE.DoubleSide }));
+    m.position.set(x, y, z);
+    m.lookAt(0, 0, 0);
+    room.add(m);
+  }
+  const map = gen.fromScene(room, 0.02).texture;
+  gen.dispose();
+  return map;
+}
+
 (function () {
-  let renderer, scene, camera, box, outline, pieces, material, flatMat, litMat, close = false, places = [], cur = -1, url = null, placeCb = null;
+  let renderer, scene, camera, box, outline, pieces, material, flatMat, litMat, shinyMat, close = false, rough = 0, places = [], cur = -1, url = null, placeCb = null;
   let stickers, marker, stickerList = [];
   const stickerTex = new Map();                    // picture data URL -> texture (kept while the URL is in use)
   const target = new THREE.Vector3();
@@ -154,8 +169,9 @@
       resize();
       V.setStickers(stickerList);                      // stickers handed over before the view was made
     },
-    closeUp(on) {
-      if (close === on) return;
+    closeUp(on, r) {
+      r = (on && r) || 0;
+      if (close === on && rough === r) return;
       clearGroup(pieces);
       clearGroup(outline);
       places = [];
@@ -163,7 +179,12 @@
       close = on;
       if (material.map) { material.map.dispose(); material.map = null; material.needsUpdate = true; }
       url = null;
-      material = on ? litMat : flatMat;
+      rough = r;
+      if (r) {
+        if (!shinyMat) shinyMat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, envMap: shineOf(renderer) });
+        shinyMat.roughness = r;
+      }
+      material = r ? shinyMat : on ? litMat : flatMat;
       camera.near = on ? 0.02 : 0.3;
       camera.updateProjectionMatrix();
     },
@@ -281,6 +302,7 @@ window.Scene3D = function (el) {
   const sky = new THREE.HemisphereLight(0xffffff, 0x9a917f, 1.6), sun = new THREE.DirectionalLight(0xfff4e0, 1.4);
   scene.add(sky, sun, sun.target);
   const items = new Map(), target = new THREE.Vector3(), keys = new Set(), loader = new THREE.TextureLoader();
+  let shine = null;                                   // shineOf(), made when the first part needs it
   const at = { theta: 0, phi: 1.2, dist: 10 };        // the camera stands at target + this
   let flying = false, speed = 25, pickFn = null, asked = 0, last = 0;
 
@@ -390,7 +412,8 @@ window.Scene3D = function (el) {
 
   const me = {
     canvas, resize, drop,
-    // o: color [r, g, b] in linear light, mode solid | cut | blend | glow, smooth (use / work out the shape's own shading)
+    // o: color [r, g, b] in linear light, mode solid | cut | blend | glow, smooth (use / work out the shape's own shading),
+    // rough 0..1 (a smooth part with reflections)
     add(id, g, o) {
       drop(id);
       const geo = new THREE.BufferGeometry();
@@ -401,7 +424,7 @@ window.Scene3D = function (el) {
       else if (o.smooth) geo.computeVertexNormals();
       const set = { side: THREE.DoubleSide, alphaTest: o.mode === "cut" ? 0.4 : 0 };
       if (o.mode === "blend") Object.assign(set, { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-      const mat = o.mode === "glow" ? new THREE.MeshBasicMaterial(set) : o.smooth ? new THREE.MeshStandardMaterial({ ...set, roughness: 0.75 })
+      const mat = o.mode === "glow" ? new THREE.MeshBasicMaterial(set) : o.smooth ? new THREE.MeshStandardMaterial({ ...set, roughness: o.rough || 0.75, envMap: o.rough ? (shine = shine || shineOf(renderer)) : null })
         : new THREE.MeshLambertMaterial({ ...set, flatShading: true });
       if (o.color) mat.color.setRGB(...o.color);
       const mesh = new THREE.Mesh(geo, mat);

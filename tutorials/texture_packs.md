@@ -132,6 +132,10 @@ Every piece except the ball can have its own version for one team:
 Guards show only while batting, on players who wear one in the player editor. A player is recognised by face, hair, body and
 hands: if you change those in the player editor, open the pack, pick the player again and save it.
 
+**Batting helmet: shiny or matte** (*new in 2.16.0*). Pick **Batting helmet**, then **Matte** or **Shiny (the game's own)** under **Finish**. The colours, the
+team logo, pine tar and a metal face guard stay as they are. To keep one player shiny on a matte team, add a second batting helmet, pick that player and
+choose **Shiny**. The 3D view shows the difference.
+
 ### Clothes
 *New in 2.14.0.* **Add gear or clothes...** also offers, under **Clothes**:
 - **Pants**: short pants, for men and women, with bare knees, compression underneath, or the socks pulled up to them. The compression has the team's sock colour unless you pick one. Everyone on the team then wears long socks, whatever pants

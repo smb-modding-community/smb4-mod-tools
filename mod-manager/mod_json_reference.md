@@ -520,7 +520,7 @@ that mix in a low-passed game hit (corr 0.30-0.84; pure synth <= 0.05); its othe
   `patch` (`place`, `png`, `uniform`; optional `size`, `up`, `across`, `turn`, `hide_logo`): the player's picture on any part of the
   jersey, cap, batting helmet or pants, `smb4/patches.py`, all places in [patches.md](../knowledge-base/formats/patches.md). Same kind of op as
   `sleeve_logo` (texture-pack op, looks-only) and in one picture with it; `uniform` may name one player. 🔬 not seen in game yet.
-  `gear_style` (`piece` catcher_mask: `hockey`; elbow_guard: `shell`, `srz`, `srz2`; ankle_guard: `shell`, `srz`; `uniform`) and `gear_colour` (`piece`,
+  `gear_style` (`piece` catcher_mask: `hockey`; elbow_guard: `shell`, `srz`, `srz2`; ankle_guard: `shell`, `srz`; batting_helmet: `matte`; `uniform`) and `gear_colour` (`piece`,
   `colours` {part: "#RRGGBB"}, `uniform`) are the same kind: texture-pack ops, looks-only. A `uniform` may also hold one
   player's options (`charrules.PLAYER`; extra key `player` = the name shown); a player's look wins over the team's. 🔬
   Online: ✅ the user reports it works (2026-12-23; pack with `gear_style` hockey, `gear_colour`, `sleeve_logo`; mode not noted).

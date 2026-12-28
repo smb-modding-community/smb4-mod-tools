@@ -54,7 +54,7 @@ Ops (paths are relative to D3D12/assets, forward slashes):
    (your picture on that sleeve of one team's uniform, full colour, metres and degrees; baked for every body type at apply)
   {"op": "patch", "place": "cap_left", "png": "logo.png", "uniform": {...}, "size": 0.05, "up": 0, "across": 0, "turn": 0}
    (your picture on any part of the jersey, cap, helmet or pants, smb4/patches.py; "hide_logo": true = without the game's logo there)
-  {"op": "gear_style", "piece": "catcher_mask", "style": "hockey", "uniform": {...}}   (a ready-made shape, smb4/gearshape.py)
+  {"op": "gear_style", "piece": "catcher_mask", "style": "hockey", "uniform": {...}}   (a ready-made shape, smb4/gearshape.py; batting_helmet: "matte")
   {"op": "gear_colour", "piece": "catcher_mask", "colours": {"cap": "#FF6A00"}, "uniform": {...}}   (exact colours per part)
   {"op": "clothes", "piece": "pants", "style": "short", "colours": {}, "uniform": {...}}   (short pants, waistband, smb4/clothes.py)
    (both: player options (charrules.PLAYER) next to the team's values in "uniform" make it one player's; that one wins, and style
@@ -1877,6 +1877,8 @@ class Manager:
         if op["style"] == "game":
             return
         tag = sha1(json.dumps([op["style"], op["uniform"]], sort_keys=True).encode())[:4].upper()
+        if op["piece"] == "batting_helmet":
+            return self._helmet_finish(rules, op, mid, added, own, tag)
         stocks, pairs, heads = gearshape.files(op["piece"], op["style"]), [], gearshape.REGULAR
         mask = op["piece"] == "catcher_mask"
         one = (charrules.head if mask else charrules.body)(rules, op["uniform"])
@@ -1896,6 +1898,21 @@ class Manager:
         if mask:
             charrules.hide_hair(rules, heads, op["uniform"], own)
         self.say(f"{mid}: {op['piece']} style {op['style']} for {self._who(op)} ({len(stocks)} shapes)")
+
+    def _helmet_finish(self, rules, op, mid, added, own, tag):
+        """A matte batting helmet: the uniform gets its own roughness pictures, made from the installed game's."""
+        from . import charrules, gearshape, logoagx
+        read = lambda rel: phyretex.inflate(open(self.original_path(rel), "rb").read())
+        for stock in gearshape.files(op["piece"], op["style"]):
+            self._cancel_point()
+            tpl = read(stock)
+            t = phyretex.parse(tpl)
+            metal = phyretex.to_image(phyretex.parse(read(gearshape.HELMET_METAL))) if "_02_" in stock else None
+            new = self._new_file(stock.replace("_RGH.png", f"_G{tag}_RGH.png"), mid)
+            pic = self._pixels(t, gearshape.matte(phyretex.to_image(t), metal), mid)
+            added[new] = phyretex.deflate(logoagx.texture_cluster(tpl, "assets/" + new[:-len(charrules.STREAM)], pic))
+            charrules.team_picture(rules, "assets/" + stock, "assets/" + new, op["uniform"], own)
+        self.say(f"{mid}: matte batting helmets for {self._who(op)}")
 
     @staticmethod
     def _who(op):

@@ -207,7 +207,7 @@
     if (stripMsg) {
       sub = stripMsg;
     } else if (selLook()) {
-      sub = selLook().target ? (selLook().clothes ? "Pick a shape and colours on the right." : "Pick a shape and colours on the right. A part left empty keeps the game's own colour.")
+      sub = selLook().target ? (selLook().rough ? "Pick shiny or matte on the right. The colours stay the team's own." : selLook().clothes ? "Pick a shape and colours on the right." : "Pick a shape and colours on the right. A part left empty keeps the game's own colour.")
         : "Pick the team that wears it on the right.";
     } else if (selPatch()) {
       sub = selPatch().target ? "Pick the place and set the size on the right; the 3D view shows the patch."
@@ -821,7 +821,7 @@
       const url = (u, colour) => new Promise((done) => (u ? W3.texture(u, colour, done) : done(null)));
       const [map, bumps] = await Promise.all([url(p.image, true), url(p.normal, false)]);
       if (my !== wholeRun) { if (map) map.dispose(); if (bumps) bumps.dispose(); return; }
-      W3.add(p.id, buf, { smooth: true, mode: "solid" });
+      W3.add(p.id, buf, { smooth: true, mode: "solid", rough: p.rough });
       W3.paint(p.id, map, bumps);
       pw.parts.set(p.id, p.name);
     }
@@ -1312,7 +1312,7 @@
     if (!x) return;
     if (!mounted3d) { View3D.mount($("stage3d")); View3D.onPlace(placeText); mounted3d = true; }
     View3D.resize();
-    View3D.closeUp(true);
+    View3D.closeUp(true, x.rough);
     const id = ["look", x.piece, x.style, x.target && x.target.player ? x.target.player.name : "", x.closed].join("|"), my = ++token3d, fresh = shown3d !== id;
     if (fresh) { placeText(-1, 0); msg3d("Reading the gear in 3D..."); }
     const r = await quiet(pywebview.api.look3d(x.n, fresh, lookDraft && { colours: lookDraft }));
@@ -1371,6 +1371,8 @@
     playerPicker($("lookPlayer"), x, (id) => lookCall(pywebview.api.set_look_player(x.n, id)));
     const st = clear($("lookStyles"));
     $("lookStyleBlock").classList.toggle("hidden", x.styles.length < 2);
+    $("lookStyleLabel").textContent = x.rough ? "Finish" : "Shape";
+    st.setAttribute("aria-label", x.rough ? "Finish" : "Shape");
     const chip = (box, label, id, on) => box.appendChild(el("button", { type: "button", cls: "chip" + (on ? " active" : ""), disabled: saving,
       "aria-pressed": String(on), onclick: () => lookCall(pywebview.api.update_look(x.n, { style: id })) }, label));
     const has = (id) => x.styles.some((s) => s.id === id), base = x.style.replace(/_under$/, ""), under = base !== x.style;

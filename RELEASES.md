@@ -3,6 +3,15 @@
 From 2.2.0 on, each release is one program: `SMB4ModManager.exe` (Mod Manager, Texture Tool and Logo Tool in one)
 plus `SHA256SUMS.txt`. (2.1.0 was `SMB4ModTools-<version>.zip` with three programs.)
 
+## 2.16.0 (2026-12-28): matte batting helmets
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **Batting helmets can be matte (Texture Tool):** click **Add gear or clothes...**, pick **Batting helmet**, then **Matte** or **Shiny (the game's own)** under **Finish**. For
+  a whole team, some of its uniforms or one player. To keep one player shiny on a matte team, add a second batting helmet for that player.
+- The colours, the team logo, pine tar and a metal face guard stay as they are. The catcher's helmet doesn't change.
+- Both 3D views show the difference between shiny and matte.
+- Seen in the game on a whole team, by day, in the sun and in the shade. A different finish for one player and night games were not looked at in the game yet.
+
 ## 2.15.3 (2026-12-28): batters' guards that stay in place
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 

@@ -525,6 +525,8 @@ def files(piece, style):
     if style in guardshape.STYLES.get(piece, ()):
         return [f"characters/baseball/Bodies/export/meshes/{b}_{guardshape.FILES[piece]}_{side}.DAE.mt.stream"
                 for b in BODIES for side in ("Left", "Right")]
+    if (piece, style) == ("batting_helmet", "matte"):                      # no shape: its two roughness pictures (matte())
+        return [f"{_HELMET}{n}_RGH{_S}" for n in ("01", "02")]
     if (piece, style) != ("catcher_mask", "hockey"):
         raise ValueError(f"no style {style!r}")
     return [f"{HEADS}{h}_CatchersMask.DAE.mt.stream" for h in REGULAR]     # the 14 special heads keep the game's mask
@@ -555,7 +557,10 @@ _S = ".png.mt.stream"
 # parts: name -> the game's picture of where it is (white = there), later ones on top; None = everywhere; four numbers = an
 # area of the picture that only the hockey mask uses this way (left out, it goes with the part it lies on).
 # shortcut: nothing stops plate / clips on the game's own mask, where they are odd patches; check it in the tool's page
+_HELMET = "characters/baseball/Heads/maps/Head_Helmet_"                    # 01 = one ear flap, 02 = two
+HELMET = {"detail": _HELMET + "01_ALB" + _S, "parts": {"cap": _HELMET + "01_Body_MSK" + _S, "bill": _HELMET + "01_Bill_MSK" + _S}}
 PIECES = {
+    "batting_helmet": {"meshes": ["HelmetLeft", "HelmetRight"], "detail": HELMET["detail"], "parts": {}},    # a finish, no colours
     "catcher_mask": {"meshes": ["CatchersMask"], "layer": 6, "detail": _H + "ALB" + _S, "parts": {
         "cage": _H + "MTL" + _S, "pads": _H + "Padding_MSK" + _S, "cap": _H + "Helmet_Col1_MSK" + _S,
         "bill": _H + "Helmet_Col2_MSK" + _S, "plate": PLATE, "clips": CLIP, "straps": STRAP}},
@@ -567,6 +572,23 @@ PIECES = {
                     "parts": {"base": None, "part1": _B + "ElbowGuard_Col1_MSK" + _S, **guardshape.AREAS["elbow_guard"]}},
     "ankle_guard": {"meshes": ["AnkleGuardLeft", "AnkleGuardRight"], "layer": 6, "detail": _B + "AnkleGuard_ALB" + _S,
                     "parts": {"base": None, "part1": _B + "AnkleGuard_Col1_MSK" + _S, **guardshape.AREAS["ankle_guard"]}}}
+
+
+# ---------- the batting helmet's finish ----------
+HELMET_METAL = _HELMET + "02_MTL" + _S                                     # white = the face guard's bars
+MATTE = 150                                                                # of 255; the game's own paint: 37 (one flap), 19 (two)
+ROUGH = {"game": 0.12, "matte": 0.65}                                      # for the tool's 3D views
+
+
+def matte(rough, metal=None):
+    """The game's roughness picture of a helmet with matte paint. The wear marks stay a little visible; padding is rougher
+    than this already, the metal (white in `metal`) stays as it is."""
+    from PIL import Image
+    a = np.asarray(rough.convert("L"), np.float32)
+    out = np.maximum(a, MATTE + 0.4 * a)
+    if metal:
+        out = np.where(np.asarray(metal.convert("L").resize(rough.size)) > 127, a, out)
+    return Image.fromarray(out.clip(0, 255).astype(np.uint8))
 
 
 def colour_picture(piece, colours, read, size=1024):

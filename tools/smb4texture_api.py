@@ -32,7 +32,7 @@ from smb4 import teams  # noqa: E402
 from smb4.modmgr import ModError  # noqa: E402
 from smb4.uiapi import Bridge  # noqa: E402
 
-VERSION = "2.15.3"
+VERSION = "2.16.0"
 TITLE = f"SMB4 Texture Tool {VERSION}"
 THUMB = 48
 GEAR_TILE = 92
@@ -1845,7 +1845,8 @@ class TextureApi(Bridge):
             out.append({"n": r["n"], "piece": r["piece"], "label": p["label"], "note": p["note"], "style": r["style"],
                         "styles": [{"id": s, "label": x} for s, x in p["styles"]], "colours": r["colours"],
                         "parts": [{"id": k, "label": x, "usual": usual.get(k), "unset": "Sock colour" if k == "under" else None} for k, x, only in p["parts"] if only in (None, r["style"])],
-                        "clothes": r["piece"] in CL.PIECES, "team_only": bool(p.get("team_only")), "closed": self._pullover(r), "target": self._who_view(r)})
+                        "clothes": r["piece"] in CL.PIECES, "team_only": bool(p.get("team_only")), "closed": self._pullover(r), "rough": GL.rough(r),
+                        "target": self._who_view(r)})
         return out
 
     def _who_view(self, r, sleeves=False):

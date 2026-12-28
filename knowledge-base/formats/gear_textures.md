@@ -47,6 +47,18 @@ Shapes of our own written into the game's part files (`tools/smb4/guardshape.py`
   pads). A part's area is painted 6 dots (of 1024) past its edge: keep areas of one style .012 apart. Styles may share an area.
 - Tests `pro_guards_every_file`, `pro_guards_fit_the_body`, `pro_guards_shape`, `moulded_guards_fit`.
 
+## Batting helmet: matte or shiny
+Op `gear_style`, piece `batting_helmet`, style `matte` (`game` = the game's own, shiny; for one player it keeps the team's matte off).
+- 🔬 **Pictures:** `Heads/maps/Head_Helmet_01_*` (one ear flap) and `_02_*` (two), shared by all heads, parts `HelmetLeft` / `HelmetRight`. The shine is only
+  in `_RGH` (512, BC4, on the bottom layer). The colour layers (shell, bill, logo) set none, so they all take it; pine tar brings its own.
+- 🔬 **The game's own paint is close to a mirror:** `_RGH` median 37 of 255 on the one-flap shell and bill, 19 on the two-flap shell. Padding 255 / 160. For comparison the cap's cloth: 234.
+- 🔬 **Metal** (`Head_Helmet_02_MTL`): only the face guard's bars; matte leaves them alone.
+- **How:** the uniform gets its own two `_RGH` files (`gearshape.matte`, made from the installed game when applying) through `charrules.team_picture`
+  with `but` = the uniforms inside it that have their own choice. Test `helmet_finish`.
+- ✅ **In game (2026-12-28, day, sun and shade):** `MATTE` 150 + 0.4 x the game's own value gives a soft wide sheen in the sun, no mirror image of sky or stands; in the
+  shade it leans a little towards rubber. Both helmets, team logo, pine tar and guard bars fine. A thin pale broken line where the bill meets the shell shows more than on
+  a shiny helmet, which has a fainter one there. Not seen: one player different from the team, night games, women with the two-flap helmet.
+
 ## Zones, sizes, base maps (v1 items)
 | Item | Mask files (`Player_`... unless noted) | Size | Base maps (same folder) |
 |---|---|---|---|

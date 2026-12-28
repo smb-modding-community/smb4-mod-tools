@@ -300,11 +300,11 @@ class Wardrobe:
                     u0, u1, v0, v1 = (round(x * size) for x in chest)
                     bumps[v0:v1, u0:u1] = .5, .5, 1
                 m = self._shape(name, stem, own or self.mesh(args["mesh"]), piece, style)
-                if style != "game":
+                if style != "game" and piece != "batting_helmet":
                     bumps = None                     # the pictures' relief belongs to the game's own shape
                 if len(self._done) > 200:
                     self._done.clear()
-                self._done[part["id"]] = {**m, "image": _url(_srgb(rgb)), "normal": None if bumps is None else _url(_relief(bumps))}
+                self._done[part["id"]] = {**m, "rough": gearshape.ROUGH[style] if piece == "batting_helmet" else None, "image": _url(_srgb(rgb)), "normal": None if bumps is None else _url(_relief(bumps))}
             part.update(self._done[part["id"]])
         return out
 

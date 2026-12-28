@@ -218,9 +218,9 @@ def sleeve_layer(d, pictures, uniform, layer=8):
     _add_rule(d, nodes, "Float", p + "UOffset", "JerseyMesh", team, value=0.0)
 
 
-def team_picture(d, stock, new, uniform):
-    """Rules added (one per rule that uses `stock`). stock/new: 'assets/...png.mt.stream'."""
-    team = _team(d, uniform)
+def team_picture(d, stock, new, uniform, but=()):
+    """Rules added (one per rule that uses `stock`). stock/new: 'assets/...png.mt.stream'; but: as in picture_layer."""
+    team = _without(d, _team(d, uniform), but)
     rules = _list(d, "Texture2DCharacterMaterialArgument")
     files = _strings(d, rules, FILE)
     hits = [k for k, f in files.items() if f == stock]

@@ -5689,7 +5689,9 @@ def texapi_gear_looks():
                 api.update_look(n, {'style': s})
                 d = api.look3d(n)['ok']
                 assert d['places'] and all(x['tri'] and x['uv'] for x in d['places']) and d['body']['tri'], (k, s)
-                pics.add((d['image'], d['places'][0]['pos']))
+                rough = next(x for x in api.state()['ok']['looks'] if x['n'] == n)['rough']     # a finish changes no picture
+                assert bool(rough) == (k == 'batting_helmet'), (k, rough)
+                pics.add((d['image'], d['places'][0]['pos'], rough))
             api.remove_look(n)
         assert len(pics) == sum(len(p['styles']) for p in GL.PIECES.values())
         api.set_look_player(1, ids['Di']); a = api.look3d(1)['ok']['places'][0]['pos']; api.undo_look()

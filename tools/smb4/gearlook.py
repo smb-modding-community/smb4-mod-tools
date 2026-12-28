@@ -21,6 +21,8 @@ def _pro(style, **cloth):
 
 # piece -> label, when it shows, its shapes [(style, label)], its parts [(part, label, the style that has it or None)]
 PIECES = {
+    "batting_helmet": {"label": "Batting helmet", "note": "Shows while batting and running the bases.",
+                       "styles": [("game", "Shiny (the game's own)"), ("matte", "Matte")], "parts": []},
     "catcher_mask": {"label": "Catcher's mask", "note": CATCHING, "styles": [("game", "The game's own"), ("hockey", "Hockey style")],
                      "parts": [("cap", "Helmet", None), ("bill", "Trim", None), ("cage", "Cage", None), ("pads", "Pads", None),
                                ("plate", "Back plate", "hockey"), ("straps", "Straps", "hockey"), ("clips", "Clips", "hockey")]},
@@ -128,7 +130,8 @@ def records(ops_):
 # ---------- the tool's 3D view ----------
 GUARD = {"base": "#3566B0", "part1": "#E6AA1E", "shell": "#3566B0", "cap": "#3566B0", "edge": "#1B1D22", "straps": "#24262C",
          "cover": "#3566B0", "panel": "#3566B0", "lower": "#3566B0", "foot": "#3566B0", "tabs": "#E8E8E8", "pad": "#141416"}
-SAMPLE = {"catcher_mask": {"cap": "#3566B0", "bill": "#E6AA1E", "cage": "#8A8F96", "pads": "#2A2A2E", "straps": "#141416"},
+SAMPLE = {"batting_helmet": {"cap": "#3566B0", "bill": "#E6AA1E"},
+          "catcher_mask": {"cap": "#3566B0", "bill": "#E6AA1E", "cage": "#8A8F96", "pads": "#2A2A2E", "straps": "#141416"},
           "chest_protector": {"part1": "#3566B0", "part2": "#E6AA1E", "part3": "#F2F2F2"},
           "shin_guards": {"part1": "#3566B0", "part2": "#E6AA1E", "part3": "#F2F2F2"},
           "elbow_guard": GUARD, "ankle_guard": GUARD}
@@ -140,10 +143,18 @@ def picture(rec, read, size=1024):
     from PIL import Image
     from . import gearshape
     p, may = gearshape.PIECES[rec["piece"]], parts(rec["piece"], rec["style"])
+    if rec["piece"] == "batting_helmet":
+        p, may = gearshape.HELMET, gearshape.HELMET["parts"]
     colours = {k: v for k, v in {**SAMPLE[rec["piece"]], **rec["colours"]}.items() if k in may}
     out = read(p["detail"]).convert("RGB").resize((size, size)).convert("RGBA")
     out.alpha_composite(gearshape.colour_picture(p, colours, read, size))
     return out.convert("RGB").transpose(Image.FLIP_TOP_BOTTOM)
+
+
+def rough(rec):
+    """How rough the 3D views draw a piece (0 = mirror, 1 = chalk), or None: as everything else."""
+    from . import gearshape
+    return gearshape.ROUGH[rec["style"]] if rec["piece"] == "batting_helmet" else None
 
 
 def places(rec, assets=None):
@@ -164,6 +175,10 @@ def places(rec, assets=None):
         round_it = [name + ("_Jersey_Classic_WithGuard_" + side if elbow and sex == "Male" else "_Jersey_Classic"), name + "_Arm_Right", name + "_Arm_Left",
                     name + ("_Pants_BootCut" if elbow else "_Pants_BootCut_WithGuard_" + side), f"Player_{sex}_Cleats_MidCut_01", f"Head_{sex}_01"]
         return [mesh], gear3d.joined(round_it, assets)
+    if rec["piece"] == "batting_helmet":                    # one flap, on the side the pitcher sees
+        h, side = (head(who) if who else None) or "Head_Male_02", "Right" if who and who["values"]["BattingHand"] == 0 else "Left"
+        sex = "Female" if "Female" in h else "Male"
+        return [gear3d._mesh(f"{h}_Helmet_01_{side}", assets)], gear3d.joined([h, gear3d._BODY[sex] + "_Jersey_Classic"], assets)
     if rec["piece"] != "catcher_mask":
         item = gear.ITEMS[rec["piece"]]
         which = who["values"]["Gender"] if who else 0
