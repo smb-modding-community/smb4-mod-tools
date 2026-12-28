@@ -539,6 +539,8 @@ def _pro_elbow(limb, worn, side, level, e, two):
         for m in (1, -1) if level < 2 else ():                                   # the two elastics that hold the pieces together
             f, a = np.meshgrid(np.linspace(e - .14, e + .17, 5 - level), m * np.float64([66, 82]), indexing="ij")
             parts.append(_slab(limb, area["straps"], f, a, 0 * f + .002, .002, .002))
+    if not two:                                                                 # one hard piece: all of it goes with the upper arm under the strap
+        return _join(_ride(parts, limb.at(head + size * sum(look["strap"]) / 2, 0, .02)))
     out = []
     for p in parts:
         f = (p[0] @ limb.axis - limb.s0) / limb.len
@@ -548,8 +550,52 @@ def _pro_elbow(limb, worn, side, level, e, two):
     return _join(out)
 
 
-def _pro_leg(limb, foot, side, level):
-    """The shin shell is highest on the outer side below the knee and goes down over the outer ankle bone; the foot piece is on its own."""
+CLEATS = [f"{cut}Cut_{i:02d}" for cut, n in (("High", 3), ("Low", 2), ("Mid", 3)) for i in range(1, n + 1)]
+# how a shoe bends under the foot piece, about the same for all eight: how much it goes with the (foot, toes), the rest with the shin. Rows: f = 0,
+# .2 .. 1 down the instep, columns: -50, -17, 17, 50 degrees round it
+FLEX = {"Male": [[(.53, 0), (.48, 0), (.50, 0), (.52, 0)], [(.54, 0), (.52, 0), (.51, 0), (.56, 0)], [(.53, .02), (.53, .06), (.52, .10), (.54, .12)],
+                 [(.51, .11), (.47, .15), (.46, .18), (.44, .31)], [(.45, .31), (.39, .34), (.35, .42), (.35, .47)], [(.35, .53), (.27, .63), (.21, .68), (.23, .66)]],
+        "Female": [[(.40, .28), (.47, .23), (.51, .14), (.53, .04)], [(.45, .19), (.53, .11), (.53, .11), (.55, .05)], [(.49, .25), (.51, .26), (.55, .22), (.55, .22)],
+                   [(.49, .40), (.45, .48), (.46, .50), (.50, .46)], [(.47, .52), (.38, .62), (.35, .65), (.42, .58)], [(.40, .60), (.28, .72), (.22, .78), (.29, .71)]]}
+
+
+def _shoes(foot, sex, s, assets=None):
+    """How high the highest of the game's shoes stands over the foot flap's surface at (foot.F, foot.A), 0 where none does (or none can be read)."""
+    top = np.zeros((len(foot.F), len(foot.A)))
+    mix = np.float64([(i, j, 4 - i - j) for i in range(5) for j in range(5 - i)]) / 4
+    for name in CLEATS:
+        try:
+            P, _, T = gear3d._mesh(f"Player_{sex}_Cleats_{name}", assets)
+        except (OSError, ValueError):
+            continue
+        P = np.float64(P)
+        f = (P @ foot.axis - foot.s0) / foot.len
+        t = np.asarray(T)[((P[:, 0] * s > 0) & (f > -.15) & (f < 1.15))[T].all(1)]
+        q = np.einsum("km,nmx->nkx", mix, P[t]).reshape(-1, 3)
+        f = (q @ foot.axis - foot.s0) / foot.len
+        q = q - foot.middle(f)
+        a, r = np.degrees(np.arctan2(q @ foot.side, q @ foot.front)), np.linalg.norm(q, axis=1)
+        k = (f > -.012) & (f < 1.012) & (np.abs(a) < 80)
+        np.maximum.at(top, (np.rint(f[k] * (len(foot.F) - 1)).astype(int).clip(0, len(foot.F) - 1), np.rint(a[k] / 6).astype(int) % 60), (r - foot.radius(f, a))[k])
+    near = np.pad(np.pad(top, ((1, 1), (0, 0)), mode="edge"), ((0, 0), (1, 1)), mode="wrap")
+    return np.max([near[1 + i:len(near) - 1 + i, 1 + j:61 + j] for i in (-1, 0, 1) for j in (-1, 0, 1)], 0)
+
+
+def _flexed(foot, sex, p):
+    """(calf, foot, toe) of points that bend like the shoe under them."""
+    f = np.clip((p @ foot.axis - foot.s0) / foot.len, 0, 1)
+    q = p - foot.middle(f)
+    a, w = np.degrees(np.arctan2(q @ foot.side, q @ foot.front)), np.float64(FLEX[sex])
+    i, j = f * 5, np.interp(a, [-50, -17, 17, 50], [0, 1, 2, 3])
+    i0, j0 = np.minimum(i.astype(int), 4), np.minimum(j.astype(int), 2)
+    u, v = (i - i0)[:, None], (j - j0)[:, None]
+    w = (w[i0, j0] * (1 - u) + w[i0 + 1, j0] * u) * (1 - v) + (w[i0, j0 + 1] * (1 - u) + w[i0 + 1, j0 + 1] * u) * v
+    return np.c_[1 - w.sum(1), w]
+
+
+def _pro_leg(limb, foot, side, level, sex="Male", assets=None):
+    """The shin shell is highest on the outer side below the knee and goes down over the outer ankle bone; the foot piece lies over the
+    highest of the game's shoes and bends as the shoe does."""
     s, area = 1 if side == "Left" else -1, AREAS["ankle_guard"]
     before, after, step, cols, prof, skip, turn, rows2, cols2 = SIZES[level]
     hump = lambda u, m, w: np.exp(-((u - m) / w) ** 2)
@@ -569,8 +615,9 @@ def _pro_leg(limb, foot, side, level):
     shin.append(_lining(pad, area, cols, .10)) if level < 2 else None
     for f in (.275, .60):
         shin += _band(limb, area, f, .135, pad.over, turn, 15, -5 * s, 7, lift=.005)
+    shoes = _shoes(foot, sex, s, assets)
     flap = _Pad(foot, lambda u: .02 + .17 * u ** 2, lambda u: .99 - .16 * u ** 2, lambda v: (50 + 14 * _ease(v, 0, .7),) * 2,
-                lambda u, v, f, a: .0065 + .0065 * (1 - np.abs(u) ** 3), .12)
+                lambda u, v, f, a: np.maximum(.0065 + .0065 * (1 - np.abs(u) ** 3), foot.radius(f, a, shoes) + .004 + .0015 * level), .12)
     v, u = np.meshgrid(np.linspace(0, 1, rows2), np.linspace(-1, 1, cols2), indexing="ij")
     toes = flap.cloth(area, u, v, u > 2, u[:-1, :-1] > 2, ("foot", "foot"), (3, 4)) + [flap.tape(area, prof, skip)]
     toes += _band(foot, area, .52, .27, flap.over, turn, 7, -4 * s, reach=66, lift=.002)
@@ -578,8 +625,9 @@ def _pro_leg(limb, foot, side, level):
     low = np.full(a.shape, .002)
     Q, K = _sheet(limb.at(np.full(a.shape, .66), a, low) * (1 - v)[..., None] + foot.at(np.full(a.shape, .15), a, low) * v[..., None])
     link = _part(Q, K, limb.way(a).reshape(-1, 3), area["straps"], np.stack([a / 40 + .5, v], -1).reshape(-1, 2))
-    knee, toe = limb.at(.4, 0, .01), foot.at(.6, 0, .01)
-    return _join(_ride(shin, knee) + _ride(toes, toe) + [(*link, np.where(v.reshape(-1, 1) < .5, knee, toe))])
+    knee, own = np.r_[limb.at(.4, 0, .01), [np.nan] * 3], lambda p: np.c_[p, _flexed(foot, sex, p)]
+    return _join([(*p, np.broadcast_to(knee, (len(p[0]), 6))) for p in shin] + [(*p, own(p[0])) for p in toes] +
+                 [(*link, np.where(v.reshape(-1, 1) < .5, knee, own(link[0])))])
 
 
 def shapes(piece, P, T, side, body, style="shell", assets=None):
@@ -590,7 +638,7 @@ def shapes(piece, P, T, side, body, style="shell", assets=None):
         s = 1 if side == "Left" else -1
         if piece == "ankle_guard":
             shin, foot = _leg_limbs(P, T, s)
-            return [_pro_leg(shin, foot, side, k) for k in range(3)]
+            return [_pro_leg(shin, foot, side, k, "Female" if "Female" in body else "Male", assets) for k in range(3)]
         limb = _Limb(P, T, (.86 * s, -.51, 0), (0, 0, -1), s)
         worn = _worn(limb, body.rpartition("Player_")[2].partition("_ElbowGuard")[0], side, assets)      # restyle gives the file's path
         return [_pro_elbow(limb, worn, side, k, min(e, .645), style == "srz2") for k in range(3)]

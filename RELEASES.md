@@ -3,6 +3,15 @@
 From 2.2.0 on, each release is one program: `SMB4ModManager.exe` (Mod Manager, Texture Tool and Logo Tool in one)
 plus `SHA256SUMS.txt`. (2.1.0 was `SMB4ModTools-<version>.zip` with three programs.)
 
+## 2.15.3 (2026-12-28): batters' guards that stay in place
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **Pro moulded guard (elbow, one-piece):** it is one hard piece now and no longer bends with the elbow. With the arm bent, its lower end stands off the
+  arm a little. The two-piece guard is the same as before.
+- **Pro leg guard:** the foot piece lies over the cleat and bends with the shoe. Before, the shoe could come through it.
+- Both were seen in the game on men, in the stance and the swing. Women and most body types were only checked outside the game.
+- **Already using one of these guards?** Click Apply once after the update to get the new shapes.
+
 ## 2.15.2 (2026-12-27): slightly bigger turtleneck
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 

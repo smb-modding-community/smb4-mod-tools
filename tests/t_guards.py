@@ -105,3 +105,88 @@ def pro_guards_shape():
     P, _, T = gear3d._mesh('Player_Male_Average_ElbowGuard_Left', A)
     bare = G.shapes('elbow_guard', P, T, 'Left', 'No_Such_Body', 'srz', A)
     assert all(np.isfinite(x[0]).all() for x in bare) and np.abs(bare[0][0] - want).max() > .005
+
+
+@test
+def pro_elbow_guard_stays_stiff():
+    # the one-piece elbow guard is one hard piece: in every file and size all its points follow the same bones by the same share,
+    # the forearm's bones by next to nothing (under 2%), so it can't bend with the elbow (seen in game 2026-12-28, before the fix)
+    import phyretex
+    from smb4 import gearshape as GS
+    import numpy as np
+    need_game()
+    A = os.path.join(smb4.GAME, 'D3D12', 'assets')
+    for f in GS.files('elbow_guard', 'srz'):
+        old = phyretex.inflate(open(os.path.join(A, f), 'rb').read())
+        new = GS.restyle(old, 'srz', f)
+        axis = np.float64([.86 if '_Left.' in f else -.86, 0, -.51])                         # down the arm, in the file's own frame
+        for k, (n, _, _, at) in enumerate(GS._levels(new)):
+            get = lambda b, i, t, c: np.frombuffer(b, t, c * n, at[i]).reshape(-1, c)
+            w, bones = get(new, 4, '<f4', 4), get(new, 5, 'u1', 4)
+            assert np.ptp(w, 0).max() < 1e-6 and np.ptp(bones, 0).max() == 0, (f, k, 'bends')
+            s = get(old, 0, '<f4', 3) @ axis
+            far = s > s.min() + .9 * np.ptp(s)                                               # the wrist end of the game's guard
+            forearm = set(get(old, 5, 'u1', 4)[far][get(old, 4, '<f4', 4)[far] > .3].tolist())
+            assert forearm and w[0][np.isin(bones[0], list(forearm))].sum() < .02, (f, k, 'follows the forearm')
+
+
+def _posed(p, foot, toe, up, toes):
+    """Points (gear3d frame, left leg) as the game bends them: the foot turned `up` degrees at the ankle, the toes `toes` more; foot, toe
+    = how much each point goes with those bones, the rest stays with the shin. The joints are read from the game's own skeleton."""
+    import numpy as np
+    ankle, ball = np.float64([.124, .080, -.093]), np.float64([.150, .029, .004])
+    turn = lambda q, c, d: (q - c) @ np.float64([[1, 0, 0], [0, np.cos(d), -np.sin(d)], [0, np.sin(d), np.cos(d)]]) + c
+    f = turn(p, ankle, np.radians(up))
+    t = turn(turn(p, ball, np.radians(toes)), ankle, np.radians(up))
+    return p + (f - p) * foot[:, None] + (t - p) * toe[:, None]
+
+
+@test
+def pro_leg_guard_clears_the_shoes():
+    # none of the game's shoes comes through the leg guard's foot piece, on any body, flat or bent (seen in game 2026-12-28, before the fix):
+    # looking down on the instep, the piece is above every shoe point under it
+    import phyretex
+    from smb4 import gear3d, gearuv, gearshape as GS, guardshape as G
+    from smb4.partmesh import Part
+    import numpy as np
+    need_game()
+    A = os.path.join(smb4.GAME, 'D3D12', 'assets')
+    a, b, c, d = G.AREAS['ankle_guard']['foot']
+    name = lambda x: x.decode('latin1') if isinstance(x, bytes) else x
+
+    def share(l, bone):
+        return l.W[:, [i for i, x in enumerate(l.bones) if name(x) == bone]].sum(1)
+    shoes = {}
+    for sex in ('Male', 'Female'):
+        for cut in G.CLEATS:
+            l = Part(bytes(gear3d._part(gearuv.BODY + f'Player_{sex}_Cleats_{cut}.DAE', A))).levels[0]
+            k = np.unique(l.T[(l.P[l.T][:, :, 0] > 0).all(1)])
+            k = k[(l.P[k, 1] > .05) & (l.P[k, 2] > -.06)]
+            shoes[sex, cut] = l.P[k], share(l, 'LFoot')[k], share(l, 'LToe')[k]
+    down = np.float64([0, .72, .69]) / np.hypot(.72, .69)                                   # the instep's own way out, and two ways along it
+    x, y = np.float64([1, 0, 0]), np.cross(down, [1, 0, 0])
+    for f in [n for n in GS.files('ankle_guard', 'srz') if '_Left.' in n]:
+        part = Part(GS.restyle(phyretex.inflate(open(os.path.join(A, f), 'rb').read()), 'srz', f))
+        for k, l in enumerate(part.levels[:2]):
+            on = (l.UV[:, 0] > a - .001) & (l.UV[:, 0] < b + .001) & (l.UV[:, 1] > c - .001) & (l.UV[:, 1] < d + .001)
+            T = l.T[on[l.T].all(1)]
+            assert len(T) > 20, (f, k)
+            for up, toes in ((0, 0), (-35, 0), (-20, 40), (0, 30), (25, 0)):
+                P = _posed(l.P, share(l, 'LFoot'), share(l, 'LToe'), up, toes)
+                t = np.radians(-up - toes / 2)                                             # look along the piece as it stands now
+                out, along = down * np.cos(t) - y * np.sin(t), y * np.cos(t) + down * np.sin(t)
+                p, h = np.c_[P @ x, P @ along], P @ out
+                for cut in G.CLEATS:
+                    q = _posed(*shoes['Female' if 'Female' in f else 'Male', cut], up, toes)
+                    q, z = np.c_[q @ x, q @ along], q @ out
+                    top = np.full(len(q), -9.)                                             # the piece's highest place over each shoe point
+                    for i in T:
+                        e, g, r = p[i[1]] - p[i[0]], p[i[2]] - p[i[0]], q - p[i[0]]
+                        area = e[0] * g[1] - e[1] * g[0]
+                        if abs(area) < 1e-10:
+                            continue
+                        u, v = (r[:, 0] * g[1] - r[:, 1] * g[0]) / area, (e[0] * r[:, 1] - e[1] * r[:, 0]) / area
+                        m = (u >= 0) & (v >= 0) & (u + v <= 1)
+                        top[m] = np.maximum(top[m], (h[i[0]] + u * (h[i[1]] - h[i[0]]) + v * (h[i[2]] - h[i[0]]))[m])
+                    high = (z - top)[top > -9].max()
+                    assert high < .0005, (f[43:], k, cut, up, toes, f'{high * 1000:.1f} mm')

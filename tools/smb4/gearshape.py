@@ -50,12 +50,21 @@ def _follow(old, weights, bones, new, near=6):
     return w / w.sum(1, keepdims=True), np.where(w > 0, top, 0)
 
 
+def _joints(blob):
+    """Per detail level the numbers its points use for the leg's own bones: [[calf, foot, toe]]."""
+    from .partmesh import Part
+    name = lambda x: x.decode("latin1") if isinstance(x, bytes) else x
+    return [[[name(x)[1:] for x in l.bones].index(n) for n in ("Calf", "Foot", "Toe")] for l in Part(blob).levels]
+
+
 def write(blob, shapes):
+    """ride (after the triangles, optional): per point the place of the old part it moves with; six numbers = also how much it goes
+    with the calf, the foot and the toes instead (nan: with the place)."""
     b = bytearray(blob)
     levels = _levels(blob)
     if len(levels) != len(shapes):
         raise ValueError(f"{len(levels)} detail levels, {len(shapes)} shapes")
-    for (n, icount, ioff, at), (P, N, UV, T, *ride) in zip(levels, shapes):
+    for k, ((n, icount, ioff, at), (P, N, UV, T, *ride)) in enumerate(zip(levels, shapes)):
         if len(P) > n or T.size > icount:
             raise ValueError(f"shape too big: {len(P)} points / {len(T)} triangles, room for {n} / {icount // 3}")
         game = lambda v: np.c_[v[:, 0], -v[:, 2], v[:, 1]]
@@ -70,8 +79,13 @@ def write(blob, shapes):
             b[o:o + len(raw)] = raw
         bones = np.frombuffer(blob, "u1", 4 * n, at[5]).reshape(-1, 4)
         if bones.any():                                       # a part that bends (the mask hangs on one bone)
-            old, weights = (np.frombuffer(blob, "<f4", c * n, at[k]).reshape(-1, c) for k, c in ((0, 3), (4, 4)))
-            for o, a, t in zip(at[4:], _follow(old, weights, bones, game(ride[0] if ride else P)), ("<f4", "u1")):
+            old, weights = (np.frombuffer(blob, "<f4", c * n, at[j]).reshape(-1, c) for j, c in ((0, 3), (4, 4)))
+            place = ride[0] if ride else P
+            w, go = _follow(old, weights, bones, game(place[:, :3]))
+            if place.shape[1] == 6:
+                own = ~np.isnan(place[:, 3])
+                w[own], go[own] = np.c_[place[own, 3:], np.zeros(own.sum())], [*_joints(blob)[k], 0]
+            for o, a, t in zip(at[4:], (w, go), ("<f4", "u1")):
                 raw = pad(a).astype(t).tobytes()
                 b[o:o + len(raw)] = raw
         idx = np.concatenate([T.ravel(), np.zeros(icount - T.size, T.dtype)]).astype("<u2").tobytes()

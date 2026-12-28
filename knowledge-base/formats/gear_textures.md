@@ -37,8 +37,12 @@ Shapes of our own written into the game's part files (`tools/smb4/guardshape.py`
   two round lobes 8% above the middle of the top edge, sides at 107 degrees down to about 44% (two-piece 47%), then a slant to a round tip, the
   elbow panel a flat-topped arch, a strap with a slanted gap. One-piece 1.5-1.7 times as tall as wide on every body (real: 1.65-1.8);
   two-piece 1.65-2.2 (real: about 2.6: the players' forearms are too short and thick for more).
-- 🔬 **Bending:** the pro elbow guards follow the elastic sleeve of the game's guard at the same height (outer side; what is above it follows its top), so
-  each row of the shell bends evenly and the cup closes under a bent elbow. The leg guard's shin and foot pieces are stiff.
+- ✅ **Bending:** the one-piece pro elbow guard (`srz`) is stiff (in game 2026-12-28; `srz2` 🔬): all of it follows one place on the upper arm, under the middle of its strap (2026-12-28; before,
+  it bent with the elbow). The two-piece one (`srz2`) follows the elastic sleeve of the game's guard at the same height (outer side; what is above it follows its
+  top), so each row of the shell bends evenly and the cup closes under a bent elbow. The leg guard's shin piece is stiff.
+- ✅ **Foot piece of the pro leg guard** (in game 2026-12-28, Male Skinny; other bodies 🔬): lies 4 mm or more over the highest of the game's 8 shoes (`_shoes`, read from the installed game, per sex) and
+  bends as the shoes do (`FLEX`: shares of LCalf / LFoot / LToe by place, averaged over the 8). The game's own men's guard gives its foot piece only 45% LFoot and no
+  LToe, the women's 37% / 57%. Joints in the skeleton at rest (left, gear3d frame): ankle (.124, .080, -.093), toes (.150, .029, .004).
 - 🔬 **Cloth:** `cover`, `panel`, `lower` and `foot` lie on the matte woven parts of the game's pictures (the `shell` style on the smooth, shiny
   pads). A part's area is painted 6 dots (of 1024) past its edge: keep areas of one style .012 apart. Styles may share an area.
 - Tests `pro_guards_every_file`, `pro_guards_fit_the_body`, `pro_guards_shape`, `moulded_guards_fit`.
