@@ -148,6 +148,14 @@ centred, flipped as for `logo_slot`), its other layers (team colour 3, outline) 
 `tint` `"none"` (default) the first layer's default team tint is switched off in `TeamLogoComponents.agx` (cluster
 writer rewrite), so the editor shows the art in its own colours. `"team"` keeps the tint (art multiplied by team
 colour 1: for one-colour logos). Adding components crashes the game (`../limits.md`), replacing doesn't.
+- **Don't use `png` with `tint` `"none"` in new mods** ✅ (in game 2026-12-29): a logo placed that way is saved without a colour. While the
+  mod is in the game all is well, but once it is out (turned off, *Restore originals*) the piece shows the game's own art and opening
+  **Edit Team Logos** for that team crashes the game. Putting the mod back in (Apply) makes the team editable again.
+  For own colours use `layers` with the art in the untinted (kept) layer and `null` for the colour layers, e.g. Toilet:
+  `"layers": [null, "logos/01.png"]`, Birthday Cake: `[null, null, "logos/01.png"]`. The Logo Tool and `smb4logo.py` do this since
+  2026-12-29 (`logotool.make_package`) and refuse pieces with colour layers only (Pixel Shades, 232 of the 233 Shapes) for own colours.
+  In game ✅ 2026-12-29 with Toilet and Birthday Cake: true colours, one colour row per tinted layer saved, editor opens with the mod in and out.
+  Old packs are still applied as before on purpose: with the tint back on, logos already saved without a colour would crash with the mod in.
 - **Game colours** instead of `png`: `"layers": ["logos/01_colour1.png", "logos/01_colour2.png", "logos/01_keep.png"]`, one
   upright square picture per piece layer (resized and flipped by smb4mm; `null` = empty layer). The piece's tints
   stay as the game made them, so the logo editor colours layer 1 and layer 2 like any built-in piece (Colour 1 /

@@ -53,6 +53,10 @@ Decoded 2026-11-26 (B3 offline). Code: `tools/smb4/logoagx.py`; smb4mm op `logo`
   2 = outline) has `t_team_logo_attributes` colorKey **74** (colour of the piece's 1st tinted layer) and **75** (2nd),
   optionType 1 = team colour index (0-4; 77-79 other presets ❓), optionType 3 = explicit ARGB. Untinted layers
   (outlines) take no colour. `logo_component` with `layers` keeps the tints, so a custom logo gets both colours.
+- ✅ **A tinted layer needs its colour row** (in game 2026-12-29): the game writes colorKey 74/75 only for layers whose entry has
+  `mHasDefaultTeamTint` = 1. `mHasDefaultExplicitTint` = 1 alone writes no row; with both set, the team colour wins. A saved layer
+  without the row on a piece that has the tint is drawn in the team screen, but opening the logo editor crashes the game (0xc0000005).
+  No shipped team has such a layer. Test script `lab/logo/persist/tint_test.py`.
 
 ## Independent replacement and upload experiments ✅ / 🔬 (2026-11-28)
 

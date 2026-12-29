@@ -235,7 +235,7 @@ class App:
         for s in logotool.SUGGESTED:
             if s.lower() in self.by_name and s.lower() not in taken:
                 return self.by_name[s.lower()]
-        return next(p for p in self.pieces if p["name"].lower() not in taken)
+        return next(p for p in self.pieces if p["name"].lower() not in taken and "keep" in p["roles"])
 
     def _add_row(self, png):
         from PIL import ImageTk
@@ -371,10 +371,10 @@ class App:
             lg = {"png": r["png"], "component": r["piece"]["name"], "tint": "none",
                   "label": None if label in ("", r["piece"]["label"]) else label}
             if r["mode"].get() == "game":
-                lg["areas"], lg["roles"] = self._areas(r), r["piece"]["roles"]
+                lg["areas"] = self._areas(r)
             logos.append(lg)
         try:
-            logos = logotool.assign(logos, [p["name"] for p in self.pieces])
+            logos = logotool.assign(logos, {p["name"]: p["roles"] for p in self.pieces})
             if os.path.exists(os.path.join(out, "mod.json")):
                 if not messagebox.askyesno(TITLE, f"A mod called '{name}' already exists in {out}. Replace it?"):
                     return

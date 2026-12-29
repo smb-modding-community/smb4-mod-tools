@@ -580,7 +580,7 @@ async function closeDialog(decision) {
   }
   if (decision === "ask_restore") {
     const v = await ui.modal(T(), "Mods are still installed, so the game must be played offline.\n\nRestore the original files now?\n" +
-      "(Your mod list stays as it is; Apply puts them back later.)",
+      "(Your mods, logos included, stay switched on in the list but are out of the game until you click Apply.)",
       [{ text: "Stay", value: "stay", cancel: true }, { text: "Close without restoring", value: "close" },
        { text: "Restore and close", value: "restore", cls: "primary" }]);
     if (v === "restore") { const r = await call(api.close_answer("restore")); if (r !== undefined) { setBusy(true); refresh(); } }
@@ -589,7 +589,7 @@ async function closeDialog(decision) {
 }
 
 async function confirmRestore() {
-  if (await ui.confirm(T(), "Put every original game file back? Your mod list stays as it is.", "Restore")) {
+  if (await ui.confirm(T(), "Put every original game file back? Your mods stay switched on in the list but are out of the game until you click Apply.", "Restore")) {
     job(pywebview.api.restore(), "Restoring originals");
   }
 }

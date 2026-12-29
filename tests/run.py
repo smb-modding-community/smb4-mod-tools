@@ -1779,23 +1779,27 @@ def modmgr_logo_component_op():
         before = snap()
         art = np.zeros((300, 200, 4), np.uint8); art[:150] = (255, 0, 0, 255); art[150:] = (0, 0, 255, 255)
         png = os.path.join(tmp, 'logo.png'); Image.fromarray(art, 'RGBA').save(png)   # red on top, blue below
-        # the CLI's package: Toilet (2 layers, own colours) + suggested first free (Pixel Shades, team tint)
+        # the CLI's package, its ops put back to the "png" form of packs made before 2026-12-29 (they must keep working as they
+        # were: logos saved with them have no colour row): Toilet own colours, Pixel Shades team tint
         import smb4logo
         pkg = os.path.join(tmp, 'pkg')
         assert smb4logo.main(['--assets', fake, 'new', 'Test logos', png + '=toilet=Test Crest', png, '--out', pkg,
                               '--tint', 'none']) == 0
         m = load_mod(pkg)
         assert [(o['op'], o['component']) for o in m['ops']] == [('logo_component', 'Toilet'),
-                                                                 ('logo_component', 'Pixel Shades')], m['ops']
+                                                                 ('logo_component', 'Birthday Cake')], m['ops']
         assert not modcheck.check(pkg).errors
         assert m['ops'][0]['label'] == 'Test Crest' and 'label' not in m['ops'][1]
+        for i, (o, comp) in enumerate(zip(m['ops'], ('Toilet', 'Pixel Shades'))):
+            del o['layers']
+            o.update(component=comp, png=f'logos/raw{i}.png'); shutil.copyfile(png, os.path.join(pkg, 'logos', f'raw{i}.png'))
         m['ops'][1]['tint'] = 'team'
         json.dump({k: v for k, v in m.items() if not k.startswith('_')}, open(os.path.join(pkg, 'mod.json'), 'w'))
         # bad names / duplicates are refused before anything is written
         for bad in ([{'png': png, 'component': 'Nope'}], [{'png': png, 'component': 'Toilet'}] * 2,
                     [{'png': png, 'component': 'We Got Ice'}]):
             try:
-                logotool.assign(bad, [n for _, n, _ in logotool.picker_components(assets=fake)]); raise AssertionError(bad)
+                logotool.assign(bad, logotool.picker_roles(assets=fake)); raise AssertionError(bad)
             except ValueError:
                 pass
         blob0 = mtarchive.inflate_archive('FrontEndShared', fake)
@@ -1807,6 +1811,7 @@ def modmgr_logo_component_op():
         w = {nm: (o, n) for o, n, nm in mtarchive.clusters(blob)}
         assert set(w) == set(w0)
         c1 = {c['name']: c for c in L.components(W.decode(blob[w[L.AGX][0]:sum(w[L.AGX])]))}
+        assert logotool.picker_roles(assets=fake)['Toilet'] == ['colour1', 'keep']     # with such a pack in the game too
         for name, c in c0.items():   # only Toilet's first layer changed its tint flags
             for e0, e1 in zip(c['entries'], c1[name]['entries']):
                 want = dict(e0, has_team=0, has_explicit=0) if (name, e0 is c['entries'][0]) == ('Toilet', True) else e0
@@ -1840,6 +1845,59 @@ def modmgr_logo_component_op():
         except ModError as e:
             assert 'logo_slot' in str(e)
         assert snap() == before
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+@test
+def logotool_own_colours_keep_the_colour_row():
+    # In game 2026-12-29: a piece whose colour layer lost its team tint is saved without a colour row (colorKey 74). With
+    # the mod out of the game, opening that team's logo editor crashes. So the Logo Tool leaves the tints alone: own-colour
+    # art goes in the piece's untinted layer, its colour layers stay empty. Pieces without an untinted layer are refused.
+    import json, shutil, tempfile, mtarchive, phyretex
+    import site; sys.path.append(site.getusersitepackages())
+    import numpy as np
+    from PIL import Image
+    from smb4.modmgr import Manager, parse_index, fit_logo
+    from smb4 import logoagx as L, logotool, modcheck
+    need_game()
+    A = os.path.join(smb4.GAME, 'D3D12', 'assets')
+    idx = 'FrontEndShared.mt.index'
+    tmp = tempfile.mkdtemp(prefix='smb4mm_logoown_')
+    try:
+        fake = os.path.join(tmp, 'assets'); os.makedirs(fake)
+        for rel in [idx] + parse_index(open(os.path.join(A, idx), 'rb').read()):
+            shutil.copyfile(os.path.join(A, rel), os.path.join(fake, rel))
+        art = np.zeros((300, 200, 4), np.uint8); art[:150] = (255, 0, 0, 255); art[150:] = (0, 0, 255, 255)
+        png = os.path.join(tmp, 'logo.png'); Image.fromarray(art, 'RGBA').save(png)
+        roles = logotool.picker_roles(assets=fake)
+        assert all('keep' in roles[n] for n in logotool.SUGGESTED)
+        for comp in ('Pixel Shades', 'Rectangle 3'):
+            try:
+                logotool.assign([{'png': png, 'component': comp}], roles); raise AssertionError(comp)
+            except ValueError as e:
+                assert 'own colours' in str(e), e
+            for ok in ({'tint': 'team'}, {'areas': None}):       # coloured by the game: any piece will do
+                logotool.assign([dict(ok, png=png, component=comp)], roles)
+        pkg = os.path.join(tmp, 'pkg')
+        logotool.make_package(pkg, 'own', 'Own', logotool.assign(
+            [{'png': png, 'component': 'Toilet'}, {'png': png, 'component': 'Birthday Cake'}], roles))
+        ops = json.load(open(os.path.join(pkg, 'mod.json')))['ops']
+        assert [o['layers'] for o in ops] == [[None, 'logos/01.png'], [None, None, 'logos/02.png']], ops
+        assert not modcheck.check(pkg).errors
+        blob0 = mtarchive.inflate_archive('FrontEndShared', fake)
+        w0 = {nm: (o, n) for o, n, nm in mtarchive.clusters(blob0)}
+        mm = Manager(home=os.path.join(tmp, 'home'), assets=fake, check_running=False, on_log=lambda s: None)
+        mm.add(pkg); mm.enable('own'); mm.apply()
+        blob = mtarchive.inflate_archive('FrontEndShared', fake)
+        w = {nm: (o, n) for o, n, nm in mtarchive.clusters(blob)}
+        agx = blob[w[L.AGX][0]:sum(w[L.AGX])]
+        assert agx == blob0[w0[L.AGX][0]:sum(w0[L.AGX])]                  # the pieces' tints are the game's own
+        from smb4 import clusterwrite as W
+        for c in L.components(W.decode(agx)):
+            if c['name'] in ('Toilet', 'Birthday Cake'):
+                *colour, keep = [phyretex.parse(blob[w[e['texture']][0]:sum(w[e['texture']])]) for e in c['entries']]
+                assert all(np.asarray(phyretex.to_image(t).convert('RGBA'))[..., 3].max() < 8 for t in colour), c['name']
+                assert keep['pixels'] == phyretex.from_image(keep, fit_logo(png, keep['width'], keep['height'])), c['name']
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -5867,7 +5925,7 @@ def texapi_team_gear_and_sleeves():
 def logoapi_flow():
     # 2.1 Logo Tool window (Task 3): read the pieces, add PNGs, pick/rename/recolour, save + add to the mod manager,
     # replace question, remove, no game. Reads the game's logo pieces; the mod goes to temp folders.
-    import shutil, tempfile
+    import json, shutil, tempfile
     from smb4 import logotool, edits   # noqa: F401  (user site for PIL)
     from smb4.modmgr import Manager
     from PIL import Image, ImageDraw
@@ -5900,7 +5958,13 @@ def logoapi_flow():
         pcs = api.pieces()['ok']
         assert len(pcs) == n and sum(p['taken'] for p in pcs) == 2
         assert 'error' in api.set_piece(a['id'], b['piece']['name'])
-        free = [p for p in pcs if not p['taken']][0]
+        free = [p for p in pcs if not p['taken'] and 'kept' in p['roles'].lower()][0]
+        shape = next(p for p in pcs if p['name'] == 'Rectangle 3')          # colour layer only: not for own colours
+        assert 'own colours' in api.set_piece(a['id'], shape['name'])['error']
+        assert api.set_mode(a['id'], 'game')['ok'] and api.set_piece(a['id'], shape['name'])['ok']
+        assert 'own colours' in api.set_mode(a['id'], 'own')['error']
+        assert api.set_piece(a['id'], b['piece']['name']).get('error')
+        assert api.set_piece(a['id'], free['name'])['ok'] and api.set_mode(a['id'], 'own')['ok']
         a2 = api.set_piece(a['id'], free['name'])['ok']
         assert a2['piece']['name'] == free['name'] and a2['label'] == free['label'], a2
         assert api.set_label(b['id'], 'My Crest')['ok']['label'] == 'My Crest'
@@ -5914,7 +5978,12 @@ def logoapi_flow():
         mm = Manager(home=home, check_running=False, on_log=lambda s: None)
         assert 'test-logos' in mm.state['enabled'], mm.state['enabled']
         assert api.has_changes()['ok'] is False
-        assert api.save('Test logos', add=False)['ok']['ask'] == 'replace'
+        ask = api.save('Test logos', add=False)['ok']
+        assert ask['ask'] == 'replace' and ask['old_form'] is False, ask
+        mj = os.path.join(sv['folder'], 'mod.json')                 # a logo mod from 2.16.0 or older: warn before replacing it
+        old = json.load(open(mj, encoding='utf-8')); old['ops'] = [{'op': 'logo_component', 'component': 'Toilet', 'png': 'logos/01.png'}]
+        json.dump(old, open(mj, 'w', encoding='utf-8'))
+        assert api.save('Test logos', add=False)['ok']['old_form'] is True
         assert api.save('Test logos', add=False, replace=True)['ok']['zip'] == sv['zip']
         assert api.remove(a['id'])['ok'] and len(api.state()['ok']['rows']) == 1
         assert 'error' in api.remove(a['id'])

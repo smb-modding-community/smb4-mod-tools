@@ -231,11 +231,6 @@ def find_component(comps, name):
     return c
 
 
-def picker_components(d):
-    """[(type name, component name, layer count)] of every component the logo editor's picker shows."""
-    return [(PICKER_TYPES[c['type']], c['name'], len(c['entries'])) for c in components(d) if c['type'] in PICKER_TYPES]
-
-
 def set_entry_tint(d, entry, tint):
     """tint 'none': no default team tint and no explicit tint (the layer keeps the texture's own colours);
     'team': leave the game's default (team colour 1 for a first layer)."""

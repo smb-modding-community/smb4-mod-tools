@@ -3,6 +3,20 @@
 From 2.2.0 on, each release is one program: `SMB4ModManager.exe` (Mod Manager, Texture Tool and Logo Tool in one)
 plus `SHA256SUMS.txt`. (2.1.0 was `SMB4ModTools-<version>.zip` with three programs.)
 
+## 2.16.1 (2026-12-29): logos no longer crash the logo editor
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **Fixed (Logo Tool):** a team with a logo in its own colours could crash the game. Once the logo mod was out of the game (turned off, or after
+  "Restore originals" or "Restore and close"), the team showed the game's own picture and opening **Edit Team Logos** crashed. Logos made with this
+  version don't do that. Seen in the game with two logos, with the mod in and out.
+- **Logos you already made are not repaired.** Keep that logo mod applied when you edit those teams. If a team already crashes, turn the logo mod on and
+  click **Apply changes**.
+- **Making an old logo again? Do it in this order,** or that team's logo editor crashes with the new one too: with the old mod still applied, delete the
+  logo's layer from each team that uses it and save. Then make the logo again, click **Apply changes** and add it to the team again. The
+  Logo Tool reminds you when you replace an old logo mod. We haven't tried this order in the game yet.
+- Logos in their own colours now need a Mascot or a Prop with a kept outline; the tool says so if a piece can't be used. "Pixel Shades" is no longer suggested.
+- **Restore** now says that your mods stay switched on in the list, but are out of the game until you click **Apply changes** again.
+
 ## 2.16.0 (2026-12-28): matte batting helmets
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 

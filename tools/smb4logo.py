@@ -104,14 +104,11 @@ def main(argv):
         out = out or os.path.join(logotool.default_mods_dir(), mod_id)
         try:
             if game_colours:
-                cat = {p["name"].lower(): p for p in logotool.catalog(kw.get("assets"), thumb=8)}
-                names = [p["name"] for p in cat.values()]
-            else:
-                names = [n for _, n, _ in logotool.picker_components(assets=kw.get("assets"))]
-            logos = logotool.assign(logos, names)
+                for lg in logos:
+                    lg["areas"] = None              # filled in below, once assign has checked the files
+            logos = logotool.assign(logos, logotool.picker_roles(assets=kw.get("assets")))
             if game_colours:
                 for lg in logos:
-                    lg["roles"] = cat[lg["component"].lower()]["roles"]
                     lg["areas"] = logotool.default_areas(logotool.palette(lg["png"], pad=pad)[0])
             logotool.make_package(out, mod_id, name, logos, author=author, pad=pad)
             z = logotool.zip_package(out) if want_zip else None

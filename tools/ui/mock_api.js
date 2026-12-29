@@ -107,8 +107,8 @@
           ? "Game build 17068112: " + enabledCount + " mod(s) installed."
           : "Game build 17068112: original game files (no mods installed).";
     return {
-      version: "2.16.0",
-      title: "SMB4 Mod Manager 2.16.0 (preview)",
+      version: "2.16.1",
+      title: "SMB4 Mod Manager 2.16.1 (preview)",
       game: flag === "nogame" ? null : "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Super Mega Baseball 4",
       build: flag === "nogame" ? "" : "17068112",
       profile,
@@ -150,7 +150,7 @@
   const api = {
     state: () => ok(makeState()),
     stamp_changed: () => ok(false),
-    update_check: () => ok(flag === "nogame" || flag === "empty" ? null : { version: "2.16.0", can_install: true }),
+    update_check: () => ok(flag === "nogame" || flag === "empty" ? null : { version: "2.16.1", can_install: true }),
     update_setting: (on) => { checkUpdates = !!on; return ok(true); },
     pack_move_offer: () => ok(null),
     toggle: (id) => {

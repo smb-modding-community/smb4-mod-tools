@@ -14,22 +14,23 @@ import shutil
 TINTS = {"TeamColor1": (236, 236, 236), "TeamColor3": (84, 136, 214)}   # picker-like preview colours
 # Props that are easy to spare (small add-ons: faces, eyes, mouths, single items). Used, in order, for logos given
 # without a component. Every name is checked against the game's own list before use.
-SUGGESTED = ["Pixel Shades", "Toilet", "Birthday Cake", "Chair", "Harp", "House", "Rose", "Sock", "Beer",
+SUGGESTED = ["Toilet", "Birthday Cake", "Chair", "Harp", "House", "Rose", "Sock", "Beer",
              "Chess Queen", "Chess Knight", "Money 2", "Ribbon"]
+OWN_COLOURS_NEED = ("has only colour layers, so it can't show your logo in its own colours. Pick a Mascot or a Prop with a "
+                    "kept outline, or let the game colour the logo.")
 
 
-def picker_components(blob=None, assets=None):
-    """[(type, name, layers)] for every Mascot/Prop/Shape in the picker, read from the game's FrontEndShared archive
-    (`blob` = inflated archive, or read from `assets`)."""
+def picker_roles(blob=None, assets=None):
+    """{component name: its layer roles (piece_layers)} for every Mascot/Prop/Shape in the picker. By the tint's name,
+    not its switch: an installed logo mod may have switched it off, the name stays."""
     import mtarchive
     from . import clusterwrite as W
     from . import logoagx as L
     if blob is None:
         blob = mtarchive.inflate_archive(L.ARCHIVE, assets) if assets else mtarchive.inflate_archive(L.ARCHIVE)
-    for o, n, nm in mtarchive.clusters(blob):
-        if nm == L.AGX:
-            return L.picker_components(W.decode(blob[o:o + n]))
-    raise ValueError(f"{L.AGX} not found in {L.ARCHIVE}")
+    o, n = next((o, n) for o, n, nm in mtarchive.clusters(blob) if nm == L.AGX)
+    return {c["name"]: piece_layers([e["team_tint"] for e in c["entries"]])
+            for c in L.components(W.decode(blob[o:o + n])) if c["type"] in L.PICKER_TYPES}
 
 
 def slug(text):
@@ -38,9 +39,10 @@ def slug(text):
 
 
 def assign(logos, available):
-    """logos = [{"png", "component"?, "tint"?}]. Fill missing components from SUGGESTED (skipping ones already
-    taken), check names against `available` (names the game has; case-insensitive) and that none repeats.
-    Returns new dicts with the game's exact spelling."""
+    """logos = [{"png", "component"?, "tint"?, "areas"?}]. Fill missing components from SUGGESTED (skipping ones already
+    taken), check names against `available` ({name the game has: its layer roles}; case-insensitive), that none repeats
+    and that a logo in its own colours (no "areas" key, tint not "team") gets a piece with an untinted layer.
+    Returns new dicts with the game's exact spelling and the piece's "roles"."""
     if not logos:
         raise ValueError("no logos given")
     exact = {a.lower(): a for a in available}
@@ -65,6 +67,9 @@ def assign(logos, available):
     for lg in out:
         if lg.get("tint", "none") not in ("none", "team"):
             raise ValueError("tint must be 'none' (your colours) or 'team' (multiplied by the team colour)")
+        lg["roles"] = available[lg["component"]]
+        if "areas" not in lg and lg.get("tint", "none") == "none" and "keep" not in lg["roles"]:
+            raise ValueError(f"{lg['component']!r} {OWN_COLOURS_NEED}")
         if not os.path.isfile(lg["png"]):
             raise ValueError(f"file not found: {lg['png']}")
         if lg.get("label") is not None and not 0 < len(lg["label"].strip()) <= 40:
@@ -90,6 +95,7 @@ def make_package(out_dir, mod_id, name, logos, version="1.0.0", author="", descr
     """Write an smb4mm package: out_dir/mod.json + logos/NN.png (copies of your PNGs) + preview.png.
     `logos` must already be checked by assign(). Returns the mod.json dict."""
     from PIL import Image
+    from .modmgr import fit_logo
     if not re.fullmatch(r"[A-Za-z0-9_-]+", mod_id or ""):
         raise ValueError("mod id must be letters, digits, - or _")
     if os.path.exists(os.path.join(out_dir, "mod.json")):
@@ -108,12 +114,19 @@ def make_package(out_dir, mod_id, name, logos, version="1.0.0", author="", descr
             lg["_layers"] = layers
         else:
             rel = f"logos/{k:02d}.png"
-            Image.open(lg["png"]).convert("RGBA").save(os.path.join(out_dir, *rel.split("/")))   # PNG, no metadata
-            op = {"op": "logo_component", "component": lg["component"], "png": rel}
-            if lg.get("tint", "none") != "none":
-                op["tint"] = lg["tint"]
-            if pad != 0.04:
-                op["pad"] = pad
+            dst = os.path.join(out_dir, *rel.split("/"))
+            if lg.get("tint", "none") == "none":
+                # own colours: in the piece's untinted layer, colour layers empty. The op's "png" form switches the tint
+                # off instead: the game then saves the logo without a colour and its editor crashes once the mod is out.
+                fit_logo(lg["png"], 512, 512, pad).transpose(Image.FLIP_TOP_BOTTOM).save(dst)
+                k_keep = lg["roles"].index("keep")
+                op = {"op": "logo_component", "component": lg["component"],
+                      "layers": [rel if j == k_keep else None for j in range(len(lg["roles"]))]}
+            else:
+                Image.open(lg["png"]).convert("RGBA").save(dst)                                  # PNG, no metadata
+                op = {"op": "logo_component", "component": lg["component"], "png": rel, "tint": lg["tint"]}
+                if pad != 0.04:
+                    op["pad"] = pad
         if lg.get("label") and lg["label"].strip() != lg["component"]:
             op["label"] = lg["label"].strip()
         ops.append(op)
@@ -194,7 +207,7 @@ def catalog(assets=None, thumb=72, on_progress=None):
         name = LOGO_LABEL_ALIAS.get(c["name"], c["name"])
         label = labels.get(f"logoeditor/logocomponent/{kind}/{name}".lower(), c["name"].strip())
         out.append(dict(type=kind, name=c["name"], layers=len(c["entries"]), label=label, image=img,
-                        roles=piece_layers([e["team_tint"] if e["has_team"] else None for e in c["entries"]])))
+                        roles=piece_layers([e["team_tint"] for e in c["entries"]])))
         if on_progress and i % 20 == 0:
             on_progress(i, len(comps))
     return out
@@ -203,6 +216,17 @@ def catalog(assets=None, thumb=72, on_progress=None):
 def default_mods_dir():
     """Where new logo mods go by default: %USERPROFILE%\\SMB4 Mods (next to the user's other own mods)."""
     return os.path.join(os.path.expanduser("~"), "SMB4 Mods")
+
+
+def is_old_form(folder):
+    """A logo mod made by 2.16.0 or older with own colours: teams using it are saved without a colour, so their logo
+    editor crashes once a mod in the new form takes its place."""
+    try:
+        with open(os.path.join(folder, "mod.json"), encoding="utf-8") as f:
+            return any(o.get("op") == "logo_component" and "png" in o and o.get("tint", "none") == "none"
+                       for o in json.load(f)["ops"])
+    except (OSError, ValueError, KeyError):
+        return False
 
 
 def remove_package(out_dir):

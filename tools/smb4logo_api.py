@@ -17,7 +17,7 @@ from smb4.modmgr import ModError  # noqa: E402
 from smb4.uiapi import Bridge  # noqa: E402
 from smb4texture_api import find_game_dir  # noqa: E402
 
-VERSION = "2.16.0"
+VERSION = "2.16.1"
 TITLE = f"SMB4 Logo Tool {VERSION}"
 KIND = {"prop": "Prop", "mascot": "Mascot", "shape": "Shape"}
 AREA_TXT = {"colour1": "Colour 1", "colour2": "Colour 2", "keep": "Keep as is"}
@@ -76,7 +76,12 @@ class LogoApi(Bridge):
         for s in logotool.SUGGESTED:
             if s.lower() in self._by_name and s.lower() not in taken:
                 return self._by_name[s.lower()]
-        return next((p for p in self._pieces if p["name"].lower() not in taken), None)
+        return next((p for p in self._pieces if p["name"].lower() not in taken and "keep" in p["roles"]), None)
+
+    @staticmethod
+    def _check_own(piece, mode):
+        if mode == "own" and "keep" not in piece["roles"]:
+            raise ModError(f"{piece['label']} {logotool.OWN_COLOURS_NEED}")
 
     def _game_view(self, r):
         """Preview with example colours + the note, for a row coloured in the game."""
@@ -212,6 +217,7 @@ class LogoApi(Bridge):
                 raise ModError("That piece is not in the game's logo editor.")
             if p["name"].lower() in self._taken(but=r):
                 raise ModError(f"{p['label']} is already used by another logo in this mod.")
+            self._check_own(p, r["mode"])
             if r["label"].strip() in ("", r["auto_label"]):   # name not typed by the player: follow the piece
                 r["label"] = p["label"]
             r["piece"], r["auto_label"] = p, p["label"]
@@ -227,6 +233,7 @@ class LogoApi(Bridge):
         def fn(r):
             if mode not in ("own", "game"):
                 raise ModError(f"Unknown colour choice: {mode}")
+            self._check_own(r["piece"], mode)
             if mode == "game" and "cols" not in r:
                 try:
                     r["cols"], _ = logotool.palette(r["png"])
@@ -247,7 +254,7 @@ class LogoApi(Bridge):
     # ---------- save ----------
     def save(self, name=None, add=True, replace=False):
         """Save the logo mod in SMB4 Mods (+ a .zip to share); add: also into the mod manager, turned on.
-        {"ask": "replace", "path"} when a mod of that name exists and replace is False."""
+        {"ask": "replace", "path", "old_form"} when a mod of that name exists and replace is False."""
         def go():
             from smb4mm_api import make_manager
             if not self._rows:
@@ -263,13 +270,13 @@ class LogoApi(Bridge):
                 lg = {"png": r["png"], "component": r["piece"]["name"], "tint": "none",
                       "label": None if label in ("", r["piece"]["label"]) else label}
                 if r["mode"] == "game":
-                    lg["areas"], lg["roles"] = list(r["areas"]), r["piece"]["roles"]
+                    lg["areas"] = list(r["areas"])
                 logos.append(lg)
             try:
-                logos = logotool.assign(logos, [p["name"] for p in self._pieces])
+                logos = logotool.assign(logos, {p["name"]: p["roles"] for p in self._pieces})
                 if os.path.exists(os.path.join(out, "mod.json")):
                     if not replace:
-                        return {"ask": "replace", "name": nm, "path": out}
+                        return {"ask": "replace", "name": nm, "path": out, "old_form": logotool.is_old_form(out)}
                     logotool.remove_package(out)
                 logotool.make_package(out, mid, nm, logos)
                 z = logotool.zip_package(out)

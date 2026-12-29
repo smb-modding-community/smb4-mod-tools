@@ -85,7 +85,7 @@ mod, no typing needed:
    can't take extra ones, so your logo takes that one's place). Rarely used Props are suggested; any team already
    using the one you pick shows your logo instead while the mod is on.
 3. **Name in the game:** type the name the game should show for it (for example your league's name).
-4. **Colours:** *keep my logo's colours* shows it exactly as drawn. *Colour it in the game, like the built-in
+4. **Colours:** *keep my logo's colours* shows it exactly as drawn (pick a Mascot or a Prop for this; Shapes can't). *Colour it in the game, like the built-in
    pieces* lets the logo editor recolour it: for each of your logo's colours choose **Colour 1**, **Colour 2** or
    **Keep as is** (the preview shows it with example colours). In the game you then pick Colour 1 and Colour 2 for
    that layer like for any piece (team colours or any colour). For two colours choose a piece with 3 layers (the
@@ -98,6 +98,14 @@ mod, no typing needed:
 
 Transparent PNGs work best; the logo is trimmed, fitted into a square and centred. Logos you saved stay pointed at
 that piece: with the mod off they show the original piece again.
+
+**Logos in their own colours made with 2.16.0 or older:** the game saved those teams without a colour for the logo. All is well while
+that logo mod is in the game, but once it is out, opening **Edit Team Logos** for such a team crashes the game. Click **Apply changes** with the mod
+turned on and the team can be edited again. To move to a logo made with 2.16.1 or newer, keep this order:
+
+1. With the **old** mod applied, open **Edit Team Logos** for each team that uses the logo, delete that logo's layer and save.
+2. Close the game, make the logo again in the Logo Tool, save it and click **Apply changes**.
+3. In the game, add the logo to the team again.
 
 ## Your own textures (SMB4 Texture Tool)
 

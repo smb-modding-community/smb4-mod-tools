@@ -439,7 +439,10 @@ async function saveMod() {
   if (res.ask === "replace") {
     const yes = await ui.confirm(
       T(),
-      "A mod called '" + res.name + "' already exists in:\n" + res.path + "\n\nReplace it?",
+      "A mod called '" + res.name + "' already exists in:\n" + res.path + "\n\n" +
+      (res.old_form ? "It was made with an older version. If a team in the game uses this logo, first open Edit Team Logos with the old mod " +
+        "still applied, delete the logo's layer and save. Otherwise that team's logo editor will crash the game after you replace the mod.\n\n" : "") +
+      "Replace it?",
       "Replace",
       "Cancel"
     );

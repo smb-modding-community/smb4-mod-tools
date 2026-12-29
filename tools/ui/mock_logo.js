@@ -446,7 +446,7 @@
       const slug = nm.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "my-logos";
       const folder = "C:\\Users\\You\\SMB4 Mods\\" + slug;
       if (savedNames.has(slug) && !replace) {
-        return ok({ ask: "replace", name: nm, path: folder });
+        return ok({ ask: "replace", name: nm, path: folder, old_form: slug.includes("old") });
       }
       savedNames.add(slug);
       dirty = false;
