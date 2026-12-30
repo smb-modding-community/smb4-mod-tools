@@ -19,7 +19,6 @@ then in the mod manager *Add mod (.zip)...*, turn it on, *Apply changes*.
 |---|---|---|
 | **Apple Field short porch** (`short-porch`) | Right-field fence in to 314 ft, park renamed to match | mod manager 1.4.0+ |
 | **Bat stripes** (`bat-stripes`) | Dark stripes on the wooden bat and a crisper hit sound | mod manager 1.4.0+ |
-| **XBL league logo** (`logo-xbl`) | The XBL league logo as a prop in the team logo editor | mod manager 1.4.0+ |
 | **Hex colour box** (`hexbox`, add-on) | Type an exact hex colour (`#1E5AA8`) for a team colour in game. Installed by hand: [guide](../tutorials/hex_colours.md) | game exe folder; **remove before online play** |
 
 The list the mod manager reads is [`catalog.json`](catalog.json). Community mods live in [`community/`](community/).
@@ -31,7 +30,6 @@ The list the mod manager reads is [`catalog.json`](catalog.json). Community mods
 | [template/](template/) | A starter mod to copy | the minimum `mod.json` |
 | [examples/bat-stripes/](examples/bat-stripes/) | Dark stripes on the wooden bat, crisper hit sound | edit steps built from your own install (texture + sound) |
 | [examples/short-porch/](examples/short-porch/) | Apple Field right-field fence 349 → 314 ft, park renamed | `fence` and `strings` steps |
-| [examples/logo-xbl/](examples/logo-xbl/) | The XBL league logo as a prop in the logo editor | `logo_component` |
 
 Make your own: [../tutorials/first_mod.md](../tutorials/first_mod.md). Before sharing, run
 `python -I tools/smb4mm.py check <folder>`. To get your mod into this list, see [../CONTRIBUTING.md](../CONTRIBUTING.md).

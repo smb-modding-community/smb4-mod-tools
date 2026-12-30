@@ -2082,7 +2082,7 @@ def example_mods_check_and_build():
     tmp = tempfile.mkdtemp(prefix='smb4_examples_')
     try:
         mm = Manager(home=os.path.join(tmp, 'home'), check_running=False, on_log=lambda s: None, saves=False)
-        for d in ('bat-stripes', 'short-porch', 'logo-xbl', '../template'):
+        for d in ('bat-stripes', 'short-porch', '../template'):
             r = C.check(os.path.join(ex, d), mm)
             assert r.shareable, (d, r.lines())
             mm.add(os.path.join(ex, d))
@@ -2200,7 +2200,7 @@ def mods_catalog_and_get_offline():
     import modcatalog
     assert modcatalog.check(quiet=True) == [], modcatalog.check(quiet=True)
     cat = modcatalog.read()
-    assert {'short-porch', 'bat-stripes', 'logo-xbl', 'hexbox'} <= {e['id'] for e in cat['mods']}
+    assert {'short-porch', 'bat-stripes', 'hexbox'} <= {e['id'] for e in cat['mods']}
     d = tempfile.mkdtemp(prefix='smb4_catalog_')
     try:
         mods = [e for e in cat['mods'] if e['kind'] == 'mod']
@@ -2222,12 +2222,13 @@ def mods_catalog_and_get_offline():
         run = lambda *a: subprocess.run(mm + list(a), capture_output=True, text=True, env=env)
         r = run('catalog')
         assert r.returncode == 0 and 'short-porch' in r.stdout and 'add-on, installed by hand' in r.stdout, r.stdout + r.stderr
-        r = run('get', 'short-porch', 'logo-xbl')
-        assert r.returncode == 0 and 'added short-porch 1.0.0' in r.stdout and 'added logo-xbl' in r.stdout, r.stdout + r.stderr
+        r = run('get', 'short-porch', 'bat-stripes')
+        assert r.returncode == 0 and 'added short-porch 1.0.0' in r.stdout and 'added bat-stripes' in r.stdout, r.stdout + r.stderr
         assert '[have]' in run('catalog').stdout
         r = run('get', 'hexbox')
         assert r.returncode == 1 and 'not a mod-manager mod' in r.stderr, r.stdout + r.stderr
-        # tampered zip: one byte changed -> refused, not added
+        # tampered zip: one byte changed -> refused, not added (to a fresh library)
+        home = mm[4] = os.path.join(d, 'home2')
         z = os.path.join(d, 'bat-stripes.zip')
         b = bytearray(open(z, 'rb').read()); b[-30] ^= 1; open(z, 'wb').write(bytes(b))
         r = run('get', 'bat-stripes')
@@ -4136,7 +4137,7 @@ def modmgr_add_texture_pack_only():
                     z.write(os.path.join(r, f), os.path.relpath(os.path.join(r, f), tmp))
         mm = Manager(home=os.path.join(tmp, 'home'), assets=tmp, check_running=False, on_log=lambda s: None)
         assert mm.add(zp, texture_pack=True) == 'pics' and is_texture_pack(load_mod(mm.mod_dir('pics')))
-        for other in ('short-porch', 'logo-xbl', 'bat-stripes'):      # park shape, logo, picture + sound
+        for other in ('short-porch', _logo_mod(os.path.join(tmp, 'logo')), 'bat-stripes'):      # park shape, logo, picture + sound
             try:
                 mm.add(os.path.join(ex, other), texture_pack=True); raise AssertionError(other + ' accepted')
             except ModError as e:
@@ -4146,6 +4147,17 @@ def modmgr_add_texture_pack_only():
         assert mm.add(os.path.join(ex, 'short-porch')) == load_mod(os.path.join(ex, 'short-porch'))['id']  # Add mod still takes all
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+def _logo_mod(folder):
+    """Test helper: a small logo mod (id 'logo-own') in `folder`."""
+    import json
+    from PIL import Image
+    os.makedirs(os.path.join(folder, 'logos'))
+    Image.new('RGBA', (64, 64), (200, 30, 30, 255)).save(os.path.join(folder, 'logos', '01.png'))
+    json.dump({'id': 'logo-own', 'name': 'Own logo', 'version': '1.0.0', 'format': 2, 'ops': [
+        {'op': 'logo_component', 'component': 'Toilet', 'layers': [None, 'logos/01.png']}]},
+        open(os.path.join(folder, 'mod.json'), 'w', encoding='utf-8'))
+    return folder
 
 def _zip_dir(folder, zp, top=''):
     """Test helper: zip a folder's files as zp, optionally under one top folder (GitHub 'Download ZIP' style)."""
@@ -4629,7 +4641,7 @@ def packs_migrate_existing():
         tool_pack('saved-only', 'Saved only')                             # saved, never added
         home = os.path.join(tmp, 'home')
         mm = Manager(home=home, assets=tmp, check_running=False, on_log=lambda s: None)
-        logo = mm.add(os.path.join(ROOT, 'mods', 'examples', 'logo-xbl'))
+        logo = mm.add(_logo_mod(os.path.join(tmp, 'logo')))
         porch = mm.add(os.path.join(ROOT, 'mods', 'examples', 'short-porch'))
         mm.add(fen); mm.enable('fenway-look'); mm.enable(porch); mm.enable(logo)
         c = packs.migration_candidates(mm, mods_dir=mods)

@@ -28,19 +28,6 @@
    "url": "https://github.com/smb-modding-community/smb4-mod-tools/releases/download/mods/bat-stripes-1.0.0.zip"
   },
   {
-   "id": "logo-xbl",
-   "kind": "mod",
-   "source": "mods/examples/logo-xbl",
-   "author": "SMB4 mod tools",
-   "needs": "1.4.0",
-   "description": "The XBL league logo as a prop in the team logo editor.",
-   "name": "Example: XBL league logo",
-   "version": "1.0.0",
-   "sha256": "88be61bcb34c7dd731e8f76232e182edda19f8edd924fdfda535bb5b63278dde",
-   "size": 192338,
-   "url": "https://github.com/smb-modding-community/smb4-mod-tools/releases/download/mods/logo-xbl-1.0.0.zip"
-  },
-  {
    "id": "hexbox",
    "kind": "addon",
    "source": "addon/hexbox",

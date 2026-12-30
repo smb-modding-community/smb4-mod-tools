@@ -173,7 +173,7 @@ colour 1: for one-colour logos). Adding components crashes the game (`../limits.
 - Tools: the **SMB4 Logo Tool** app `tools/smb4logo_app.py` (in `SMB4ModManager.exe` since 2.2.0, `--logo` alone;
   picture picker of the player's own pieces, rename, saves folder + .zip, can add to the mod manager) and the CLI
   `tools/smb4logo.py` (`list`, `preview`, `new <name> <png>=<piece>=<new name> ... --zip --add`); both via
-  `smb4/logotool.py`. No limit on logos per mod. Example `mods/examples/logo-xbl`. Test `modmgr_logo_component_op`.
+  `smb4/logotool.py`. No limit on logos per mod. Test `modmgr_logo_component_op`.
 
 ### `stream`: replace or edit a streamed sound ✅ (F3b, in game 2026-11-28)
 `{"op": "stream", "media": 650896689, "wav": "my_sound.wav"}` or `"edit": [...]` (sound steps, run on the decoded
