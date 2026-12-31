@@ -28,6 +28,20 @@
    "url": "https://github.com/smb-modding-community/smb4-mod-tools/releases/download/mods/bat-stripes-1.0.0.zip"
   },
   {
+   "id": "uniform-stains",
+   "kind": "mod",
+   "zip": "build/stains/uniform-stains-0.1.0.zip",
+   "author": "SMB4 modding project",
+   "needs": "2.17.0",
+   "page": "tutorials/uniform_stains.md",
+   "description": "Players get dirt, grass or turf marks on their uniforms when they slide or dive. Not together with the hex colour box.",
+   "name": "Uniform stains",
+   "version": "0.1.0",
+   "sha256": "ea8f311b0fac25dd30340c744c0b01c92d5d2195601f6291622012d235cefc28",
+   "size": 76395,
+   "url": "https://github.com/smb-modding-community/smb4-mod-tools/releases/download/mods/uniform-stains-0.1.0.zip"
+  },
+  {
    "id": "hexbox",
    "kind": "addon",
    "source": "addon/hexbox",
