@@ -524,7 +524,6 @@ function humanizeStep(line) {
   const s = (line || "").trim();
   if (!s || s.startsWith("---")) return null;
   if (s.toLowerCase().includes("nothing to do: the game already has these mods")) return "Already up to date";
-  if (s.length > 72) return s.slice(0, 69) + "...";
   return s;
 }
 
@@ -570,7 +569,7 @@ async function closeDialog(decision) {
   const api = pywebview.api;
   if (decision === "busy_writing") return ui.alert(T(), "Writing game files — wait until it finishes.");
   if (decision === "ask_cancel") {
-    if (await ui.confirm(T(), "Still working. Cancel it and close? Nothing has been written to the game yet.", "Cancel and close", "Keep working"))
+    if (await ui.confirm(T(), "Still working. Cancel it and close? Your game will be as it was before.", "Cancel and close", "Keep working"))
       call(api.close_answer("cancel"));
     return;
   }

@@ -64,6 +64,9 @@ Ops (paths are relative to D3D12/assets, forward slashes):
       # new logo-editor component in FrontEndShared (TeamLogoComponents.agx via the cluster writer); a png layer
       # becomes a new texture cluster appended to the archive; optional "team_tint": "TeamColor1" per layer
 
+  {"op": "stains", "file": "version.dll", "numbers": {...}, "game": {...}}   # the uniform stains add-on (addonop.py), next to
+      # the game's program; only a version.dll whose sha256 this program knows is taken
+
 State lives in SMB4MM_HOME (default %USERPROFILE%\\SMB4 Mod Manager\\state; until 2026-11-28 %LOCALAPPDATA%\\smb4mm,
 adopted once by state_home): mods\\<id>\\, originals\\<rel>, state.json, settings.json (the window's game folder).
 Per touched file the state records the original's sha1 and the sha1 we wrote. On every apply/restore:
@@ -75,6 +78,8 @@ which files are ours (_recover).
 This is what makes re-applying after a game update automatic.
 """
 import base64
+import contextlib
+import copy
 import hashlib
 import json
 import os
@@ -95,6 +100,7 @@ import phyretex  # noqa: E402
 import wwpatch  # noqa: E402
 from . import mtedit  # noqa: E402  (size-changing archive rebuild: logo op)
 from . import applycache  # noqa: E402  (what makes a second apply quick)
+from . import addonop  # noqa: E402  (op stains)
 
 APPID = "1487210"
 EXE = "supermegabaseball.exe"
@@ -117,6 +123,37 @@ def default_save_backups():
     2026-11-27: AppData (a Store Python's writes there are virtualized, invisible to other apps) and Documents
     (Windows Defender Controlled Folder Access blocks unknown apps; it surfaces as WinError 2)."""
     return os.path.join(os.path.expanduser("~"), "SMB4 Mod Manager", "save-backups")
+
+
+def _same_or_inside(path, folder):
+    path, folder = (os.path.normcase(os.path.realpath(p)) for p in (path, folder))
+    return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
+
+
+def _same(a, b):
+    return _same_or_inside(a, b) and _same_or_inside(b, a)
+
+
+def is_real_install(home, assets):
+    """True only when it is certain that this is the player's own game with the normal home: the folder Steam names (not one
+    set by hand with SMB4_GAME, which may be a copy) and default_home()."""
+    return (not smb4paths._setting("SMB4_GAME", "game") and os.path.isfile(MANIFEST)
+            and _same(assets, os.path.join(GAME, "D3D12", "assets")) and _same(home, default_home()))
+
+
+def player_saves(home):
+    """Manager's saves= for what is about the player's saves and no game folder (`smb4mm saves`, the hidden uniform change):
+    the real ones with the normal home, whatever the game folder. None (saves_for decides) with any other home."""
+    return SAVE_BASE if _same(home, default_home()) else None
+
+
+def saves_for(home, assets):
+    """The saves folder apply and restore back up: the real one for the real install only. Anything else (a test home, a copy
+    of the game) gets SMB4_SAVES when that is a folder of its own, away from the real saves, or None."""
+    if is_real_install(home, assets):
+        return SAVE_BASE
+    own = os.environ.get("SMB4_SAVES")
+    return own if own and not _same_or_inside(own, SAVE_BASE) and not _same_or_inside(SAVE_BASE, own) else None
 
 
 # ---------- where the state lives (one place for the CLI, the window and the Logo Tool) ----------
@@ -283,11 +320,13 @@ OPS = {"texture": ("archive", "asset"), "loose": ("path",), "wwise": ("bank", "m
        "team_picture": ("path", "uniform"), "sleeve_logo": ("side", "png", "uniform"),
        "patch": ("place", "png", "uniform"),
        "gear_style": ("piece", "style", "uniform"), "gear_colour": ("piece", "colours", "uniform"),
-       "clothes": ("piece", "style", "uniform")}
+       "clothes": ("piece", "style", "uniform"), "stains": ("file", "numbers", "game")}
 # Ops that only change how the game looks or sounds (no gameplay data): mods made of these only are fine online.
 LOOKS_ONLY = frozenset({"texture", "loose", "logo", "logo_slot", "logo_component", "strings", "wwise", "stream",
                         "gui_colour",
-                        "team_picture", "sleeve_logo", "patch", "gear_style", "gear_colour", "clothes"})   # user, 2026-12-23: worked online (patch, clothes: not tried)
+                        "team_picture", "sleeve_logo", "patch", "gear_style", "gear_colour", "clothes",   # user, 2026-12-23: worked online (patch, clothes: not tried)
+                        "stains"})                                                                # user, 2026-12-28
+PROGRAM = re.compile(r"\.(dll|exe|asi)[. ]*$", re.I)     # what no op may name as a game file
 LOGO_ARCHIVE = "FrontEndShared"
 LOGO_LABEL = "LogoEditor/LogoComponent/*/"   # + component name: resolved to its Mascot/Prop/Shape text key
 LOGO_LABEL_ALIAS = {"Baloon": "Balloon"}      # component names whose text key is spelled differently
@@ -303,7 +342,7 @@ class ModError(Exception):
 
 
 class Cancelled(ModError):
-    """Apply was cancelled before anything was written to the game."""
+    """Apply was cancelled: the game is as it was before."""
 
 
 # What the Texture Tool writes: pictures, tints, one team's pictures, sleeve logos and gear looks
@@ -399,6 +438,8 @@ def mod_category(mod, texture_pack=False):
         return "Logo"
     if kinds and kinds <= {"wwise", "stream"}:
         return "Sound"
+    if kinds == {"stains"}:
+        return "Team"
     gear = {"texture", "loose", "team_picture", "sleeve_logo", "patch", "gear_style", "gear_colour", "clothes"}
     if kinds & gear and kinds <= gear | {"wwise", "stream"}:
         return "Equipment"
@@ -488,6 +529,10 @@ def load_mod(folder):
             for f in edits.files_of(op["edit"]):
                 if not os.path.isfile(os.path.join(folder, safe_rel(f))):
                     raise ModError(f"op {i}: file not in mod: {f}")
+        if op["op"] == "stains":
+            addonop.check(op, i, folder)
+            if any(o.get("op") == "stains" for o in m["ops"][:i]):
+                raise ModError(f"op {i} (stains): a mod can have only one of these")
         for k in ("png", "wav", "file", "obj", "lightmap_uv", "direct", "ao", "seats"):
             if k in op:
                 f = os.path.join(folder, safe_rel(op[k]))
@@ -520,8 +565,8 @@ def load_mod(folder):
                 if k in op and not re.fullmatch(r"characters/[\w/]+_[A-Za-z0-9]+\.png\.mt\.stream", str(op[k])):
                     raise ModError(f"op {i} (team_picture): '{k}' must be a player picture (characters/... .png.mt.stream)")
         for k in ("path", "bank", "like"):
-            if k in op:
-                safe_rel(op[k])
+            if k in op and PROGRAM.search(safe_rel(op[k])):
+                raise ModError(f"op {i} ({op['op']}): a mod can't change programs: {op[k]}")
         if op["op"] == "strings" and not (isinstance(op["set"], dict) and
                                          all(isinstance(k, str) and isinstance(v, str) for k, v in op["set"].items())):
             raise ModError(f"op {i} (strings): 'set' must map text keys to text values")
@@ -804,6 +849,8 @@ def fit_logo(png, W, H, pad=0.04):
 
 
 def op_key(op):
+    if op["op"] == "stains":
+        return addonop.KEY
     if op["op"] in ("texture", "cluster"):
         return ("archive", op["archive"], op["asset"])
     if op["op"] == "logo_slot":   # same key as a texture op on that slot: the later mod wins
@@ -859,13 +906,15 @@ def op_key(op):
 class Manager:
     def __init__(self, home=None, assets=None, manifest=MANIFEST, check_running=True, on_log=print, saves=None,
                  save_backups=None):
-        self.cancel_event = threading.Event()        # set from another thread to stop apply before it writes
-        self.writing = False
+        self.cancel_event = threading.Event()        # set from another thread (request_cancel) to stop apply before it writes
+        self.writing = self.finished = False
+        self._gate = threading.Lock()                # a cancel and the start of writing never cross
         self.home = home or state_home(say=on_log)
-        # save snapshots before apply/restore: on by default for the real game, off for a test copy (assets given)
-        self.saves = saves if saves is not None else (SAVE_BASE if assets is None else None)
-        self.save_backups = save_backups or os.environ.get("SMB4MM_SAVE_BACKUPS") or default_save_backups()
         self.assets = assets or os.path.join(GAME, "D3D12", "assets")
+        self.saves = saves if saves is not None else saves_for(self.home, self.assets)      # False: never
+        # a test never pushes the player's own backups out
+        self.save_backups = save_backups or os.environ.get("SMB4MM_SAVE_BACKUPS") or (
+            default_save_backups() if self.saves == SAVE_BASE else os.path.join(self.home, "save-backups"))
         self.manifest = manifest
         self.check_running = check_running
         os.makedirs(os.path.join(self.home, "mods"), exist_ok=True)
@@ -905,6 +954,7 @@ class Manager:
                     self.state["added"][rel] = h
         if clean:
             self.state.pop("writing", None)
+            shutil.rmtree(self._old, ignore_errors=True)
 
     def say(self, msg):
         self.log.append(msg)
@@ -948,13 +998,12 @@ class Manager:
         """Zip the whole save folder (every account + Config.ini) into save_backups; keep the newest
         KEEP_SAVE_BACKUPS automatic ones and as many others. Read-only on the saves. Returns the zip path, or None when there is nothing to back up."""
         import time
+        if self.saves is None:
+            self.say("your saves were not backed up: this is not " + (
+                "the game folder Steam names, or it was set by hand" if player_saves(self.home) else "the usual mod manager folder"))
         if not self.saves or not os.path.isdir(self.saves):
             return None
-        try:
-            os.makedirs(self.save_backups, exist_ok=True)
-        except OSError as e:
-            raise ModError(f"could not back up your saves to {self.save_backups} ({e}); nothing was changed. "
-                           f"Set SMB4MM_SAVE_BACKUPS to a folder you can write to.")
+        self.say("backing up your saves...")
         stamp = time.strftime("%Y%m%d_%H%M%S")
         out = os.path.join(self.save_backups, f"saves_{stamp}_{label}.zip")
         k = 1
@@ -962,17 +1011,25 @@ class Manager:
             k += 1
             out = os.path.join(self.save_backups, f"saves_{stamp}_{label}_{k}.zip")
         n = 0
-        with zipfile.ZipFile(out + ".part", "w", zipfile.ZIP_DEFLATED) as z:
-            for d, _, fs in os.walk(self.saves):
-                for f in fs:
-                    p = os.path.join(d, f)
-                    z.write(p, os.path.relpath(p, self.saves))
-                    n += 1
-        os.replace(out + ".part", out)
+        try:
+            os.makedirs(self.save_backups, exist_ok=True)
+            with zipfile.ZipFile(out + ".part", "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as z:
+                for d, _, fs in os.walk(self.saves):
+                    for f in fs:
+                        p = os.path.join(d, f)
+                        z.write(p, os.path.relpath(p, self.saves))
+                        n += 1
+            os.replace(out + ".part", out)
+        except (OSError, ValueError) as e:
+            with contextlib.suppress(OSError):
+                os.remove(out + ".part")
+            raise ModError(f"could not back up your saves to {self.save_backups} ({e}); nothing was changed. "
+                           f"Set SMB4MM_SAVE_BACKUPS to a folder you can write to.") from e
         snaps = self.save_snapshots()
         auto = [z for z in snaps if re.search(r"_before-(apply|restore)(_\d+)?\.zip$", z)]
         for old in auto[KEEP_SAVE_BACKUPS:] + [z for z in snaps if z not in auto][KEEP_SAVE_BACKUPS:]:
-            os.remove(old)
+            with contextlib.suppress(OSError):       # held open: next time
+                os.remove(old)
         self.say(f"saves backed up: {n} files -> {out}")
         return out
 
@@ -1261,8 +1318,32 @@ class Manager:
         return open(self.original_path(rel), "rb").read()
 
     # ---------- composing ----------
+    def changing(self):
+        """True from the first file apply writes until it is done or everything is put back."""
+        return "writing" in self.state
+
+    def request_cancel(self):
+        """From another thread. True: the job stops with Cancelled. False: too late, it is writing or through."""
+        with self._gate:
+            if self.writing or self.finished:
+                return False
+            self.cancel_event.set()
+            return True
+
+    def start_writing(self):
+        """The last cancel point: from here on request_cancel says no (files stay whole)."""
+        with self._gate:
+            self._cancel_point()
+            self.writing = True
+
+    def _finish(self):
+        with self._gate:
+            self.writing, self.finished = False, True
+
     def _cancel_point(self):
         if self.cancel_event.is_set():
+            if self.changing():                      # apply puts everything back before this reaches the player
+                raise Cancelled("Cancelled: your game is as it was before.")
             raise Cancelled("Cancelled: nothing was written to the game.")
 
     def compose(self, targets):
@@ -2275,20 +2356,33 @@ class Manager:
         return out
 
     # ---------- install / restore ----------
+    @contextlib.contextmanager
+    def _swap_in(self, p):
+        """with self._swap_in(p) as tmp: write tmp -> it takes p's place. When that fails (disk full) tmp is gone again."""
+        tmp = p + ".smb4mm.tmp"
+        try:
+            yield tmp
+            os.replace(tmp, p)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.remove(tmp)
+            raise
+
     def _write(self, rel, data):
         p = self.game(rel)
-        with open(p + ".smb4mm.tmp", "wb") as f:
+        with self._swap_in(p) as tmp, open(tmp, "wb") as f:
             f.write(data)
-        os.replace(p + ".smb4mm.tmp", p)
         if sha1_file(p) != sha1(data):
             raise ModError(f"write verification failed: {rel}")
 
     def apply(self, dry_run=False, out_dir=None):
         """Make the game match the enabled mod list. dry_run/out_dir: compose and verify only."""
+        self.finished = False
         self.ensure_closed()
         self._recover(clean=True)
         self.dry = bool(dry_run or out_dir)
         targets, conflicts = self.plan()
+        stains = addonop.wanted(self, targets, conflicts)
         for k, a, b in conflicts:
             self.say(f"conflict: {a} and {b} both change {k[-1]} - {b} wins (later in the list)")
         try:
@@ -2313,32 +2407,113 @@ class Manager:
             self.cache and self.cache.prune()
             return files, added
         new = {r: b.sha if in_place(b) else sha1(b) for r, b in {**added, **files}.items()}
-        if self.state.get("build") == self.build_id() and set(files) == set(self.state["files"]) and \
+        addon = addonop.todo(self, stains, new)
+        if not addon and self.state.get("build") == self.build_id() and set(files) == set(self.state["files"]) and \
                 set(added) == set(self.state["added"]) and all(self.sha(self.game(r)) == h for r, h in new.items()):
+            self.start_writing()
             self._applied(new, added)
             self.say("nothing to do: the game already has these mods")
+            self._finish()
             return files, added
-        self.writing = True                          # from here on, cancel waits for the end (files stay whole)
         self.backup_saves("before-apply")
-        self.state["writing"] = new                  # a crash from here on: _recover knows our files by these
-        self.save()
-        # 1) files we installed before that are no longer wanted -> original
-        for rel in list(self.state["files"]):
-            if rel not in files:
-                self._restore_one(rel)
-        # 2) new content
-        for rel, b in {**added, **files}.items():  # chunks first, then the indexes that point at them
-            if not in_place(b) and self.sha(self.game(rel)) != new[rel]:
-                self._write(rel, b)
+        try:
+            self.start_writing()
+        except Cancelled:
+            self.save()  # as above
+            raise
+        if addon == "out":                           # first: when it can't go, nothing has changed yet
+            addonop.take_out(self)
+        try:
+            before = self._keep_old([r for r in self.state["files"] if r not in files] + list(new), new) if addon == "in" else None
+            self.state["writing"] = new              # a crash from here on: _recover knows our files by these
+            self.save()
+        except BaseException:
+            shutil.rmtree(self._old, ignore_errors=True)      # a full disk: don't keep it full
+            raise
+        try:
+            # 1) files we installed before that are no longer wanted -> original
+            for rel in list(self.state["files"]):
+                if rel not in files:
+                    self._restore_one(rel)
+            # 2) new content
+            for rel, b in {**added, **files}.items():  # chunks first, then the indexes that point at them
+                if not in_place(b) and self.sha(self.game(rel)) != new[rel]:
+                    self._write(rel, b)
+            if addon == "in":                        # reads the parks and clothes just written
+                addonop.put_in(self, stains, new)
+        except BaseException:
+            if before:
+                self._put_back(*before, new)
+                self.writing = False
+            raise
         # 3) chunks we added before that nothing points at any more
         self._drop_added(keep=set(added))
         self._applied(new, added)
         self.say(f"applied {len(self.state['enabled'])} mod(s): {len(files)} files changed, {len(added)} chunks added")
-        self.writing = False
+        self._finish()
+        shutil.rmtree(self._old, ignore_errors=True)
         if self.cache:
             self.cache.drop(new[r] for r in added)   # they are in the game folder now
             self.cache.prune()
         return files, added
+
+    # Putting an add-on in takes a minute after the game's files are written and may fail or be cancelled: until it is in,
+    # the files it replaces wait in <home>/before.
+    @property
+    def _old(self):
+        return os.path.join(self.home, "before")
+
+    def _keep_old(self, rels, new):
+        """-> (the state, {rel: copy}, the add-on's files) as they are before this apply writes."""
+        kept = {}
+        for rel in rels:
+            if self.sha(self.game(rel)) not in (None, new.get(rel)):
+                kept[rel] = os.path.join(self._old, *rel.split("/"))
+                os.makedirs(os.path.dirname(kept[rel]), exist_ok=True)
+                shutil.copyfile(self.game(rel), kept[rel])
+        state = copy.deepcopy(self.state)
+        self.state.pop("stains", None)               # what its data was made from: not said again until that is true
+        os.makedirs(self._old, exist_ok=True)
+        with open(os.path.join(self._old, "state.json"), "w") as f:      # for _put_back, which may find the disk full
+            json.dump({**self.state, "writing": new}, f)
+        return state, kept, addonop.files(self)
+
+    def _put_back(self, state, kept, addon, new):
+        """The game and the state as _keep_old saw them. What can't be done doesn't stop the rest, and then "writing" stays in
+        the saved state: _recover sorts it out."""
+        keep, key, wrong = set(state["added"]), state.pop("stains", None), []
+        self.state.clear()
+        self.state.update(state, writing=new)
+        try:                                         # no file before the state is saved: it could later count as the game's own
+            try:
+                os.replace(os.path.join(self._old, "state.json"), self.state_path)      # needs no room on the disk
+            except OSError:
+                self.save()
+        except OSError as e:                         # the state saved while applying fits the files as they are now
+            wrong.append(e)
+        for rel, old in () if wrong else kept.items():
+            try:
+                try:
+                    with open(old, "rb") as f:
+                        self._write(rel, f.read())
+                except (OSError, ModError):          # a full disk. Only then: a moved file keeps the permissions of the player's own folder
+                    os.replace(old, self.game(rel))
+            except OSError as e:
+                wrong.append(e)
+        try:
+            addonop.put_back(self, addon)
+        except OSError as e:
+            wrong.append(e)
+        if wrong:
+            shutil.rmtree(self._old, ignore_errors=True)
+            raise ModError(f"Not everything could be put back ({wrong[0]}). Close the game, then click Apply or Restore.") from wrong[0]
+        self._recover(clean=True)
+        if key:
+            self.state["stains"] = key
+        with contextlib.suppress(OSError):           # unused chunks and a saved "writing" do no harm: the next start finds them
+            self._drop_added(keep)
+        with contextlib.suppress(OSError):
+            self.save()
 
     def _applied(self, new, added):
         """Record that the game has these files (new: rel -> sha1) and the enabled mods."""
@@ -2365,8 +2540,8 @@ class Manager:
             bk = self.backup(rel)
             if sha1_file(bk) != rec["orig"]:
                 raise ModError(f"backup of {rel} is damaged; use Steam 'Verify integrity of game files'")
-            shutil.copyfile(bk, self.game(rel) + ".smb4mm.tmp")
-            os.replace(self.game(rel) + ".smb4mm.tmp", self.game(rel))
+            with self._swap_in(self.game(rel)) as tmp:
+                shutil.copyfile(bk, tmp)
             if sha1_file(self.game(rel)) != rec["orig"]:
                 raise ModError(f"restore verification failed: {rel}")
         else:
@@ -2386,29 +2561,41 @@ class Manager:
             self.save()
 
     def restore(self):
-        """Put every original back and delete every chunk we added. Leaves the enabled list alone."""
+        """Put every original back and delete every chunk we added. Leaves the enabled list alone. Returns the save backup
+        (its path) or None: it doesn't touch the saves, so it goes on without one."""
+        self.finished = False
         self.ensure_closed()
         self._recover(clean=True)
-        self.backup_saves("before-restore")
+        try:
+            zipped = self.backup_saves("before-restore")
+        except ModError as e:
+            zipped = None
+            self.say(f"your saves could not be backed up ({e.__cause__}). Restore goes on: it doesn't touch your saves.")
+        self.start_writing()
         for rel in list(self.state["files"]):
             self._restore_one(rel)
         self._drop_added()
         self.state["applied"] = []
         self.state.pop("applied_looks", None)
         self.save()
+        if addonop.todo(self, None, {}):
+            addonop.take_out(self)
+        self._finish()
         applycache.Cache(self.home).prune()
         self.say("restored: the game has no smb4mm changes")
+        return zipped
 
     def extras(self):
-        """DLLs next to the exe that the game doesn't ship (e.g. a runtime add-on's proxy version.dll). smb4mm never
-        installs these; they count as 'modded' for online-play safety. Other stray files and folders (another tool's
+        """DLLs next to the exe that the game doesn't ship (e.g. a runtime add-on's proxy version.dll). smb4mm installs only
+        the uniform stains, which are left out here; the others count as 'modded' for online-play safety. Other stray files and folders (another tool's
         lock files or backups, an add-on's log folder) can't run in the game, so they don't count."""
         root = os.path.dirname(os.path.dirname(os.path.normpath(self.assets)))
         try:
             names = os.listdir(root)
         except OSError:
             return []
-        return sorted(n for n in names if n.lower() not in ORIGINAL_ROOT and n.lower().endswith((".dll", ".asi")))
+        return sorted(n for n in names if n.lower() not in ORIGINAL_ROOT and n.lower().endswith((".dll", ".asi"))
+                      and not (n.lower() == "version.dll" and addonop.is_known(os.path.join(root, n))))
 
     def _all_looks_only(self, mids):
         """True when every mod in mids loads and is looks-only; False when any is not or doesn't load."""
@@ -2430,8 +2617,8 @@ class Manager:
         applied = self.state.get("applied", [])
         if self.extras():
             return "offline"
-        if not applied:
-            return "original"
+        if not applied:                      # (the stains can have been put in by hand)
+            return "looks" if addonop.row(self) else "original"
         ok = self.state.get("applied_looks")
         if ok is None:
             ok = self._all_looks_only(applied)
@@ -2446,5 +2633,6 @@ class Manager:
             rows.append((rel, s))
         for rel, h in sorted(self.state["added"].items()):
             rows.append((rel, "added" if self.sha(self.game(rel)) == h else "MISSING"))
+        rows += filter(None, [addonop.row(self)])
         self.hashes.save()
         return rows

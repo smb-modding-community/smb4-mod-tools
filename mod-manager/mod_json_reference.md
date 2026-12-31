@@ -495,9 +495,31 @@ so instance lists and fixup tables stay identical. Single-segment, single-instan
   `bc6h_bc4_lightmap_codecs`, `own_lightmap_package_t5`.
 - An older smb4mm refuses the package (unknown op `lightmap`), so no `format` bump was needed.
 
+### `stains`: the uniform stains add-on as a mod 🔬 (2026-12-31; through the mod manager not yet in game) (needs smb4mm 2.17.0+)
+```json
+{"op": "stains", "file": "version.dll", "numbers": {"...": 1}, "game": {"size": 1, "stamp": 1}}
+```
+- The only op that puts a program next to the game's: `version.dll` + the folder `smb4stains\`. **A mod never brings its own
+  program:** the file is taken only when its sha256 is in `DLLS` (`tools/smb4/addonop.py`), checked when the mod is loaded, before
+  anything is written, and on the file in the game folder. A new build of the add-on needs its sha256 added there and a mod manager release.
+  `loose`, `strings`, `wwise` and other ops that name a game file refuse `.dll`, `.exe` and `.asi`.
+- `file`: a plain name in the mod. `numbers`: exactly the names of `staindata.NUMBERS`, whole numbers. `game`: the version of the game
+  they belong to; with another one Apply says "get a newer version of the mod".
+- Apply writes the game's files first, then reads all installed parks and clothes for the add-on (`stainmod.prepare`, about a minute, in the
+  log), again only when a park, a clothes shape, the mod or the game build changed (`state["stains"]`). Another program's `version.dll`
+  is left alone and named. Any "no" stops the whole Apply, like every op that can't be composed: nothing of the other mods goes in either.
+  A failure, Cancel or a started game in that minute puts back the files (copies wait in `<state>\before`), the add-on and the state; an add-on
+  somebody put over ours in that minute stays.
+- An Apply without the mod and Restore take it all out, also after a game update, when the mod left the library, and when it was
+  put in by hand. Looks-only (user, 2026-12-28); `extras()` leaves the known file out. `status` shows it as `version.dll (uniform stains)`:
+  `added`, `MISSING`, or `OUT OF DATE` after a game update.
+- One such op for all mods that are on. `build` leaves it out. An older smb4mm refuses the package (unknown op). `smb4mm check` and the
+  catalog take that one known file and no other program (user, 2026-12-31). Its catalog entry names the finished zip (`"zip"` instead of `"source"`):
+  `modcatalog.py build` copies it unchanged; on a PC without that zip `check` and `build` keep the recorded values and say so (tests `catalog_ready_zip*`). Tests `stains_mod_*`.
+
 ### `smb4mm check <folder>`: valid and shareable? 🔬 (F2, 2026-11-27)
 `tools/smb4/modcheck.py`; test `modcheck_shareability`. Exit 1 = not shareable. Errors: invalid mod.json; a file type
-outside .json/.png/.wav/.md/.txt/.obj; game data inside a file (Phyre cluster, Wwise bank, SQLite); a Windows user path or
+outside .json/.png/.wav/.md/.txt/.obj (but the known add-on of a `stains` op); game data inside a file (Phyre cluster, Wwise bank, SQLite); a Windows user path or
 Steam ID in text; `cluster` / `logo` ops; **copies of the game's own content**: a PNG reproducing >= 50% of the original
 texture's detail (pixels off its background colour, so blank/flat images of your own pass), an overlay whose opaque
 pixels are mostly the game's, a WAV correlating >= 0.25 with the original sound. Warnings: unused files, e-mail
@@ -518,7 +540,7 @@ that mix in a low-passed game hit (corr 0.30-0.84; pure synth <= 0.05); its othe
   is not looks-only or doesn't load) and the bar trusts it, so editing the library after applying can't turn it green;
   a red record that would be looks-only today (`looks_outdated()`) only makes the window offer Apply;
   `restore()` clears it; states without it fall back to reading the applied mods. Looks-only ops: `texture`, `loose`, `logo`, `logo_slot`,
-  `logo_component`, `strings`, `wwise`, `stream`. Decision by the user 2026-12-11: looks-only mods are fine online.
+  `logo_component`, `strings`, `wwise`, `stream`, `stains`. Decision by the user 2026-12-11: looks-only mods are fine online.
   🔬 Stickers (user's narrow rule, 2026-12-18; `looks_only(mod)` reads the whole mod): also looks-only are
   `texture_add`, `sticker_wall`, and `mesh_add` / `mesh` / `mesh_bounds` / `mesh_hide` of a `<x>_Sticker<n>` mesh the
   same mod adds with `mesh_add` (never on `*_Physics*.DAE`). Hiding or reshaping the park's own pieces stays not
@@ -553,6 +575,7 @@ that mix in a low-passed game hit (corr 0.30-0.84; pure synth <= 0.05); its othe
 
 ## How it stays safe 🔬
 - **Editing packs 🔬 (T22, 2026-12-12):** `texturetool.read_pack(zip)` rebuilds every piece from the game's original + the pack's ops (stadium: park from the ops' archives, `edits.apply_texture`; equipment: zone PNGs back to paint inside the footprint, `gear.paint_from_pack`). Texture Tool `--open <zip>` / "Open a pack..."; the Texture packs window's **Edit...** launches it. Saving an opened pack: same id, `next_version`, `save_pack(replaces=)` writes `opened_zip_path(name, zip)` and removes only the opened zip on a rename (no `drop_older_copies`); `refresh_if_on` keeps it turned on. No ownership check (user 2026-12-12).
+- **Ids of new packs 🔬 (2026-12-30):** `texturetool.pack_id` counts `a_b` as `a-b` (sticker mesh names turn `-` into `_`, so both would give the same names) and takes the next free number. Opened or already saved packs, and a test pattern made again, keep their id.
 - ✅ **One state for every front end** (S3, 2026-11-28): the command line, the window/exe and the Logo Tool all keep
   the library, `state.json`, the original backups and `settings.json` in `%USERPROFILE%\SMB4 Mod Manager\state\`
   (`modmgr.state_home()`; `SMB4MM_HOME` or `--home` override it). Until then it was `%LOCALAPPDATA%\smb4mm`, but
@@ -567,11 +590,15 @@ that mix in a low-passed game hit (corr 0.30-0.84; pure synth <= 0.05); its othe
   as they were (versions 1.4 and older keep using them: don't mix). Test `modmgr_one_state_home`.
 - ✅ **Save snapshots** (S1-S2, 2026-11-27): `apply` and `restore` first zip the whole save folder (all accounts +
   `Config.ini`) to `%USERPROFILE%\SMB4 Mod Manager\save-backups\` (newest 20 automatic ones kept, and 20 others such as `before-uniform-tag`; `SMB4MM_SAVE_BACKUPS` overrides).
-  If the snapshot fails, nothing is changed. Not AppData (a Store Python's writes are virtualized) and not Documents
+  If the snapshot fails, `apply` stops and nothing is changed; `restore` says so and goes on (it doesn't touch the saves). Whose saves: `modmgr.saves_for()`, one rule for the window and the command line. The real ones only for the
+  game folder Steam names with the normal home (`is_real_install()`; `SMB4_GAME` set = not certain = no). Any other home or game folder: `SMB4_SAVES`
+  when set and away from the real saves, else none, and the log says so; its zips go to `<home>\save-backups`.
+  `smb4mm saves` and the hidden uniform change are about the saves only: there the normal home is enough (`player_saves()`). Cancel counts until
+  `start_writing()`, which comes after the snapshot. Tests `save_backup_*`. Not AppData (a Store Python's writes are virtualized) and not Documents
   (Defender Controlled Folder Access blocks unknown apps, seen as WinError 2). Restore = unzip into
   `%LOCALAPPDATA%\Metalhead\Super Mega Baseball 4\` with the game closed.
 - ✅ **Add-on warning**: `status` (and the window app) warn about anything next to the exe the game does not ship,
-  e.g. a runtime add-on's `version.dll`, so "restore before online play" cannot miss it. smb4mm never installs those.
+  e.g. a runtime add-on's `version.dll`, so "restore before online play" cannot miss it. The one smb4mm installs itself, the uniform stains (`stains` op), is not warned about.
 - Per touched file, `state.json` keeps the original's sha1 and the sha1 written. Game file == written → backup is the
   original; == original → untouched; anything else → the game replaced it (update/verify) → it becomes the new original.
   So after a game update, `apply` re-applies everything by itself.

@@ -8,13 +8,19 @@
 
 A mod entry's "source" is a mod folder in this repo (mods/examples/..., mods/community/<id>/). An "addon" entry
 (the hex colour box) is built from its C source with zig and zipped with its read-me.
+A mod whose files are not in this repo names its finished zip ("zip": "build/...") instead of a "source": build copies it
+as it is. Where that zip is missing (any other PC), check and build keep the values the catalog has and say so.
 Zips are reproducible: same files -> same bytes (fixed timestamps, sorted names, LF line endings in text files),
 so sha256 only changes with content, on any checkout.
 """
+import contextlib
 import hashlib
 import json
 import os
+import re
+import shutil
 import sys
+import tempfile
 import zipfile
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
@@ -64,33 +70,81 @@ def folder_files(src):
     return out
 
 
-def check(cat=None, quiet=False):
+@contextlib.contextmanager
+def mod_folder(e):
+    """The entry's mod folder: in this repo, or unpacked from its finished zip. None: that zip is not on this PC."""
+    if "zip" not in e:
+        yield os.path.join(ROOT, e.get("source", ""))
+        return
+    path = os.path.join(ROOT, e["zip"])
+    if not os.path.isfile(path):
+        yield None
+        return
+    with tempfile.TemporaryDirectory(prefix="smb4_catalog_") as d:
+        try:
+            with zipfile.ZipFile(path) as z:
+                z.extractall(d)
+        except zipfile.BadZipFile as err:
+            raise ModError(f"{e['zip']} is not a zip: {err}") from None
+        yield d
+
+
+def check_recorded(e):
+    """What players' mod managers compare a finished zip with. -> problems"""
+    out = []
+    if not re.fullmatch(r"[0-9a-f]{64}", str(e.get("sha256"))):
+        out.append("sha256 is missing or wrong")
+    if type(e.get("size")) is not int or e["size"] <= 0:
+        out.append("size is missing or wrong")
+    if not e.get("version"):
+        out.append("version is empty")
+    if e.get("url") != f"{catalog.RELEASE_URL}{e['id']}-{e.get('version')}.zip":
+        out.append("url is not this version's zip on the release")
+    path = os.path.join(ROOT, e["zip"])
+    if not out and os.path.isfile(path):
+        data = open(path, "rb").read()
+        if (len(data), hashlib.sha256(data).hexdigest()) != (e["size"], e["sha256"]):
+            out.append(f"sha256 or size is not that of {e['zip']}")
+    return [f"{e['id']}: {p} (run build)" for p in out]
+
+
+def check_mod(e, src):
     from smb4 import modcheck
+    mid, problems = e["id"], []
+    m = load_mod(src)
+    if m["id"] != mid:
+        problems.append(f"{mid}: the folder's mod.json says id {m['id']}")
+    rep = modcheck.check(src)
+    if not rep.shareable:
+        problems.append(f"{mid}: not shareable: " + "; ".join(rep.errors[:3]))
+    for k in ("name", "version"):
+        if e.get(k) and e[k] != m.get(k):
+            problems.append(f"{mid}: catalog {k} {e[k]!r} != mod.json {m.get(k)!r} (run build)")
+    return problems
+
+
+def check(cat=None, quiet=False):
     cat = cat or read()
-    problems, seen = [], set()
+    problems, seen, notes = [], set(), []
     for e in cat["mods"]:
         mid = e.get("id")
         if not mid or mid in seen:
             problems.append(f"entry without an id, or a duplicate id: {mid}")
             continue
         seen.add(mid)
-        src = os.path.join(ROOT, e.get("source", ""))
         if e.get("kind") == "mod":
+            if "zip" in e:
+                problems += check_recorded(e)
             try:
-                m = load_mod(src)
+                with mod_folder(e) as src:
+                    if src:
+                        problems += check_mod(e, src)
+                    else:
+                        notes.append(f"{mid}: {e['zip']} is not on this PC: only the values in the catalog were checked")
             except ModError as err:
                 problems.append(f"{mid}: {err}")
-                continue
-            if m["id"] != mid:
-                problems.append(f"{mid}: the folder's mod.json says id {m['id']}")
-            rep = modcheck.check(src)
-            if not rep.shareable:
-                problems.append(f"{mid}: not shareable: " + "; ".join(rep.errors[:3]))
-            for k in ("name", "version"):
-                if e.get(k) and e[k] != m.get(k):
-                    problems.append(f"{mid}: catalog {k} {e[k]!r} != mod.json {m.get(k)!r} (run build)")
         elif e.get("kind") == "addon":
-            if not os.path.isdir(src):
+            if not os.path.isdir(os.path.join(ROOT, e.get("source", ""))):
                 problems.append(f"{mid}: source folder {e.get('source')} missing")
         else:
             problems.append(f"{mid}: kind must be 'mod' or 'addon'")
@@ -100,7 +154,7 @@ def check(cat=None, quiet=False):
         if e.get("page") and not os.path.exists(os.path.join(ROOT, e["page"])):
             problems.append(f"{mid}: page {e['page']} missing")
     if not quiet:
-        print("\n".join(problems) or f"catalog ok: {len(cat['mods'])} entries")
+        print("\n".join(notes + (problems or [f"catalog ok: {len(cat['mods'])} entries"])))
     return problems
 
 
@@ -123,17 +177,21 @@ def build(out_dir=None):
     os.makedirs(out_dir, exist_ok=True)
     cat = read()
     for e in cat["mods"]:
-        src = os.path.join(ROOT, e["source"])
         if e["kind"] == "mod":
-            m = load_mod(src)
+            with mod_folder(e) as src:
+                if not src:
+                    continue                    # check says so
+                m = load_mod(src)
+                files = folder_files(src)
             e["name"], e["version"] = m["name"], m["version"]
-            files = folder_files(src)
-            fname = f"{e['id']}-{e['version']}.zip"
         else:
             files = build_addon(e, out_dir)
-            fname = f"{e['id']}-{e['version']}.zip"
+        fname = f"{e['id']}-{e['version']}.zip"
         out = os.path.join(out_dir, fname)
-        zip_files(out, files)
+        if "zip" in e:
+            shutil.copyfile(os.path.join(ROOT, e["zip"]), out)
+        else:
+            zip_files(out, files)
         data = open(out, "rb").read()
         e["sha256"], e["size"] = hashlib.sha256(data).hexdigest(), len(data)
         e["url"] = catalog.RELEASE_URL + fname

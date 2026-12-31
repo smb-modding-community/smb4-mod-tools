@@ -1,14 +1,14 @@
 # SMB4 mod tools
 
 Make and install mods for **Super Mega Baseball 4** (Steam, Windows): textures, sounds and voices, menu text, park
-fences and your own logos in the logo editor. Unofficial. Mods that change **looks** (textures, logos, sounds, menu text) are fine online; anything that changes gameplay (fences, physics) and the add-ons are **offline only**. No game files are included: every
+fences and your own logos in the logo editor. Unofficial. Mods that change **looks** (textures, logos, sounds, menu text) are fine online; anything that changes gameplay (fences, physics) and the add-ons (other than the uniform stains mod, which counts as looks-only) are **offline only**. No game files are included: every
 tool works on your own installed copy, and mods never contain the game's files. Read [NOTICE.md](NOTICE.md) first.
 
 **Quick start (players):** download **`SMB4ModManager.exe`** from **Releases** (one program: mod manager,
 Texture Tool and Logo Tool), click **Get mods...** (or add a mod's
 `.zip`), turn it on, click Apply, and click Restore before you go online if the top bar is red (a green bar means looks-only mods).
 
-**[Get mods: every released mod, with one-click install →](mods/)**   ·   **[Exact team colours (hex colour box) →](tutorials/hex_colours.md)**
+**[Get mods: every released mod, with one-click install →](mods/)**   ·   **[Exact team colours (hex colour box) →](tutorials/hex_colours.md)**   ·   **[Uniform stains →](tutorials/uniform_stains.md)**
 
 ## Sections
 

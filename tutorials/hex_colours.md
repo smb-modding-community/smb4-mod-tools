@@ -14,6 +14,9 @@ exactly, with this public add-on too (2026-12-11).
 - **From source** (needs [Zig](https://ziglang.org), `winget install zig.zig`): `python -I tools/hexbox.py build`.
 
 ## Install (game closed)
+Not together with the [uniform stains](uniform_stains.md) mod: both use a file called `version.dll`. Turn the stains off in the Mod Manager and
+click **Apply** first.
+
 Copy `version.dll` into the folder that holds `SuperMegaBaseball.exe` (Steam: right-click the game > *Manage* >
 *Browse local files*). Or: `python -I tools/hexbox.py install`.
 

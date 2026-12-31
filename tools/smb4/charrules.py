@@ -297,7 +297,7 @@ def add_rules(d, rows):
             if k in plain:
                 like.setdefault(p, k)
         some, users = next(iter(like.values())), {}
-        for p in {r[1] for r in rs} - set(like):         # a setting no stock rule touches
+        for p in dict.fromkeys(r[1] for r in rs if r[1] not in like):   # settings no stock rule touches; in row order: a set's differs per run
             old = next(f["user"] for f in d.fixups["pointer"][li] if f["object"] == some and f["user"] is not None)
             users[p] = I.add_user_fixup(d, d.user[old][0], p.encode() + b"\0")
         numbers = kind in ("Int32", "Float")

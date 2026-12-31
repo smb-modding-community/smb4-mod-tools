@@ -32,7 +32,7 @@ from smb4 import teams  # noqa: E402
 from smb4.modmgr import ModError  # noqa: E402
 from smb4.uiapi import Bridge  # noqa: E402
 
-VERSION = "2.16.1"
+VERSION = "2.17.0"
 TITLE = f"SMB4 Texture Tool {VERSION}"
 THUMB = 48
 GEAR_TILE = 92
@@ -1134,7 +1134,7 @@ class TextureApi(Bridge):
                             taken.add(base)
                 except (OSError, ValueError):
                     taken.add(base)
-            pid = T.pack_id(name, taken)
+            pid = base if mine and base not in taken else T.pack_id(name, taken)    # ours keeps its id
             if add and not confirmed:
                 ask = self._profile_question(pid)
                 if ask:
@@ -1381,7 +1381,7 @@ class TextureApi(Bridge):
 
     # ---------- uniforms the game can't tell apart (smb4/uniformtag.py): the only calls that write a save ----------
     def _manager(self):
-        return modmgr.Manager(home=self._home, on_log=lambda s: None)
+        return modmgr.Manager(home=self._home, on_log=lambda s: None, saves=modmgr.player_saves(self._home))
 
     def _tag_rows(self):
         try:

@@ -15,7 +15,8 @@ This repo makes **offline** mods for Super Mega Baseball 4 from each player's ow
 - **No game files, nothing extracted from them**: no archives, textures, sounds, models or saves, not even edited.
   A mod is `mod.json` + its own PNG/WAV/OBJ; the mod manager rebuilds the rest from the player's install.
 - **Nothing from the game's exe** (addresses, offsets, disassembly, class tables). Never modify the exe, never
-  touch its copy protection, licensing, DLC or online services.
+  touch its copy protection, licensing, DLC or online services. The 25 numbers inside the uniform stains mod are a one-time exception by
+  the project's owner, for that mod only.
 - **No personal data**: no user-folder paths, Steam IDs or e-mail addresses. Write `%USERPROFILE%`.
 - **Ask the player before touching the installed game or saves.** Install only through the mod manager
   (`tools/smb4mm.py`), never by copying files into `D3D12\assets`. Back up saves first (`smb4mm saves <label>`).

@@ -2,7 +2,7 @@
 
 Errors (not shareable):
   - mod.json invalid (same rules as install: smb4mm.load_mod)
-  - a file type outside the allowlist, or a file carrying game data (Phyre cluster, Wwise bank, SQLite save)
+  - a file type outside the allowlist (the one program taken: the "stains" op's add-on, see addonop.DLLS), or a file carrying game data (Phyre cluster, Wwise bank, SQLite save)
   - personal data in text files (a Windows user folder path, a Steam ID)
   - a texture/sound that copies the game's own (>= 50% of pixels identical to the original it replaces, an overlay
     whose opaque pixels are mostly the game's own, or a WAV that contains the original sound (correlation >= 0.25),
@@ -60,7 +60,7 @@ def check(folder, manager=None):
     except ModError as e:
         r.errors.append(f"mod.json: {e}")
         return r
-    used = {"mod.json"}
+    used, program = {"mod.json"}, {op["file"] for op in m["ops"] if op["op"] == "stains"}      # load_mod knows that very file
     for op in m["ops"]:
         for k in ("png", "wav", "file", "obj", "lightmap_uv", "direct", "ao"):
             if k in op:
@@ -72,7 +72,7 @@ def check(folder, manager=None):
         ext = os.path.splitext(rel)[1].lower()
         head = open(p, "rb").read(64)
         what = next((v for k, v in GAME_MAGIC.items() if head.startswith(k) or k in head[:16]), None)
-        if ext not in ALLOWED:
+        if ext not in ALLOWED and rel not in program:
             r.errors.append(f"{rel}: file type {ext or '(none)'} is not allowed in a mod ({', '.join(sorted(ALLOWED))})")
         if what:
             r.errors.append(f"{rel}: looks like {what}")

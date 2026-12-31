@@ -63,6 +63,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --name $exe `
     --hidden-import smb4paths --hidden-import mtarchive --hidden-import mtpatch --hidden-import phyretex `
     --hidden-import phyrephys --hidden-import wwpatch --hidden-import wwbank --hidden-import PIL.ImageTk `
     --exclude-module matplotlib --exclude-module scipy --exclude-module pandas `
+    --exclude-module smb4.stainfind --exclude-module capstone `
     --distpath dist --workpath build\pyinstaller --specpath build `
     @extra $script
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }

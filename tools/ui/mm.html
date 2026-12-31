@@ -291,8 +291,14 @@
     color: var(--muted);
     max-width: 260px;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    /* two lines at most; the margin keeps the header from growing */
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow-wrap: anywhere;
+    text-align: right;
+    line-height: 14px;
+    margin: -3px 0;
   }
 
   /* Thin animated progress line along bottom edge of header */

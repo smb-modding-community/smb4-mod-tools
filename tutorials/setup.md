@@ -28,6 +28,8 @@ Environment variables win over `smb4.local.json` (project root, gitignored), whi
 
 Example `smb4.local.json`: `{"game": "D:\\SteamLibrary\\steamapps\\common\\Super Mega Baseball 4", "test_league": "1A2B3C4D"}`
 
+With a game folder set by hand (`SMB4_GAME` or `game`) the Mod Manager's Apply and Restore make no save backup, and say so: it could be a copy.
+
 `FenceMod.ps1` and the legacy `BatMod.ps1` take `-GameDir` and also read `SMB4_GAME`.
 
 ## Notes

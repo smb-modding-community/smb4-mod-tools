@@ -4,8 +4,8 @@ Players: `smb4mm catalog` lists it, `smb4mm get <id>` downloads one mod, checks 
 shareable package) and adds it to the library. The window's "Get mods..." does the same.
 Maintainers: `python -I tools/modcatalog.py build` zips every listed mod folder and fills version/sha256/size/url.
 
-Catalog entry: {"id", "kind": "mod" | "addon", "source": repo folder, "name", "version", "author", "description",
-"needs": lowest mod manager version, "url", "sha256", "size", optional "page" (a guide in the repo)}.
+Catalog entry: {"id", "kind": "mod" | "addon", "source": repo folder (or "zip": a finished zip on the maintainer's PC),
+"name", "version", "author", "description", "needs": lowest mod manager version, "url", "sha256", "size", optional "page" (a guide in the repo)}.
 Only kind "mod" entries are installed by the mod manager; "addon" entries (e.g. the hex colour box) are listed with
 their own guide.
 """

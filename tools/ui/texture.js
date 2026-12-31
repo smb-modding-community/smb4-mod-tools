@@ -446,6 +446,8 @@
         })
       );
       bar.appendChild(tab);
+      // A newly opened piece sits past the right edge once the strip is full.
+      if (isActive) tab.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
   }
 

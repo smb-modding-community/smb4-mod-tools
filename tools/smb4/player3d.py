@@ -155,7 +155,10 @@ def _key(assets):
 class Wardrobe:
     """The rules, and the few shapes and pictures that sit in archives; the rest is read from loose files when needed."""
 
-    def __init__(self, assets, cache=None):
+    def __init__(self, assets, cache=None, installed=False):
+        """installed: read what is in the game now, mods included, instead of the game's own files (not with a cache, whose key is the game's own)."""
+        assert not (cache and installed)
+        self._where = (lambda a, rel: os.path.join(a, *rel.split("/"))) if installed else T._orig
         self.assets, self._meshes, self._pics, self._done = assets, {}, {}, {}
         self.key = _key(assets)
         path = cache and os.path.join(cache, f"player-{self.key}.npz")
@@ -174,7 +177,7 @@ class Wardrobe:
 
     def _read(self, path):
         arch = gear3d.parkexport.mtarchive
-        inflate = lambda a: arch.inflate_archive(a, self.assets, T._orig(self.assets, a + ".mt.index"))
+        inflate = lambda a: arch.inflate_archive(a, self.assets, self._where(self.assets, a + ".mt.index"))
         blob = inflate(ARCHIVE)
         self.rules = _parse(next(blob[o:o + n] for o, n, nm in arch.clusters(blob) if nm == ASSET))
         del blob
@@ -365,7 +368,7 @@ class Wardrobe:
     def _file(self, path):
         if path in self._packed:
             return self._packed[path]
-        with open(T._orig(self.assets, path[len("assets/"):]), "rb") as f:
+        with open(self._where(self.assets, path[len("assets/"):]), "rb") as f:
             return zlib.decompressobj(-15).decompress(f.read())
 
     def picture(self, path):

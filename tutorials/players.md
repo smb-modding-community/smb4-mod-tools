@@ -38,7 +38,7 @@ game's folder (usually `C:\Program Files (x86)\Steam\steamapps\common\Super Mega
 ## 2. Add a mod
 
 **Released mods (1.7.0+):** click **Get Mods...**, pick a mod, click **Get**. The manager downloads it, checks it and
-adds it to your list (turned off). The same list is on the repo's [mods page](../mods/README.md).
+adds it to your list (turned off). The same list is on the repo's [mods page](../mods/README.md). The **Uniform stains** mod has [its own guide](uniform_stains.md).
 
 Mods from somewhere else come as a **`.zip` file**. You don't need to unzip it.
 
@@ -147,7 +147,8 @@ When the top bar says **"Game files are original"** (blue-grey), you're clear to
   and moves your old list there the first time it starts. If it says the old lists disagree about installed files,
   open your old version, click **Restore originals**, then start the new one again.
 - **Your saves** are snapshotted before every Apply and Restore, in `%USERPROFILE%\SMB4 Mod Manager\save-backups\`
-  (the last 20 are kept, and 20 more you or the tools made by name).
+  (the last 20 are kept, and 20 more you or the tools made by name). Only for the game folder Steam knows: with another folder the
+  log says that your saves were not backed up. If the backup fails, Apply stops; Restore goes on, because it doesn't touch your saves.
 - **Removing a mod:** turn it off, click **Apply changes**, then **Remove mod**.
 - **Uninstalling the mod manager:** click **Restore originals**, close it, then delete the exe and the folder
   `%USERPROFILE%\SMB4 Mod Manager` (its list, file backups in `state`, and save snapshots). Version 1.4 and older

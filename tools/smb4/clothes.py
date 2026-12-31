@@ -47,6 +47,7 @@ LENGTHS = ("BootCut", "AnkleCut", "ShinCut", "KneeCut")
 KNEE = .555                                              # the knee joint, the same for every body
 HEM = .618                                               # short pants end here, just above the kneecap
 SOCK_TOP = {"short": .490, "short_tights": .490, "short_socks": HEM + .035}    # below the knee / pulled up under the pants
+CUFF = .955                                              # men's sock picture: from here on a painted cuff seam, a dark line on a taller sock
 UNDER = .460                                             # compression wear reaches down into the socks
 AROUND = (24, 16, 12, 8)                                 # points round a leg per detail level
 
@@ -268,6 +269,7 @@ def sock(part, body, style, assets=None):
         v0 = l.UV[np.abs(l.P[:, 1] - bottom) < .01, 1].mean()
         if top > was:
             l.UV[:, 1] = v0 + (l.UV[:, 1] - v0) * (was - bottom) / (top - bottom)
+        edge = CUFF if body.startswith("Male") else edge
         l.UV[:, 1] = np.minimum(l.UV[:, 1], edge)        # past the picture's edge the game draws black
     return part
 

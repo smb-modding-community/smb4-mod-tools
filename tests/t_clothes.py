@@ -167,6 +167,39 @@ def clothes_ops_and_shapes():
 
 
 @test
+def clothes_socks_without_the_seam():
+    # the game paints a cuff seam near the top of the men's sock picture; on short pants' taller socks it showed as a dark line.
+    # The wall of the sock (y over .44) meets no dark texel at any detail level, and the picture's stripes (up to v .922) stay
+    import numpy as np
+    import phyretex
+    from smb4 import clothes as C
+    need_game()
+    A = os.path.join(smb4.GAME, 'D3D12', 'assets')
+    rel = 'characters/baseball/Bodies/maps/Player_Male_Socks_ALB.png.mt.stream'
+    pic = np.asarray(phyretex.to_image(phyretex.parse(phyretex.inflate(open(stock_file(rel), 'rb').read()))).convert('L')).astype(int)
+    assert pic[int(.9795 * len(pic))].mean() < 200           # the seam is there
+    b = np.array([(i, j, 12 - i - j) for i in range(13) for j in range(13 - i)]) / 12      # places in each triangle
+    bad = []
+    for body in ('Male_Skinny', 'Male_Average', 'Male_Beefy', 'Male_Ripped'):
+        for style in ('short', 'short_tights'):
+            stock = C._part(f'Player_{body}_Socks_KneeCut', A)
+            for rank, (l, was) in enumerate(zip(C.sock(C._part(f'Player_{body}_Socks_KneeCut', A), body, style, A).levels, stock.levels)):
+                P, uv, n = (np.einsum('kc,tcd->tkd', b, v[l.T]).reshape(-1, v.shape[1]) for v in (l.P, l.UV, l.N))
+                on = (P[:, 1] > .44) & (np.abs(n[:, 1]) < .8)
+                x, y = (np.clip((uv[on] * len(pic)).astype(int), 0, len(pic) - 1)).T
+                if pic[y, x].min() < 200:
+                    bad.append((body, style, rank, int(pic[y, x].min())))
+                # below the cut the picture keeps its place, but for the stretch to the new top
+                old, top = was.P[:, 1], C.SOCK_TOP[style]
+                low = np.flatnonzero((old < .38) & (was.UV[:, 1] < .922))
+                v0 = was.UV[np.abs(old - old.min()) < .01, 1].mean()
+                k = min(1, (old.max() - old.min()) / (top - old.min()))
+                assert np.abs(l.UV[low, 1] - v0 - (was.UV[low, 1] - v0) * k).max() < .002, (body, style, rank)
+                assert uv[on, 1].max() > .9, (body, style, rank)
+    assert not bad, bad
+
+
+@test
 def clothes_collars():
     # a collar sits on the neck of every kind of head: closed, off the skin, under the jaw, moving with the neck; one free
     # place in the heads' pictures holds its cloth; a team and a player in it each get one head and one picture
@@ -324,3 +357,24 @@ def clothes_none_for_one_player():
     assert shows(me, '.DAE') == ['Player_Male_Average_Jersey_Classic.DAE.mt.stream'] and not shows(me, '/Necklace_'), shows(me, '.DAE')
     assert 'Jersey' not in shows(mate, '.DAE')[0] and len(shows(mate, '/Necklace_')) == 1, shows(mate, '.DAE')
     assert not alone[0] and not alone[1]
+
+
+@test
+def clothes_rules_same_bytes_every_time():
+    # the same looks give the same Characters.mac in every process (else FrontEndShared's file name changes on each apply): settings no
+    # stock rule touches were added in a set's order, which Python shuffles per process. No -I here: it ignores PYTHONHASHSEED
+    import subprocess
+    code = '''if 1:
+        import hashlib, sys
+        sys.path.insert(0, sys.argv[1])
+        import phyretex
+        from smb4 import charrules as R, clothes as C, clusterwrite as W
+        d = W.decode(open(sys.argv[2], 'rb').read())
+        team = R._team(d, dict(JerseyStyle=0, PantPattern=0, SockPattern=3, Stirrups=0))
+        R.add_rules(d, C._layer('JerseyMesh', 9, team, 341) + [('Float', 'Layer9_' + p, 'JerseyMesh', team, .2) for p in ('Roughness', 'Metalness', 'Skinness')])   # a necklace
+        print(hashlib.sha1(W.write(d)).hexdigest())'''
+    args = [sys.executable, '-c', code, os.path.join(ROOT, 'tools'), lab('lab/structure/Characters.mac.phyre')]
+    runs = [subprocess.Popen(args, env=dict(os.environ, PYTHONHASHSEED=str(s)), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for s in range(4)]
+    out = [(*p.communicate(), p.returncode) for p in runs]
+    assert all(code == 0 for *_, code in out), out
+    assert len({sha for sha, *_ in out}) == 1, [sha.strip() for sha, *_ in out]

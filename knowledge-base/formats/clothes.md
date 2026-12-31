@@ -1,8 +1,11 @@
 # Clothing looks: short pants, elastic waistband, undershirt collar, necklaces, open jersey buttons
 
 Worked out offline (🔬) unless a line says otherwise. ✅ Seen in game 2026-12-27: the short pants (22 players home and away, every
-pants length), the elastic waistband with its stripes, the collar, chain, rope and pearls, and that grown part files load. Not seen
-again since: the black line on top of the heavy man's socks (the sock reached past its picture's edge; `sock` stops there now 🔬). Code: `tools/smb4/clothes.py` (shapes, pictures, the
+pants length), the elastic waistband with its stripes, the collar, chain, rope and pearls, and that grown part files load. Seen
+2026-12-31: the black line on top of heavy men's socks is gone in the Beewolves' home uniform; their away socks still show a thin dark line a little below the
+top edge (three heavy men, not a man of the `Ripped` build). Cause 🔬: the game's own cuff seam, painted in `Player_Male_Socks_ALB` and `_NRM` at v .978 to .983; `sock` adds cloth
+above it. Stirrup pictures cover it (the home uniform). It shows on Beefy, Skinny and (at the very edge) Ripped men; on Average only a faint edge; not on women or men's `short_socks`.
+Taken away 🔬 (user, 2026-12-31): `sock` stops men's picture at v .955 (`CUFF`); the top 2 to 5 cm are straight ribs, like a cuff. Not seen in game: the user accepted it without a look (2026-12-31). Code: `tools/smb4/clothes.py` (shapes, pictures, the
 mod step), `tools/smb4/partmesh.py` (edit a player part), `charrules.add_rules` / `team_shapes` (rules). Tests:
 `tests/t_clothes.py`. Test packages: `mods/packages/lab-clothes-*` from `make_lab_clothes.py`.
 

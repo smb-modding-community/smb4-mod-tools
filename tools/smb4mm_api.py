@@ -16,11 +16,11 @@ import tempfile
 import webbrowser
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from smb4 import modmgr, selfupdate, teamlook  # noqa: E402
+from smb4 import addonop, modmgr, selfupdate, teamlook  # noqa: E402
 from smb4.modmgr import FILTER_OF, Manager, ModError, is_pack, is_sound_pack, load_mod, mod_category, mod_parks  # noqa: E402
 from smb4.uiapi import Bridge  # noqa: E402
 
-VERSION = "2.16.1"
+VERSION = "2.17.0"
 TITLE = f"SMB4 Mod Manager {VERSION}"
 STEAM_URL = f"steam://run/{modmgr.APPID}"
 LOOK_FILES = (f"SMB4 team look (*{teamlook.EXT})",)
@@ -97,6 +97,9 @@ def status_of(mm):
     if any(s in ("CHANGED BY GAME", "MISSING", "missing") for _, s in st):
         pending = True
         text = f"Game build {build}: the game updated some modded files. Click Apply to put them back."
+    elif en == applied and any(s == addonop.OUTDATED for _, s in st):
+        text = (f"Game build {build}: the game was updated and Uniform stains no longer fit it. Get a newer version of that mod, "
+                "or turn it off and click Apply.")
     elif en != applied and not applied:
         text = f"Game build {build}: original game files. Mods turned on here are installed when you click Apply."
     elif en != applied:
@@ -127,11 +130,13 @@ def restore_only():
         if not g:
             raise ModError("Super Mega Baseball 4 was not found. Open SMB4 Mod Manager and pick the game folder.")
         mm = make_manager(home, g, on_log=print)
-        mm.restore()
+        zipped = mm.restore()
         files, extra = installed(mm)
         if files:
             raise ModError("Some files are still not original:\n" + "\n".join(files[:10]))
         msg = "Done: every original game file is back. Safe to play online."
+        if not zipped:
+            msg += "\n\nNo backup of your saves was made this time. Restore doesn't touch them."
         if extra:
             msg += f"\n\nBut first remove this from the game folder (not a game file): {', '.join(extra)}"
         messagebox.showinfo(TITLE, msg)
@@ -208,7 +213,7 @@ class MmApi(Bridge):
         def done(kind):
             if on_done:
                 on_done(kind)
-            if self._close_after_job and kind in ("done", "cancelled"):
+            if kind in (self._close_after_job or ()):
                 self._destroy()
             self._close_after_job = False
         return self._start_job(what, run, on_done=done)
@@ -429,12 +434,12 @@ class MmApi(Bridge):
         mm = self._job_mm
         if not self._busy or mm is None:
             return {"ok": False}
-        if mm.writing:
+        if not mm.request_cancel():
             self._emit("log", "Already writing game files: it can't stop halfway safely. Wait a moment, then "
                               "'Restore Originals' if you don't want these mods.")
             return {"ok": False}
-        mm.cancel_event.set()
-        self._emit("log", "Cancelling... (stops before anything is written to the game)")
+        self._emit("log", "Cancelling... (your game is put back as it was before)" if mm.changing() else
+                   "Cancelling... (stops before anything is written to the game)")
         return {"ok": True}
 
     def check(self):
@@ -710,7 +715,7 @@ class MmApi(Bridge):
     def close_answer(self, choice):
         """The page's answer: 'restore' (restore, then close), 'cancel' (stop the job, then close), 'close', 'stay'."""
         if choice in ("restore", "cancel"):
-            self._close_after_job = True
+            self._close_after_job = ("done",) if choice == "restore" else ("done", "cancelled")
             r = self.restore() if choice == "restore" else self.cancel()
             if "error" in r or r.get("ok") is False:
                 self._close_after_job = False

@@ -219,7 +219,9 @@ def _write(mm, path, guid, edits, label, note=lambda backup: None, playing=False
     """edits: [(kind, key, expected [value, type], new [value, type])] of one team -> the save, or nothing at all.
     note(the backup's file name) runs right before the save is swapped."""
     mm.ensure_closed()
-    if not mm.saves or os.path.commonpath([os.path.abspath(mm.saves), os.path.abspath(path)]) != os.path.abspath(mm.saves):
+    if not mm.saves:
+        raise ModError("this is not the usual mod manager folder, so your saves are left alone: nothing was changed.")
+    if os.path.commonpath([os.path.abspath(mm.saves), os.path.abspath(path)]) != os.path.abspath(mm.saves):
         raise ModError("this save is not in the folder the tool backs up, so it was not changed.")
     raw, c = _open(path)
     try:

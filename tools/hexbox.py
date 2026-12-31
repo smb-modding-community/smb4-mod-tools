@@ -41,7 +41,8 @@ def sha1(p):
 
 
 def game_running():
-    r = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {EXE}", "/NH"], capture_output=True, text=True)
+    r = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {EXE}", "/NH"], capture_output=True, text=True,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     return EXE.lower() in r.stdout.lower()
 
 

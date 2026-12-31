@@ -4,8 +4,8 @@
 trademark of its owners. This is an unofficial fan project.
 
 **Gameplay mods: offline play only.** Mods that change gameplay (fences, physics, stadium shapes) and runtime add-ons
-are for offline modes only: remove them (`smb4mm restore`) before playing online or ranked. Looks-only mods
-(textures, texture packs, logos, sounds, menu text) change nothing about how the game plays; the mod manager shows a
+(other than the uniform stains mod, which counts as looks-only) are for offline modes only: remove them (`smb4mm restore`)
+before playing online or ranked. Looks-only mods (textures, texture packs, logos, sounds, menu text, uniform stains) change nothing about how the game plays; the mod manager shows a
 green bar for them. You use these tools at your own risk; back up your saves first.
 
 **EA's terms don't authorize mods for this game.** EA's User Agreement doesn't allow modifying the game unless EA
@@ -38,3 +38,5 @@ in game by JustAShooterGame.
   not bundled). Its page, icons and wordmark (`tools/ui/`) are our own, except `tools/ui/three.min.js`: **three.js**
   0.159.0 (MIT, https://threejs.org, unmodified; licence in `tools/ui/three.LICENSE.txt`), which draws the Texture
   Tool's 3D view. The 3D shapes are read from your own game install when you use the tool; none ship with it.
+- The **uniform stains** mod (`uniform-stains-<version>.zip` on the `mods` release) has **miniz** 3.1.2 (MIT,
+  https://github.com/richgel999/miniz) compiled into its `version.dll`; its licence is in the zip as `LICENSE-miniz.txt`.

@@ -3,6 +3,32 @@
 From 2.2.0 on, each release is one program: `SMB4ModManager.exe` (Mod Manager, Texture Tool and Logo Tool in one)
 plus `SHA256SUMS.txt`. (2.1.0 was `SMB4ModTools-<version>.zip` with three programs.)
 
+## 2.17.0 (2026-12-31): uniforms that get dirty
+Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
+
+- **Uniform stains (new mod, in Get mods...):** players who slide or dive get marks of dirt, grass or artificial turf on their uniform. It needs this
+  version. Turning it on takes about a minute the first time, and again when a mod changes a park or the clothes. Not together with the hex colour box.
+  Guide: `tutorials/uniform_stains.md`.
+  - It changes looks only, so we treat it as fine online, like texture packs. It uses a small helper program next to the game, and nobody has tried it in an
+    online match yet.
+  - Seen in the game: the marks of a dive on both knees in a close-up, and two matches without a crash.
+  - **Not seen in the game yet:** slide marks up close, artificial turf, a night game, everyone clean in a second game, marks from far away, whether the
+    game stutters. Putting it in with the Mod Manager was tested on a copy of the game.
+  - After a game update the stains stay off until there is a new version of the mod, and Apply stops until you turn them off.
+- **Programs in mods:** the uniform stains add-on is the only program the Mod Manager installs, and only the exact file it knows. A mod that brings another
+  one, or wants to change a program of the game, is refused.
+- **Fixed (short pants):** men's socks under short pants no longer have a dark line below their top edge; the top looks like a ribbed cuff now. Already using
+  short pants? Click **Apply** once after the update. Checked in pictures outside the game, not in the game yet.
+- **Fixed (Texture Tool):** a new pack whose name differs from another pack's only by `-` and `_` gets its own number, so the two no longer clash. Packs you
+  already have keep their name; two that clash today still do.
+- **Fixed:** with necklaces, collars or open jerseys on, a file in the game folder got a new name on each Apply although nothing had changed. The same mods
+  give the same file now; it can change one last time. Checked on an installed game.
+- **Fixed:** **Apply** and **Restore** in the Mod Manager's window now back up your saves first, as the guide says. Until now only the command line did. If the backup
+  fails, Apply stops before it changes anything; Restore goes on, because it doesn't touch your saves. With a game folder you set yourself instead of the one Steam
+  knows, no backup is made and the log says so.
+- **Fixed:** **Cancel** while Apply is running says what really happened to your game, and long progress lines are no longer cut off.
+- **Fixed (Texture Tool, Sound Tool):** cut-off text in the search boxes and the pack name; with many pieces open, the one you work on stays in view.
+
 ## 2.16.1 (2026-12-29): logos no longer crash the logo editor
 Tested with Super Mega Baseball 4 build 17068112 (Steam, Windows).
 

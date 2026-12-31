@@ -34,7 +34,8 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from smb4.modmgr import KEEP_SAVE_BACKUPS, Manager, ModError, load_mod  # noqa: E402
+from smb4 import addonop  # noqa: E402
+from smb4.modmgr import KEEP_SAVE_BACKUPS, Manager, ModError, load_mod, player_saves, state_home  # noqa: E402
 
 
 def main(argv):
@@ -51,7 +52,8 @@ def main(argv):
         raise SystemExit(__doc__)
     cmd, args = argv[0], argv[1:]
     try:
-        mm = Manager(home=kw.get("home"), assets=kw.get("assets"))
+        home = kw.get("home") or state_home()
+        mm = Manager(home=home, assets=kw.get("assets"), saves=player_saves(home) if cmd in ("saves", "uniform") else None)
     except ModError as e:
         raise SystemExit(f"error: {e}") from None
     if cmd == "list":
@@ -147,6 +149,8 @@ def main(argv):
         rows = mm.status()
         for rel, s in rows:
             print(f"  {s:<16} {rel}")
+        if any(s == addonop.OUTDATED for _, s in rows):
+            print("  the game was updated and uniform stains no longer fit it: get a newer version of that mod, or turn it off and apply")
         if not rows:
             print("  no game files changed by smb4mm")
         for n in mm.extras():
@@ -154,8 +158,8 @@ def main(argv):
                   f"online play (hex colour box: delete version.dll and smb4hexbox, or python -I tools/hexbox.py uninstall).")
     elif cmd == "saves" and len(args) <= 1:
         if args[:1] != ["list"]:
-            if not mm.backup_saves(args[0] if args else "manual"):
-                print("no save folder found (SMB4_SAVES)")
+            if not mm.backup_saves(args[0] if args else "manual") and mm.saves:      # without a folder it said why
+                print(f"no save folder found: {mm.saves}")
         snaps = mm.save_snapshots()
         print(f"{len(snaps)} save snapshot(s) in {mm.save_backups} (newest first; {KEEP_SAVE_BACKUPS} automatic and {KEEP_SAVE_BACKUPS} others kept):")
         for p in snaps[:10]:

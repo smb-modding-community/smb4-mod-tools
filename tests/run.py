@@ -2203,7 +2203,7 @@ def mods_catalog_and_get_offline():
     assert {'short-porch', 'bat-stripes', 'hexbox'} <= {e['id'] for e in cat['mods']}
     d = tempfile.mkdtemp(prefix='smb4_catalog_')
     try:
-        mods = [e for e in cat['mods'] if e['kind'] == 'mod']
+        mods = [e for e in cat['mods'] if e['kind'] == 'mod' and 'source' in e]     # not the ready zips: tests/t_catalog_zip.py
         for e in mods:
             z1, z2 = os.path.join(d, 'a.zip'), os.path.join(d, e['id'] + '.zip')
             files = modcatalog.folder_files(os.path.join(ROOT, e['source']))

@@ -687,7 +687,7 @@ class App:
                         taken.add(base)
             except (OSError, ValueError):
                 taken.add(base)
-        pid = T.pack_id(name, taken)
+        pid = base if mine and base not in taken else T.pack_id(name, taken)    # ours keeps its id
         folder = os.path.join(self._work_folder(), "pattern")
         os.makedirs(folder, exist_ok=True)
         p = os.path.join(folder, "pattern.png")

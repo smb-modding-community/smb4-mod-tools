@@ -1,14 +1,15 @@
 # Contributing
 
 Thanks for helping. This project makes mods and mod-making tools (mod manager, Texture Tool, Logo Tool) for Super Mega
-Baseball 4 from each player's own install. **Looks-only mods** (textures, texture packs, logos, sounds, menu text) are fine online; **gameplay mods** (fences, physics, stadium shapes) and runtime add-ons are **offline only**.
+Baseball 4 from each player's own install. **Looks-only mods** (textures, texture packs, logos, sounds, menu text) are fine online; **gameplay mods** (fences, physics, stadium shapes) and runtime add-ons (other than the uniform stains mod, which counts as looks-only) are **offline only**.
 Three rules keep it safe to share, and every contribution has to follow them:
 
 1. **No game files, and nothing extracted from them.** No archives, textures, sounds, models or saves from the
    game, not even edited ones. Mods describe *edits* that the mod manager rebuilds from the player's own copy.
    `python -I tools/smb4mm.py check <folder>` catches most of this.
 2. **Nothing taken from the game's exe** (addresses, offsets, disassembly, class tables), and nothing that touches
-   Denuvo, licensing, DLC or online play. Runtime add-ons are allowed only for offline play, like the hex colour box.
+   Denuvo, licensing, DLC or online play. Runtime add-ons are allowed only for offline play, like the hex colour box (the uniform stains mod is the exception).
+   The 25 numbers inside the uniform stains mod come from the exe: a one-time exception by the project's owner, for that mod only.
 3. **No personal data:** no Windows user-folder paths, Steam IDs or e-mail addresses in files. Use `%USERPROFILE%`.
 
 ## Adding a mod to the released list

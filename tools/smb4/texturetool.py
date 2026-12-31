@@ -540,10 +540,11 @@ MADE_WITH = "SMB4 Texture Tool"
 
 def pack_id(name, taken, fallback="texture-pack"):
     """Mod id from a pack name: lowercase, accents stripped, anything but a-z0-9 becomes "-", at most 40 characters;
-    "-2", "-3"... while the id is in `taken`."""
+    "-2", "-3"... while the id is in `taken`, where a_b counts as a-b (both give the same mesh names: stickers.names)."""
     import unicodedata
     s = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode("ascii").lower()
     base = re.sub(r"[^a-z0-9]+", "-", s).strip("-")[:40].strip("-") or fallback
+    taken = {t.replace("_", "-") for t in taken}
     pid, n = base, 1
     while pid in taken:
         n += 1

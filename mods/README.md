@@ -19,6 +19,7 @@ then in the mod manager *Add mod (.zip)...*, turn it on, *Apply changes*.
 |---|---|---|
 | **Apple Field short porch** (`short-porch`) | Right-field fence in to 314 ft, park renamed to match | mod manager 1.4.0+ |
 | **Bat stripes** (`bat-stripes`) | Dark stripes on the wooden bat and a crisper hit sound | mod manager 1.4.0+ |
+| **Uniform stains** (`uniform-stains`) | Dirt, grass or turf marks on players who slide or dive: [guide](../tutorials/uniform_stains.md). Not together with the hex colour box | mod manager 2.17.0+ |
 | **Hex colour box** (`hexbox`, add-on) | Type an exact hex colour (`#1E5AA8`) for a team colour in game. Installed by hand: [guide](../tutorials/hex_colours.md) | game exe folder; **remove before online play** |
 
 The list the mod manager reads is [`catalog.json`](catalog.json). Community mods live in [`community/`](community/).
